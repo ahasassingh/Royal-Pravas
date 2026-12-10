@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import * as schema from "@db/schema";
+import * as schema from "../../db/schema";
 import { createRouter, adminQuery } from "../middleware";
 import { getDb } from "../queries/connection";
 import { z } from "zod";

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { eq } from "drizzle-orm";
-import * as schema from "@db/schema";
+import * as schema from "../../db/schema";
 import { createRouter, publicQuery, adminQuery } from "../middleware";
 import { getDb } from "../queries/connection";
 import { TRPCError } from "@trpc/server";

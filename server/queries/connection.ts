@@ -1,6 +1,6 @@
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
-import * as schema from "@db/schema";
+import * as schema from "../../db/schema";
 import { env } from "../lib/env";
 
 let client: postgres.Sql | null = null;
@@ -14,9 +14,10 @@ export function getDb() {
     }
     // For local dev / serverless environment, sometimes we need to configure connection options
     client = postgres(connectionString, {
-      max: 10,
+      max: process.env.VERCEL ? 1 : 10,
       idle_timeout: 20,
       connect_timeout: 10,
+      prepare: false,
     });
     db = drizzle(client, { schema });
   }
