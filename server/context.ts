@@ -94,7 +94,7 @@ export async function createContext(
                 lastSignInAt: new Date(),
               });
               localUser = await findUserByUnionId(supabaseUser.id);
-            } else {
+            } else if (localUser.role !== "admin") {
               await upsertUser({
                 unionId: supabaseUser.id,
                 name: localUser.name,

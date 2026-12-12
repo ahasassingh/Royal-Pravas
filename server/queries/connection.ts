@@ -1,10 +1,10 @@
-import { drizzle } from "drizzle-orm/postgres-js";
-import postgres from "postgres";
+import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
+import { Pool } from "pg";
 import * as schema from "../../db/schema.js";
 import { env } from "../lib/env.js";
 
-let client: postgres.Sql | null = null;
-let db: any = null;
+let pool: Pool | null = null;
+let db: NodePgDatabase<typeof schema> | null = null;
 
 export function getDb() {
   if (!db) {
@@ -12,14 +12,21 @@ export function getDb() {
     if (!connectionString) {
       throw new Error("DATABASE_URL is not set");
     }
-    // For local dev / serverless environment, sometimes we need to configure connection options
-    client = postgres(connectionString, {
-      max: process.env.VERCEL ? 1 : 10,
-      idle_timeout: 20,
-      connect_timeout: 10,
-      prepare: false,
+    const isLocal =
+      connectionString.includes("localhost") ||
+      connectionString.includes("127.0.0.1");
+
+    pool = new Pool({
+      connectionString,
+      max: process.env.VERCEL ? 5 : 10,
+      idleTimeoutMillis: 20000,
+      connectionTimeoutMillis: 10000,
+      ssl: isLocal ? false : { rejectUnauthorized: false },
     });
-    db = drizzle(client, { schema });
+    pool.on("error", (err) => {
+      console.error("Postgres pool error:", err);
+    });
+    db = drizzle(pool, { schema });
   }
   return db;
 }
