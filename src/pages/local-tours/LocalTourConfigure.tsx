@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import Navigation from "@/components/Navigation";
 import Footer from "@/sections/Footer";
+import { computeTripDurationLabel } from "@/lib/uploadImage";
 import { trpc } from "@/providers/trpc";
 import SafeTourImage from "./SafeTourImage";
 import {
@@ -195,6 +196,10 @@ export default function LocalTourConfigure() {
   };
 
   const today = todayIsoLocal();
+  const computedTripDuration = useMemo(
+    () => computeTripDurationLabel(startDate, endDate),
+    [startDate, endDate],
+  );
 
   const handleStartDateChange = (nextStart: string) => {
     setStartDate(nextStart);
@@ -526,6 +531,13 @@ export default function LocalTourConfigure() {
                     )}
                   </div>
                 </div>
+
+                {computedTripDuration && (
+                  <div className="inline-flex items-center gap-2 bg-[#FFD60A]/10 border border-[#FFD60A]/30 text-[#FFD60A] text-xs font-medium px-3.5 py-1.5 rounded-lg">
+                    <Clock className="w-3.5 h-3.5" />
+                    Selected Trip Duration: {computedTripDuration}
+                  </div>
+                )}
 
                 <p className="text-xs text-[#CED0CE]/80 flex items-start gap-2">
                   <Info className="w-4 h-4 text-[#FFD60A] shrink-0 mt-0.5" />
@@ -893,6 +905,14 @@ export default function LocalTourConfigure() {
                         : "Pending selection"}
                     </span>
                   </div>
+                  {computedTripDuration && (
+                    <div className="flex justify-between gap-3">
+                      <span className="text-[#CED0CE]">Trip Duration</span>
+                      <span className="text-[#FFD60A] text-right font-medium">
+                        {computedTripDuration}
+                      </span>
+                    </div>
+                  )}
 
                   <div className="flex justify-between gap-3">
                     <span className="text-[#CED0CE]">Passengers</span>

@@ -1,5 +1,7 @@
-import { useState } from "react";
-import { Image as ImageIcon, AlertTriangle } from "lucide-react";
+import { useRef, useState } from "react";
+import { toast } from "sonner";
+import { Image as ImageIcon, AlertTriangle, Upload, Loader2 } from "lucide-react";
+import { uploadAdminImage } from "@/lib/uploadImage";
 import { isValidImageUrl, PRESET_LOCAL_IMAGES } from "./utils";
 
 interface ImageUrlFieldProps {
@@ -18,21 +20,63 @@ export default function ImageUrlField({
   showPresets = false,
 }: ImageUrlFieldProps) {
   const [imgFailed, setImgFailed] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const valid = isValidImageUrl(value);
+
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+
+    setUploading(true);
+    try {
+      const url = await uploadAdminImage(file);
+      setImgFailed(false);
+      onChange(url);
+      toast.success("Image uploaded");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Image upload failed");
+    } finally {
+      setUploading(false);
+    }
+  };
 
   return (
     <div className="space-y-2">
       <label className="block text-sm text-[#CED0CE]">{label}</label>
-      <input
-        type="text"
-        value={value}
-        onChange={(e) => {
-          setImgFailed(false);
-          onChange(e.target.value);
-        }}
-        placeholder={placeholder}
-        className="w-full bg-[#001233]/50 border border-[#F7FFF7]/10 rounded-xl px-4 py-2.5 text-[#F7FFF7] text-sm focus:outline-none focus:border-[#FFD60A]"
-      />
+      <div className="flex flex-col sm:flex-row gap-2">
+        <input
+          type="text"
+          value={value}
+          onChange={(e) => {
+            setImgFailed(false);
+            onChange(e.target.value);
+          }}
+          placeholder={placeholder}
+          className="flex-1 bg-[#001233]/50 border border-[#F7FFF7]/10 rounded-xl px-4 py-2.5 text-[#F7FFF7] text-sm focus:outline-none focus:border-[#FFD60A]"
+        />
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept="image/jpeg,image/png,image/webp"
+          onChange={handleFileChange}
+          className="hidden"
+        />
+        <button
+          type="button"
+          disabled={uploading}
+          onClick={() => fileInputRef.current?.click()}
+          className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#FFD60A]/15 border border-[#FFD60A]/35 text-[#FFD60A] hover:bg-[#FFD60A]/25 disabled:opacity-50 text-xs font-semibold shrink-0 transition-colors"
+        >
+          {uploading ? (
+            <Loader2 className="w-4 h-4 animate-spin" />
+          ) : (
+            <Upload className="w-4 h-4" />
+          )}
+          {uploading ? "Uploading..." : "Upload Image"}
+        </button>
+      </div>
       {!valid && (
         <p className="text-xs text-red-400 flex items-center gap-1">
           <AlertTriangle className="w-3.5 h-3.5 shrink-0" />

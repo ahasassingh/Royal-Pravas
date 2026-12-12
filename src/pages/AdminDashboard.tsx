@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { useAuth } from '@/hooks/useAuth';
 import { trpc } from '@/providers/trpc';
@@ -31,7 +31,12 @@ import {
   Percent,
   MessageSquare,
   ClipboardCheck,
+  Upload,
 } from 'lucide-react';
+import {
+  computeTripDurationLabel,
+  uploadAdminImage,
+} from '@/lib/uploadImage';
 import LocalToursAdminSection from '@/components/admin/local-tours/LocalToursAdminSection';
 import {
   type AdminTabId,
@@ -91,6 +96,8 @@ export default function AdminDashboard() {
   const [pkgAvailableSeats, setPkgAvailableSeats] = useState(20);
   const [pkgTotalSeats, setPkgTotalSeats] = useState(20);
   const [pkgHeroImage, setPkgHeroImage] = useState('');
+  const [uploadingPkgHero, setUploadingPkgHero] = useState(false);
+  const pkgHeroFileRef = useRef<HTMLInputElement | null>(null);
   const [pkgDescription, setPkgDescription] = useState('');
   const [pkgItinerary, setPkgItinerary] = useState<Array<{ day: number; title: string; description: string }>>([]);
   const [pkgHotelDetails, setPkgHotelDetails] = useState<Array<{ name: string; category: string; location: string }>>([]);
@@ -208,8 +215,47 @@ export default function AdminDashboard() {
     },
   });
 
+  const handlePkgDepartureDateChange = (nextDeparture: string) => {
+    setPkgDepartureDate(nextDeparture);
+    const autoDuration = computeTripDurationLabel(nextDeparture, pkgReturnDate);
+    if (autoDuration) {
+      setPkgDuration(autoDuration);
+    }
+  };
+
+  const handlePkgReturnDateChange = (nextReturn: string) => {
+    setPkgReturnDate(nextReturn);
+    const autoDuration = computeTripDurationLabel(pkgDepartureDate, nextReturn);
+    if (autoDuration) {
+      setPkgDuration(autoDuration);
+    }
+  };
+
+  const handleHeroFileSelect = async (
+    e: React.ChangeEvent<HTMLInputElement>,
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    setUploadingPkgHero(true);
+    try {
+      const url = await uploadAdminImage(file);
+      setPkgHeroImage(url);
+      toast.success('Hero image uploaded!');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to upload image');
+    } finally {
+      setUploadingPkgHero(false);
+    }
+  };
+
   const handlePackageSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (pkgDepartureDate && pkgReturnDate && pkgReturnDate < pkgDepartureDate) {
+      toast.error('Return date cannot be earlier than departure date');
+      return;
+    }
 
     // Clean data before submitting
     const itineraryFiltered = pkgItinerary
@@ -907,23 +953,12 @@ export default function AdminDashboard() {
 
                       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                         <div>
-                          <label className="block text-sm text-[#CED0CE] mb-1">Duration</label>
-                          <input
-                            type="text"
-                            required
-                            placeholder="e.g. 7 Days / 6 Nights"
-                            value={pkgDuration}
-                            onChange={(e) => setPkgDuration(e.target.value)}
-                            className="w-full bg-[#001233]/50 border border-[#F7FFF7]/10 rounded-xl px-4 py-2.5 text-[#F7FFF7] focus:outline-none focus:border-[#FFD60A]"
-                          />
-                        </div>
-                        <div>
                           <label className="block text-sm text-[#CED0CE] mb-1">Departure Date</label>
                           <input
                             type="date"
                             required
                             value={pkgDepartureDate}
-                            onChange={(e) => setPkgDepartureDate(e.target.value)}
+                            onChange={(e) => handlePkgDepartureDateChange(e.target.value)}
                             className="w-full bg-[#001233]/50 border border-[#F7FFF7]/10 rounded-xl px-4 py-2 text-[#F7FFF7] focus:outline-none focus:border-[#FFD60A]"
                           />
                         </div>
@@ -932,9 +967,23 @@ export default function AdminDashboard() {
                           <input
                             type="date"
                             required
+                            min={pkgDepartureDate || undefined}
                             value={pkgReturnDate}
-                            onChange={(e) => setPkgReturnDate(e.target.value)}
+                            onChange={(e) => handlePkgReturnDateChange(e.target.value)}
                             className="w-full bg-[#001233]/50 border border-[#F7FFF7]/10 rounded-xl px-4 py-2 text-[#F7FFF7] focus:outline-none focus:border-[#FFD60A]"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-sm text-[#CED0CE] mb-1">
+                            Duration <span className="text-[11px] text-[#FFD60A]/80">(Auto from dates)</span>
+                          </label>
+                          <input
+                            type="text"
+                            required
+                            placeholder="e.g. 7 Days / 6 Nights"
+                            value={pkgDuration}
+                            onChange={(e) => setPkgDuration(e.target.value)}
+                            className="w-full bg-[#001233]/50 border border-[#F7FFF7]/10 rounded-xl px-4 py-2.5 text-[#F7FFF7] focus:outline-none focus:border-[#FFD60A]"
                           />
                         </div>
                       </div>
@@ -984,15 +1033,49 @@ export default function AdminDashboard() {
                         </div>
                       </div>
 
-                      <div>
-                        <label className="block text-sm text-[#CED0CE] mb-1">Hero Image URL</label>
-                        <input
-                          type="text"
-                          placeholder="e.g. /images/switzerland.jpg"
-                          value={pkgHeroImage}
-                          onChange={(e) => setPkgHeroImage(e.target.value)}
-                          className="w-full bg-[#001233]/50 border border-[#F7FFF7]/10 rounded-xl px-4 py-2.5 text-[#F7FFF7] focus:outline-none focus:border-[#FFD60A]"
-                        />
+                      <div className="space-y-2">
+                        <label className="block text-sm text-[#CED0CE]">Hero Image</label>
+                        <div className="flex flex-col sm:flex-row gap-2">
+                          <input
+                            type="text"
+                            placeholder="e.g. /images/switzerland.jpg or upload an image"
+                            value={pkgHeroImage}
+                            onChange={(e) => setPkgHeroImage(e.target.value)}
+                            className="flex-1 bg-[#001233]/50 border border-[#F7FFF7]/10 rounded-xl px-4 py-2.5 text-[#F7FFF7] focus:outline-none focus:border-[#FFD60A]"
+                          />
+                          <input
+                            ref={pkgHeroFileRef}
+                            type="file"
+                            accept="image/jpeg,image/png,image/webp"
+                            onChange={handleHeroFileSelect}
+                            className="hidden"
+                          />
+                          <button
+                            type="button"
+                            disabled={uploadingPkgHero}
+                            onClick={() => pkgHeroFileRef.current?.click()}
+                            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#FFD60A]/15 border border-[#FFD60A]/35 text-[#FFD60A] hover:bg-[#FFD60A]/25 disabled:opacity-50 text-xs font-semibold shrink-0 transition"
+                          >
+                            {uploadingPkgHero ? (
+                              <Loader2 className="w-4 h-4 animate-spin" />
+                            ) : (
+                              <Upload className="w-4 h-4" />
+                            )}
+                            {uploadingPkgHero ? 'Uploading...' : 'Upload Image'}
+                          </button>
+                        </div>
+                        {pkgHeroImage.trim() && (
+                          <div className="flex items-center gap-3 p-2 rounded-xl bg-[#001233]/40 border border-[#F7FFF7]/10">
+                            <img
+                              src={pkgHeroImage.trim()}
+                              alt="Hero preview"
+                              className="w-16 h-12 object-cover rounded-lg border border-[#F7FFF7]/10 shrink-0"
+                            />
+                            <span className="text-xs text-[#CED0CE]/75 truncate">
+                              {pkgHeroImage.trim()}
+                            </span>
+                          </div>
+                        )}
                       </div>
 
                       <div>

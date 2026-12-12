@@ -16,7 +16,14 @@ import {
   unique,
   check,
   foreignKey,
+  customType,
 } from "drizzle-orm/pg-core";
+
+const bytea = customType<{ data: Buffer; driverData: Buffer }>({
+  dataType() {
+    return "bytea";
+  },
+});
 
 export const roleEnum = pgEnum("role", ["user", "admin"]);
 
@@ -962,3 +969,23 @@ export const localTourPayments = pgTable(
 
 export type LocalTourPayment = typeof localTourPayments.$inferSelect;
 export type InsertLocalTourPayment = typeof localTourPayments.$inferInsert;
+
+// Uploaded media assets stored safely outside package/tour text columns and served via /api/images/:id
+export const uploadedImages = pgTable(
+  "uploaded_images",
+  {
+    id: serial("id").primaryKey(),
+    filename: varchar("filename", { length: 255 }).notNull(),
+    mimeType: varchar("mime_type", { length: 100 }).notNull(),
+    sizeBytes: integer("size_bytes").notNull(),
+    data: bytea("data").notNull(),
+    uploadedBy: varchar("uploaded_by", { length: 255 }),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (table) => [
+    check("chk_uploaded_images_size_bytes", sql`${table.sizeBytes} > 0`),
+  ],
+);
+
+export type UploadedImage = typeof uploadedImages.$inferSelect;
+export type InsertUploadedImage = typeof uploadedImages.$inferInsert;
