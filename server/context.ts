@@ -1,6 +1,6 @@
 import type { FetchCreateContextFnOptions } from "@trpc/server/adapters/fetch";
 import type { User } from "../db/schema.js";
-import { supabase } from "./lib/supabase.js";
+import { getSupabase } from "./lib/supabase.js";
 import { findUserByUnionId, upsertUser, findSubAdminByEmail } from "./queries/users.js";
 
 export type TrpcContext = {
@@ -44,7 +44,7 @@ export async function createContext(
             }
           : undefined;
       } else {
-        const { data: { user: supabaseUser }, error } = await supabase.auth.getUser(token);
+        const { data: { user: supabaseUser }, error } = await getSupabase().auth.getUser(token);
         
         if (!error && supabaseUser) {
           const email = (supabaseUser.email || "").toLowerCase().trim();

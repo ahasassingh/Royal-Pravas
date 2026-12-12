@@ -8,7 +8,20 @@ import { env } from "./lib/env.js";
 
 const app = new Hono<{ Bindings: HttpBindings }>();
 
+app.onError((err, c) => {
+  console.error("Server error:", err);
+  return c.json({ error: err.message || "Internal Server Error" }, 500);
+});
+
 app.use(bodyLimit({ maxSize: 50 * 1024 * 1024 }));
+app.get("/api/health", (c) => {
+  return c.json({
+    ok: true,
+    hasDatabaseUrl: Boolean(env.databaseUrl),
+    hasSupabaseUrl: Boolean(env.supabaseUrl),
+    hasSupabaseAnonKey: Boolean(env.supabaseAnonKey),
+  });
+});
 app.use("/api/trpc/*", async (c) => {
   return fetchRequestHandler({
     endpoint: "/api/trpc",
