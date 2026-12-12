@@ -1,5 +1,19 @@
 import { relations } from "drizzle-orm";
-import { packages, bookings } from "./schema.js";
+import {
+  packages,
+  bookings,
+  localTourPackages,
+  localTourVehicles,
+  localTourVehiclePricing,
+  localTourItineraryDays,
+  localTourItineraryItems,
+  localTourHotels,
+  localTourPackageHotels,
+  localTourAddons,
+  localTourEnquiries,
+  localTourBookings,
+  localTourPayments,
+} from "./schema.js";
 
 export const packagesRelations = relations(packages, ({ many }) => ({
   bookings: many(bookings),
@@ -11,3 +25,134 @@ export const bookingsRelations = relations(bookings, ({ one }) => ({
     references: [packages.id],
   }),
 }));
+
+export const localTourPackagesRelations = relations(
+  localTourPackages,
+  ({ many }) => ({
+    vehiclePricing: many(localTourVehiclePricing),
+    itineraryDays: many(localTourItineraryDays),
+    packageHotels: many(localTourPackageHotels),
+    addons: many(localTourAddons),
+    enquiries: many(localTourEnquiries),
+    bookings: many(localTourBookings),
+  }),
+);
+
+export const localTourVehiclesRelations = relations(
+  localTourVehicles,
+  ({ many }) => ({
+    vehiclePricing: many(localTourVehiclePricing),
+    enquiries: many(localTourEnquiries),
+    bookings: many(localTourBookings),
+  }),
+);
+
+export const localTourVehiclePricingRelations = relations(
+  localTourVehiclePricing,
+  ({ one }) => ({
+    package: one(localTourPackages, {
+      fields: [localTourVehiclePricing.packageId],
+      references: [localTourPackages.id],
+    }),
+    vehicle: one(localTourVehicles, {
+      fields: [localTourVehiclePricing.vehicleId],
+      references: [localTourVehicles.id],
+    }),
+  }),
+);
+
+export const localTourItineraryDaysRelations = relations(
+  localTourItineraryDays,
+  ({ one, many }) => ({
+    package: one(localTourPackages, {
+      fields: [localTourItineraryDays.packageId],
+      references: [localTourPackages.id],
+    }),
+    items: many(localTourItineraryItems),
+    packageHotels: many(localTourPackageHotels),
+  }),
+);
+
+export const localTourItineraryItemsRelations = relations(
+  localTourItineraryItems,
+  ({ one }) => ({
+    itineraryDay: one(localTourItineraryDays, {
+      fields: [localTourItineraryItems.itineraryDayId],
+      references: [localTourItineraryDays.id],
+    }),
+  }),
+);
+
+export const localTourHotelsRelations = relations(
+  localTourHotels,
+  ({ many }) => ({
+    packageHotels: many(localTourPackageHotels),
+  }),
+);
+
+export const localTourPackageHotelsRelations = relations(
+  localTourPackageHotels,
+  ({ one }) => ({
+    package: one(localTourPackages, {
+      fields: [localTourPackageHotels.packageId],
+      references: [localTourPackages.id],
+    }),
+    hotel: one(localTourHotels, {
+      fields: [localTourPackageHotels.hotelId],
+      references: [localTourHotels.id],
+    }),
+    itineraryDay: one(localTourItineraryDays, {
+      fields: [localTourPackageHotels.itineraryDayId],
+      references: [localTourItineraryDays.id],
+    }),
+  }),
+);
+
+export const localTourAddonsRelations = relations(
+  localTourAddons,
+  ({ one }) => ({
+    package: one(localTourPackages, {
+      fields: [localTourAddons.packageId],
+      references: [localTourPackages.id],
+    }),
+  }),
+);
+
+export const localTourEnquiriesRelations = relations(
+  localTourEnquiries,
+  ({ one }) => ({
+    package: one(localTourPackages, {
+      fields: [localTourEnquiries.packageId],
+      references: [localTourPackages.id],
+    }),
+    selectedVehicle: one(localTourVehicles, {
+      fields: [localTourEnquiries.selectedVehicleId],
+      references: [localTourVehicles.id],
+    }),
+  }),
+);
+
+export const localTourBookingsRelations = relations(
+  localTourBookings,
+  ({ one, many }) => ({
+    package: one(localTourPackages, {
+      fields: [localTourBookings.packageId],
+      references: [localTourPackages.id],
+    }),
+    selectedVehicle: one(localTourVehicles, {
+      fields: [localTourBookings.selectedVehicleId],
+      references: [localTourVehicles.id],
+    }),
+    payments: many(localTourPayments),
+  }),
+);
+
+export const localTourPaymentsRelations = relations(
+  localTourPayments,
+  ({ one }) => ({
+    booking: one(localTourBookings, {
+      fields: [localTourPayments.bookingId],
+      references: [localTourBookings.id],
+    }),
+  }),
+);

@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import {
   pgTable,
   pgEnum,
@@ -11,6 +12,9 @@ import {
   boolean,
   bigint,
   date,
+  index,
+  unique,
+  check,
 } from "drizzle-orm/pg-core";
 
 export const roleEnum = pgEnum("role", ["user", "admin"]);
@@ -114,3 +118,620 @@ export const bookings = pgTable("bookings", {
 
 export type Booking = typeof bookings.$inferSelect;
 export type InsertBooking = typeof bookings.$inferInsert;
+
+// ============================================================================
+// Local Tours Schema (Phase 1)
+// ============================================================================
+
+export interface LocalTourGalleryImage {
+  url: string;
+  alt?: string;
+  caption?: string;
+}
+
+export interface LocalTourHotelContactInfo {
+  phone?: string;
+  email?: string;
+  website?: string;
+  contactPerson?: string;
+}
+
+export interface LocalTourItinerarySnapshotItem {
+  title: string;
+  description?: string | null;
+  location?: string | null;
+  arrivalTime?: string | null;
+  departureTime?: string | null;
+  activityType: string;
+  displayOrder: number;
+}
+
+export interface LocalTourItinerarySnapshotDay {
+  dayNumber: number;
+  title: string;
+  description?: string | null;
+  items: LocalTourItinerarySnapshotItem[];
+}
+
+export interface LocalTourAddonSnapshot {
+  addonId: number;
+  name: string;
+  pricingType: "fixed" | "per_person";
+  unitPricePaise: number;
+  quantity: number;
+  totalPaise: number;
+}
+
+export interface LocalTourPricingSnapshot {
+  packageId: number;
+  packageTitle: string;
+  vehicleId: number;
+  vehicleName: string;
+  basePricePaise: number;
+  includedKm: number;
+  extraKmRatePaise: number;
+  driverAllowancePaise: number;
+  additionalChargesPaise: number;
+  pricingNotes?: string | null;
+  addons?: LocalTourAddonSnapshot[];
+  totalQuotedPaise: number;
+  capturedAt: string;
+}
+
+export type LocalTourPaymentMetadata = Record<string, unknown>;
+
+export const localTourAddonPricingTypeEnum = pgEnum(
+  "local_tour_addon_pricing_type",
+  ["fixed", "per_person"],
+);
+
+export const localTourEnquiryStatusEnum = pgEnum("local_tour_enquiry_status", [
+  "new",
+  "contacted",
+  "quoted",
+  "converted",
+  "closed",
+]);
+
+export const localTourBookingStatusEnum = pgEnum("local_tour_booking_status", [
+  "pending",
+  "confirmed",
+  "cancelled",
+  "completed",
+]);
+
+export const localTourPaymentStatusEnum = pgEnum("local_tour_payment_status", [
+  "unpaid",
+  "pending",
+  "authorized",
+  "paid",
+  "failed",
+  "refunded",
+]);
+
+// A. Local tour packages
+export const localTourPackages = pgTable(
+  "local_tour_packages",
+  {
+    id: serial("id").primaryKey(),
+    title: varchar("title", { length: 255 }).notNull(),
+    slug: varchar("slug", { length: 255 }).notNull().unique(),
+    departureCity: varchar("departure_city", { length: 120 })
+      .notNull()
+      .default("Pune"),
+    destination: varchar("destination", { length: 255 }).notNull(),
+    shortDescription: varchar("short_description", { length: 500 }),
+    description: text("description"),
+    durationDays: integer("duration_days").notNull(),
+    durationNights: integer("duration_nights").notNull().default(0),
+    totalDistanceKm: integer("total_distance_km"),
+    heroImage: varchar("hero_image", { length: 500 }),
+    galleryImages: jsonb("gallery_images")
+      .$type<LocalTourGalleryImage[]>()
+      .notNull()
+      .default([]),
+    inclusions: jsonb("inclusions").$type<string[]>().notNull().default([]),
+    exclusions: jsonb("exclusions").$type<string[]>().notNull().default([]),
+    importantInformation: text("important_information"),
+    cancellationPolicy: text("cancellation_policy"),
+    isActive: boolean("is_active").notNull().default(true),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at")
+      .defaultNow()
+      .notNull()
+      .$onUpdate(() => new Date()),
+  },
+  (table) => [
+    index("idx_local_tour_packages_departure_city").on(table.departureCity),
+    index("idx_local_tour_packages_is_active").on(table.isActive),
+    index("idx_local_tour_packages_city_active").on(
+      table.departureCity,
+      table.isActive,
+    ),
+    check(
+      "chk_local_tour_packages_duration_days",
+      sql`${table.durationDays} > 0`,
+    ),
+    check(
+      "chk_local_tour_packages_duration_nights",
+      sql`${table.durationNights} >= 0`,
+    ),
+    check(
+      "chk_local_tour_packages_total_distance_km",
+      sql`${table.totalDistanceKm} IS NULL OR ${table.totalDistanceKm} >= 0`,
+    ),
+  ],
+);
+
+export type LocalTourPackage = typeof localTourPackages.$inferSelect;
+export type InsertLocalTourPackage = typeof localTourPackages.$inferInsert;
+
+// B. Reusable local tour vehicles
+export const localTourVehicles = pgTable(
+  "local_tour_vehicles",
+  {
+    id: serial("id").primaryKey(),
+    name: varchar("name", { length: 120 }).notNull(),
+    category: varchar("category", { length: 100 }).notNull(),
+    description: text("description"),
+    image: varchar("image", { length: 500 }),
+    passengerCapacity: integer("passenger_capacity").notNull(),
+    luggageCapacity: integer("luggage_capacity").notNull().default(0),
+    vehicleFeatures: jsonb("vehicle_features")
+      .$type<string[]>()
+      .notNull()
+      .default([]),
+    isActive: boolean("is_active").notNull().default(true),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at")
+      .defaultNow()
+      .notNull()
+      .$onUpdate(() => new Date()),
+  },
+  (table) => [
+    index("idx_local_tour_vehicles_is_active").on(table.isActive),
+    index("idx_local_tour_vehicles_category").on(table.category),
+    check(
+      "chk_local_tour_vehicles_passenger_capacity",
+      sql`${table.passengerCapacity} > 0`,
+    ),
+    check(
+      "chk_local_tour_vehicles_luggage_capacity",
+      sql`${table.luggageCapacity} >= 0`,
+    ),
+  ],
+);
+
+export type LocalTourVehicle = typeof localTourVehicles.$inferSelect;
+export type InsertLocalTourVehicle = typeof localTourVehicles.$inferInsert;
+
+// C. Package-specific vehicle pricing (integer paise)
+export const localTourVehiclePricing = pgTable(
+  "local_tour_vehicle_pricing",
+  {
+    id: serial("id").primaryKey(),
+    packageId: integer("package_id")
+      .notNull()
+      .references(() => localTourPackages.id, { onDelete: "cascade" }),
+    vehicleId: integer("vehicle_id")
+      .notNull()
+      .references(() => localTourVehicles.id, { onDelete: "restrict" }),
+    basePricePaise: integer("base_price_paise").notNull(),
+    includedKm: integer("included_km").notNull().default(0),
+    extraKmRatePaise: integer("extra_km_rate_paise").notNull().default(0),
+    driverAllowancePaise: integer("driver_allowance_paise")
+      .notNull()
+      .default(0),
+    additionalChargesPaise: integer("additional_charges_paise")
+      .notNull()
+      .default(0),
+    pricingNotes: text("pricing_notes"),
+    isActive: boolean("is_active").notNull().default(true),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at")
+      .defaultNow()
+      .notNull()
+      .$onUpdate(() => new Date()),
+  },
+  (table) => [
+    unique("uq_local_tour_vehicle_pricing_package_vehicle").on(
+      table.packageId,
+      table.vehicleId,
+    ),
+    index("idx_local_tour_vehicle_pricing_package_id").on(table.packageId),
+    index("idx_local_tour_vehicle_pricing_vehicle_id").on(table.vehicleId),
+    index("idx_local_tour_vehicle_pricing_package_active").on(
+      table.packageId,
+      table.isActive,
+    ),
+    check(
+      "chk_local_tour_vehicle_pricing_base_price_paise",
+      sql`${table.basePricePaise} >= 0`,
+    ),
+    check(
+      "chk_local_tour_vehicle_pricing_included_km",
+      sql`${table.includedKm} >= 0`,
+    ),
+    check(
+      "chk_local_tour_vehicle_pricing_extra_km_rate_paise",
+      sql`${table.extraKmRatePaise} >= 0`,
+    ),
+    check(
+      "chk_local_tour_vehicle_pricing_driver_allowance_paise",
+      sql`${table.driverAllowancePaise} >= 0`,
+    ),
+    check(
+      "chk_local_tour_vehicle_pricing_additional_charges_paise",
+      sql`${table.additionalChargesPaise} >= 0`,
+    ),
+  ],
+);
+
+export type LocalTourVehiclePricing =
+  typeof localTourVehiclePricing.$inferSelect;
+export type InsertLocalTourVehiclePricing =
+  typeof localTourVehiclePricing.$inferInsert;
+
+// D. Package itinerary days
+export const localTourItineraryDays = pgTable(
+  "local_tour_itinerary_days",
+  {
+    id: serial("id").primaryKey(),
+    packageId: integer("package_id")
+      .notNull()
+      .references(() => localTourPackages.id, { onDelete: "cascade" }),
+    dayNumber: integer("day_number").notNull(),
+    title: varchar("title", { length: 255 }).notNull(),
+    description: text("description"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at")
+      .defaultNow()
+      .notNull()
+      .$onUpdate(() => new Date()),
+  },
+  (table) => [
+    unique("uq_local_tour_itinerary_days_package_day").on(
+      table.packageId,
+      table.dayNumber,
+    ),
+    index("idx_local_tour_itinerary_days_package_order").on(
+      table.packageId,
+      table.dayNumber,
+    ),
+    check(
+      "chk_local_tour_itinerary_days_day_number",
+      sql`${table.dayNumber} > 0`,
+    ),
+  ],
+);
+
+export type LocalTourItineraryDay = typeof localTourItineraryDays.$inferSelect;
+export type InsertLocalTourItineraryDay =
+  typeof localTourItineraryDays.$inferInsert;
+
+// E. Itinerary items / stops within a day
+export const localTourItineraryItems = pgTable(
+  "local_tour_itinerary_items",
+  {
+    id: serial("id").primaryKey(),
+    itineraryDayId: integer("itinerary_day_id")
+      .notNull()
+      .references(() => localTourItineraryDays.id, { onDelete: "cascade" }),
+    title: varchar("title", { length: 255 }).notNull(),
+    description: text("description"),
+    location: varchar("location", { length: 255 }),
+    arrivalTime: varchar("arrival_time", { length: 50 }),
+    departureTime: varchar("departure_time", { length: 50 }),
+    activityType: varchar("activity_type", { length: 50 })
+      .notNull()
+      .default("sightseeing"),
+    displayOrder: integer("display_order").notNull().default(0),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at")
+      .defaultNow()
+      .notNull()
+      .$onUpdate(() => new Date()),
+  },
+  (table) => [
+    index("idx_local_tour_itinerary_items_day_order").on(
+      table.itineraryDayId,
+      table.displayOrder,
+    ),
+    check(
+      "chk_local_tour_itinerary_items_display_order",
+      sql`${table.displayOrder} >= 0`,
+    ),
+  ],
+);
+
+export type LocalTourItineraryItem =
+  typeof localTourItineraryItems.$inferSelect;
+export type InsertLocalTourItineraryItem =
+  typeof localTourItineraryItems.$inferInsert;
+
+// F. Reusable hotels (manual availability confirmation)
+export const localTourHotels = pgTable(
+  "local_tour_hotels",
+  {
+    id: serial("id").primaryKey(),
+    name: varchar("name", { length: 255 }).notNull(),
+    location: varchar("location", { length: 255 }).notNull(),
+    address: text("address"),
+    description: text("description"),
+    image: varchar("image", { length: 500 }),
+    hotelCategory: varchar("hotel_category", { length: 100 }),
+    contactInformation: jsonb(
+      "contact_information",
+    ).$type<LocalTourHotelContactInfo>(),
+    amenities: jsonb("amenities").$type<string[]>().notNull().default([]),
+    isActive: boolean("is_active").notNull().default(true),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at")
+      .defaultNow()
+      .notNull()
+      .$onUpdate(() => new Date()),
+  },
+  (table) => [
+    index("idx_local_tour_hotels_is_active").on(table.isActive),
+    index("idx_local_tour_hotels_location").on(table.location),
+  ],
+);
+
+export type LocalTourHotel = typeof localTourHotels.$inferSelect;
+export type InsertLocalTourHotel = typeof localTourHotels.$inferInsert;
+
+// G. Package-to-hotel associations (optionally tied to a specific itinerary day)
+export const localTourPackageHotels = pgTable(
+  "local_tour_package_hotels",
+  {
+    id: serial("id").primaryKey(),
+    packageId: integer("package_id")
+      .notNull()
+      .references(() => localTourPackages.id, { onDelete: "cascade" }),
+    hotelId: integer("hotel_id")
+      .notNull()
+      .references(() => localTourHotels.id, { onDelete: "restrict" }),
+    itineraryDayId: integer("itinerary_day_id").references(
+      () => localTourItineraryDays.id,
+      { onDelete: "set null" },
+    ),
+    checkInTime: varchar("check_in_time", { length: 50 }),
+    checkOutTime: varchar("check_out_time", { length: 50 }),
+    roomInformation: varchar("room_information", { length: 255 }),
+    notes: text("notes"),
+    displayOrder: integer("display_order").notNull().default(0),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at")
+      .defaultNow()
+      .notNull()
+      .$onUpdate(() => new Date()),
+  },
+  (table) => [
+    index("idx_local_tour_package_hotels_package_id").on(table.packageId),
+    index("idx_local_tour_package_hotels_hotel_id").on(table.hotelId),
+    index("idx_local_tour_package_hotels_day_id").on(table.itineraryDayId),
+    index("idx_local_tour_package_hotels_package_order").on(
+      table.packageId,
+      table.displayOrder,
+    ),
+    check(
+      "chk_local_tour_package_hotels_display_order",
+      sql`${table.displayOrder} >= 0`,
+    ),
+  ],
+);
+
+export type LocalTourPackageHotel = typeof localTourPackageHotels.$inferSelect;
+export type InsertLocalTourPackageHotel =
+  typeof localTourPackageHotels.$inferInsert;
+
+// H. Optional package add-ons
+export const localTourAddons = pgTable(
+  "local_tour_addons",
+  {
+    id: serial("id").primaryKey(),
+    packageId: integer("package_id")
+      .notNull()
+      .references(() => localTourPackages.id, { onDelete: "cascade" }),
+    name: varchar("name", { length: 255 }).notNull(),
+    description: text("description"),
+    pricePaise: integer("price_paise").notNull(),
+    pricingType: localTourAddonPricingTypeEnum("pricing_type")
+      .notNull()
+      .default("fixed"),
+    isOptional: boolean("is_optional").notNull().default(true),
+    isActive: boolean("is_active").notNull().default(true),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at")
+      .defaultNow()
+      .notNull()
+      .$onUpdate(() => new Date()),
+  },
+  (table) => [
+    index("idx_local_tour_addons_package_id").on(table.packageId),
+    index("idx_local_tour_addons_package_active").on(
+      table.packageId,
+      table.isActive,
+    ),
+    check("chk_local_tour_addons_price_paise", sql`${table.pricePaise} >= 0`),
+  ],
+);
+
+export type LocalTourAddon = typeof localTourAddons.$inferSelect;
+export type InsertLocalTourAddon = typeof localTourAddons.$inferInsert;
+
+// I. Customer enquiries (separate from bookings)
+export const localTourEnquiries = pgTable(
+  "local_tour_enquiries",
+  {
+    id: serial("id").primaryKey(),
+    packageId: integer("package_id")
+      .notNull()
+      .references(() => localTourPackages.id, { onDelete: "restrict" }),
+    customerName: varchar("customer_name", { length: 255 }).notNull(),
+    phone: varchar("phone", { length: 20 }).notNull(),
+    email: varchar("email", { length: 255 }).notNull(),
+    travelDate: date("travel_date"),
+    returnDate: date("return_date"),
+    passengerCount: integer("passenger_count").notNull().default(1),
+    selectedVehicleId: integer("selected_vehicle_id").references(
+      () => localTourVehicles.id,
+      { onDelete: "set null" },
+    ),
+    message: text("message"),
+    status: localTourEnquiryStatusEnum("status").notNull().default("new"),
+    adminNotes: text("admin_notes"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at")
+      .defaultNow()
+      .notNull()
+      .$onUpdate(() => new Date()),
+  },
+  (table) => [
+    index("idx_local_tour_enquiries_package_id").on(table.packageId),
+    index("idx_local_tour_enquiries_vehicle_id").on(table.selectedVehicleId),
+    index("idx_local_tour_enquiries_status_created").on(
+      table.status,
+      table.createdAt,
+    ),
+    check(
+      "chk_local_tour_enquiries_passenger_count",
+      sql`${table.passengerCount} > 0`,
+    ),
+  ],
+);
+
+export type LocalTourEnquiry = typeof localTourEnquiries.$inferSelect;
+export type InsertLocalTourEnquiry = typeof localTourEnquiries.$inferInsert;
+
+// J. Local tour bookings & booking requests (immutable itinerary/pricing snapshots)
+export const localTourBookings = pgTable(
+  "local_tour_bookings",
+  {
+    id: serial("id").primaryKey(),
+    packageId: integer("package_id")
+      .notNull()
+      .references(() => localTourPackages.id, { onDelete: "restrict" }),
+    selectedVehicleId: integer("selected_vehicle_id")
+      .notNull()
+      .references(() => localTourVehicles.id, { onDelete: "restrict" }),
+    customerName: varchar("customer_name", { length: 255 }).notNull(),
+    phone: varchar("phone", { length: 20 }).notNull(),
+    email: varchar("email", { length: 255 }).notNull(),
+    travelDate: date("travel_date").notNull(),
+    returnDate: date("return_date"),
+    passengerCount: integer("passenger_count").notNull().default(1),
+    pickupLocation: varchar("pickup_location", { length: 500 }).notNull(),
+    totalDistanceKm: integer("total_distance_km"),
+    quotedPricePaise: integer("quoted_price_paise").notNull(),
+    finalPricePaise: integer("final_price_paise"),
+    bookingStatus: localTourBookingStatusEnum("booking_status")
+      .notNull()
+      .default("pending"),
+    paymentStatus: localTourPaymentStatusEnum("payment_status")
+      .notNull()
+      .default("unpaid"),
+    itinerarySnapshot: jsonb("itinerary_snapshot")
+      .$type<LocalTourItinerarySnapshotDay[]>()
+      .notNull(),
+    pricingSnapshot: jsonb("pricing_snapshot")
+      .$type<LocalTourPricingSnapshot>()
+      .notNull(),
+    customerNotes: text("customer_notes"),
+    adminNotes: text("admin_notes"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at")
+      .defaultNow()
+      .notNull()
+      .$onUpdate(() => new Date()),
+  },
+  (table) => [
+    index("idx_local_tour_bookings_package_id").on(table.packageId),
+    index("idx_local_tour_bookings_vehicle_id").on(table.selectedVehicleId),
+    index("idx_local_tour_bookings_status_created").on(
+      table.bookingStatus,
+      table.createdAt,
+    ),
+    index("idx_local_tour_bookings_payment_status").on(table.paymentStatus),
+    check(
+      "chk_local_tour_bookings_passenger_count",
+      sql`${table.passengerCount} > 0`,
+    ),
+    check(
+      "chk_local_tour_bookings_total_distance_km",
+      sql`${table.totalDistanceKm} IS NULL OR ${table.totalDistanceKm} >= 0`,
+    ),
+    check(
+      "chk_local_tour_bookings_quoted_price_paise",
+      sql`${table.quotedPricePaise} >= 0`,
+    ),
+    check(
+      "chk_local_tour_bookings_final_price_paise",
+      sql`${table.finalPricePaise} IS NULL OR ${table.finalPricePaise} >= 0`,
+    ),
+  ],
+);
+
+export type LocalTourBooking = typeof localTourBookings.$inferSelect;
+export type InsertLocalTourBooking = typeof localTourBookings.$inferInsert;
+
+// K. Local tour payment attempts (no secrets/credentials stored)
+export const localTourPayments = pgTable(
+  "local_tour_payments",
+  {
+    id: serial("id").primaryKey(),
+    bookingId: integer("booking_id")
+      .notNull()
+      .references(() => localTourBookings.id, { onDelete: "restrict" }),
+    paymentProvider: varchar("payment_provider", { length: 50 })
+      .notNull()
+      .default("razorpay"),
+    providerOrderId: varchar("provider_order_id", { length: 255 }),
+    providerPaymentId: varchar("provider_payment_id", { length: 255 }),
+    amountPaise: integer("amount_paise").notNull(),
+    currency: varchar("currency", { length: 10 }).notNull().default("INR"),
+    paymentStatus: localTourPaymentStatusEnum("payment_status")
+      .notNull()
+      .default("pending"),
+    signatureVerifiedAt: timestamp("signature_verified_at"),
+    webhookEventId: varchar("webhook_event_id", { length: 255 }),
+    metadata: jsonb("metadata").$type<LocalTourPaymentMetadata>(),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at")
+      .defaultNow()
+      .notNull()
+      .$onUpdate(() => new Date()),
+  },
+  (table) => [
+    unique("uq_local_tour_payments_provider_order").on(
+      table.paymentProvider,
+      table.providerOrderId,
+    ),
+    unique("uq_local_tour_payments_provider_payment").on(
+      table.paymentProvider,
+      table.providerPaymentId,
+    ),
+    unique("uq_local_tour_payments_webhook_event").on(
+      table.paymentProvider,
+      table.webhookEventId,
+    ),
+    index("idx_local_tour_payments_booking_id").on(table.bookingId),
+    index("idx_local_tour_payments_provider_order_id").on(
+      table.providerOrderId,
+    ),
+    index("idx_local_tour_payments_provider_payment_id").on(
+      table.providerPaymentId,
+    ),
+    index("idx_local_tour_payments_status_created").on(
+      table.paymentStatus,
+      table.createdAt,
+    ),
+    check(
+      "chk_local_tour_payments_amount_paise",
+      sql`${table.amountPaise} >= 0`,
+    ),
+  ],
+);
+
+export type LocalTourPayment = typeof localTourPayments.$inferSelect;
+export type InsertLocalTourPayment = typeof localTourPayments.$inferInsert;
