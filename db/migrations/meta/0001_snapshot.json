@@ -1,5 +1,5 @@
 {
-  "id": "e8d1d7de-c5bb-47a6-8182-36018b21e6fa",
+  "id": "dad68597-209c-4400-971d-07ad1a19deb7",
   "prevId": "d5202d6f-e726-42a2-99bd-b07a3de47578",
   "version": "7",
   "dialect": "postgresql",
@@ -580,21 +580,6 @@
           ],
           "onDelete": "restrict",
           "onUpdate": "no action"
-        },
-        "fk_local_tour_bookings_package_vehicle": {
-          "name": "fk_local_tour_bookings_package_vehicle",
-          "tableFrom": "local_tour_bookings",
-          "tableTo": "local_tour_vehicle_pricing",
-          "columnsFrom": [
-            "package_id",
-            "selected_vehicle_id"
-          ],
-          "columnsTo": [
-            "package_id",
-            "vehicle_id"
-          ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -781,19 +766,17 @@
           "onDelete": "restrict",
           "onUpdate": "no action"
         },
-        "fk_local_tour_enquiries_package_vehicle": {
-          "name": "fk_local_tour_enquiries_package_vehicle",
+        "local_tour_enquiries_selected_vehicle_id_local_tour_vehicles_id_fk": {
+          "name": "local_tour_enquiries_selected_vehicle_id_local_tour_vehicles_id_fk",
           "tableFrom": "local_tour_enquiries",
-          "tableTo": "local_tour_vehicle_pricing",
+          "tableTo": "local_tour_vehicles",
           "columnsFrom": [
-            "package_id",
             "selected_vehicle_id"
           ],
           "columnsTo": [
-            "package_id",
-            "vehicle_id"
+            "id"
           ],
-          "onDelete": "restrict",
+          "onDelete": "set null",
           "onUpdate": "no action"
         }
       },
@@ -1023,14 +1006,6 @@
           "columns": [
             "package_id",
             "day_number"
-          ]
-        },
-        "uq_local_tour_itinerary_days_package_id_id": {
-          "name": "uq_local_tour_itinerary_days_package_id_id",
-          "nullsNotDistinct": false,
-          "columns": [
-            "package_id",
-            "id"
           ]
         }
       },
@@ -1336,19 +1311,17 @@
           "onDelete": "restrict",
           "onUpdate": "no action"
         },
-        "fk_local_tour_package_hotels_package_day": {
-          "name": "fk_local_tour_package_hotels_package_day",
+        "local_tour_package_hotels_itinerary_day_id_local_tour_itinerary_days_id_fk": {
+          "name": "local_tour_package_hotels_itinerary_day_id_local_tour_itinerary_days_id_fk",
           "tableFrom": "local_tour_package_hotels",
           "tableTo": "local_tour_itinerary_days",
           "columnsFrom": [
-            "package_id",
             "itinerary_day_id"
           ],
           "columnsTo": [
-            "package_id",
             "id"
           ],
-          "onDelete": "restrict",
+          "onDelete": "set null",
           "onUpdate": "no action"
         }
       },
@@ -1775,244 +1748,6 @@
         "chk_local_tour_payments_amount_paise": {
           "name": "chk_local_tour_payments_amount_paise",
           "value": "\"local_tour_payments\".\"amount_paise\" >= 0"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.local_tour_seasonal_pricing": {
-      "name": "local_tour_seasonal_pricing",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "serial",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "package_id": {
-          "name": "package_id",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "vehicle_id": {
-          "name": "vehicle_id",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "name": {
-          "name": "name",
-          "type": "varchar(150)",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "rule_type": {
-          "name": "rule_type",
-          "type": "local_tour_pricing_rule_type",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "adjustment_mode": {
-          "name": "adjustment_mode",
-          "type": "local_tour_pricing_adjustment_mode",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "amount_paise": {
-          "name": "amount_paise",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "percentage_bps": {
-          "name": "percentage_bps",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "start_date": {
-          "name": "start_date",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "end_date": {
-          "name": "end_date",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "priority": {
-          "name": "priority",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "is_active": {
-          "name": "is_active",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": true
-        },
-        "notes": {
-          "name": "notes",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "idx_local_tour_seasonal_pricing_pkg_dates": {
-          "name": "idx_local_tour_seasonal_pricing_pkg_dates",
-          "columns": [
-            {
-              "expression": "package_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "is_active",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "start_date",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "end_date",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "idx_local_tour_seasonal_pricing_vehicle_id": {
-          "name": "idx_local_tour_seasonal_pricing_vehicle_id",
-          "columns": [
-            {
-              "expression": "vehicle_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "idx_local_tour_seasonal_pricing_pkg_priority": {
-          "name": "idx_local_tour_seasonal_pricing_pkg_priority",
-          "columns": [
-            {
-              "expression": "package_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "priority",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "local_tour_seasonal_pricing_package_id_local_tour_packages_id_fk": {
-          "name": "local_tour_seasonal_pricing_package_id_local_tour_packages_id_fk",
-          "tableFrom": "local_tour_seasonal_pricing",
-          "tableTo": "local_tour_packages",
-          "columnsFrom": [
-            "package_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "local_tour_seasonal_pricing_vehicle_id_local_tour_vehicles_id_fk": {
-          "name": "local_tour_seasonal_pricing_vehicle_id_local_tour_vehicles_id_fk",
-          "tableFrom": "local_tour_seasonal_pricing",
-          "tableTo": "local_tour_vehicles",
-          "columnsFrom": [
-            "vehicle_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
-        },
-        "fk_local_tour_seasonal_pricing_package_vehicle": {
-          "name": "fk_local_tour_seasonal_pricing_package_vehicle",
-          "tableFrom": "local_tour_seasonal_pricing",
-          "tableTo": "local_tour_vehicle_pricing",
-          "columnsFrom": [
-            "package_id",
-            "vehicle_id"
-          ],
-          "columnsTo": [
-            "package_id",
-            "vehicle_id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "chk_local_tour_seasonal_pricing_date_range": {
-          "name": "chk_local_tour_seasonal_pricing_date_range",
-          "value": "\"local_tour_seasonal_pricing\".\"end_date\" >= \"local_tour_seasonal_pricing\".\"start_date\""
-        },
-        "chk_local_tour_seasonal_pricing_amount_paise": {
-          "name": "chk_local_tour_seasonal_pricing_amount_paise",
-          "value": "\"local_tour_seasonal_pricing\".\"amount_paise\" IS NULL OR \"local_tour_seasonal_pricing\".\"amount_paise\" >= 0"
-        },
-        "chk_local_tour_seasonal_pricing_percentage_bps": {
-          "name": "chk_local_tour_seasonal_pricing_percentage_bps",
-          "value": "\"local_tour_seasonal_pricing\".\"percentage_bps\" IS NULL OR \"local_tour_seasonal_pricing\".\"percentage_bps\" >= 0"
-        },
-        "chk_local_tour_seasonal_pricing_value_present": {
-          "name": "chk_local_tour_seasonal_pricing_value_present",
-          "value": "(\"local_tour_seasonal_pricing\".\"adjustment_mode\" = 'fixed_paise' AND \"local_tour_seasonal_pricing\".\"amount_paise\" IS NOT NULL) OR (\"local_tour_seasonal_pricing\".\"adjustment_mode\" = 'percentage_bps' AND \"local_tour_seasonal_pricing\".\"percentage_bps\" IS NOT NULL)"
         }
       },
       "isRLSEnabled": false
@@ -2634,23 +2369,6 @@
         "paid",
         "failed",
         "refunded"
-      ]
-    },
-    "public.local_tour_pricing_adjustment_mode": {
-      "name": "local_tour_pricing_adjustment_mode",
-      "schema": "public",
-      "values": [
-        "fixed_paise",
-        "percentage_bps"
-      ]
-    },
-    "public.local_tour_pricing_rule_type": {
-      "name": "local_tour_pricing_rule_type",
-      "schema": "public",
-      "values": [
-        "seasonal_override",
-        "surcharge",
-        "discount"
       ]
     },
     "public.role": {
