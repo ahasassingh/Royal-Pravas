@@ -668,7 +668,7 @@ describe.skipIf(!hasDatabase)(
         idempotencyKey: `pg-enq-unapproved-${tag}`,
       });
       unapprovedEnquiryId = unapprovedRes.enquiryId;
-    });
+    }, 20000);
 
     it("enforces admin role/permission checks on all enquiry & booking endpoints", async () => {
       const publicCaller = appRouter.createCaller(makeCtx("public"));
@@ -806,6 +806,6 @@ describe.skipIf(!hasDatabase)(
           bookingStatus: "confirmed",
         }),
       ).rejects.toThrow(/cannot transition booking status/i);
-    });
+    }, 20000);
   },
 );

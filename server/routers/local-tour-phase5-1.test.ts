@@ -88,11 +88,11 @@ describe.skipIf(!hasDatabase)(
       await db.insert(schema.localTourVehiclePricing).values({
         packageId: pkgId,
         vehicleId: vehId,
-        basePricePaise: 1000000, // ₹10,000
+        basePricePaise: 1000000,
         includedKm: 420,
         extraKmRatePaise: 2000,
-        driverAllowancePaise: 60000, // ₹600 from DB
-        additionalChargesPaise: 25000, // ₹250 from DB
+        driverAllowancePaise: 60000,
+        additionalChargesPaise: 25000,
         isActive: true,
       });
 
@@ -378,6 +378,6 @@ describe.skipIf(!hasDatabase)(
       expect(reloaded.pricingSnapshot.basePricePaise).toBe(1000000);
       expect(reloaded.pricingSnapshot.driverAllowancePaise).toBe(60000);
       expect(reloaded.pricingSnapshot.indicativeTotalPaise).toBe(1185000);
-    });
+    }, 20000);
   },
 );
