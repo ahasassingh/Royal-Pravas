@@ -1,10 +1,10 @@
 import { sql } from "drizzle-orm";
-import * as schema from "../../db/schema";
-import { createRouter, adminQuery } from "../middleware";
-import { getDb } from "../queries/connection";
+import * as schema from "../../db/schema.js";
+import { createRouter, adminQuery } from "../middleware.js";
+import { getDb } from "../queries/connection.js";
 import { z } from "zod";
 import { TRPCError } from "@trpc/server";
-import { listSubAdmins, addSubAdmin, removeSubAdmin } from "../queries/users";
+import { listSubAdmins, addSubAdmin, removeSubAdmin } from "../queries/users.js";
 
 export const adminRouter = createRouter({
   getMetrics: adminQuery.query(async ({ ctx }) => {

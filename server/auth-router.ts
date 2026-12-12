@@ -1,5 +1,5 @@
-import { createRouter, authedQuery, publicQuery } from "./middleware";
-import { upsertUser, findUserByUnionId } from "./queries/users";
+import { createRouter, authedQuery, publicQuery } from "./middleware.js";
+import { upsertUser, findUserByUnionId } from "./queries/users.js";
 
 export const authRouter = createRouter({
   me: authedQuery.query((opts) => opts.ctx.user),

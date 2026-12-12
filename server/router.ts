@@ -1,11 +1,11 @@
-import { authRouter } from "./auth-router";
-import { packageRouter } from "./routers/package";
-import { leadRouter } from "./routers/lead";
-import { bookingRouter } from "./routers/booking";
-import { aiRouter } from "./routers/ai";
-import { paymentRouter } from "./routers/payment";
-import { adminRouter } from "./routers/admin";
-import { createRouter, publicQuery } from "./middleware";
+import { authRouter } from "./auth-router.js";
+import { packageRouter } from "./routers/package.js";
+import { leadRouter } from "./routers/lead.js";
+import { bookingRouter } from "./routers/booking.js";
+import { aiRouter } from "./routers/ai.js";
+import { paymentRouter } from "./routers/payment.js";
+import { adminRouter } from "./routers/admin.js";
+import { createRouter, publicQuery } from "./middleware.js";
 
 export const appRouter = createRouter({
   ping: publicQuery.query(() => ({ ok: true, ts: Date.now() })),

@@ -1,7 +1,7 @@
 import type { FetchCreateContextFnOptions } from "@trpc/server/adapters/fetch";
-import type { User } from "../db/schema";
-import { supabase } from "./lib/supabase";
-import { findUserByUnionId, upsertUser, findSubAdminByEmail } from "./queries/users";
+import type { User } from "../db/schema.js";
+import { supabase } from "./lib/supabase.js";
+import { findUserByUnionId, upsertUser, findSubAdminByEmail } from "./queries/users.js";
 
 export type TrpcContext = {
   req: Request;

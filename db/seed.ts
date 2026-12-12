@@ -1,5 +1,5 @@
-import { getDb } from "../server/queries/connection";
-import { packages } from "./schema";
+import { getDb } from "../server/queries/connection.js";
+import { packages } from "./schema.js";
 
 const seedPackages = [
   {

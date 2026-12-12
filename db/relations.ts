@@ -1,5 +1,5 @@
 import { relations } from "drizzle-orm";
-import { packages, bookings } from "./schema";
+import { packages, bookings } from "./schema.js";
 
 export const packagesRelations = relations(packages, ({ many }) => ({
   bookings: many(bookings),
