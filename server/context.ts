@@ -1,6 +1,7 @@
 import type { FetchCreateContextFnOptions } from "@trpc/server/adapters/fetch";
 import type { User } from "../db/schema.js";
 import { getSupabase } from "./lib/supabase.js";
+import { env } from "./lib/env.js";
 import { findUserByUnionId, upsertUser, findSubAdminByEmail } from "./queries/users.js";
 
 export type TrpcContext = {
@@ -25,6 +26,10 @@ export async function createContext(
     if (authHeader.startsWith("Bearer ")) {
       const token = authHeader.substring(7);
       if (token === "mock_admin_token") {
+        if (env.isProduction || process.env.VERCEL) {
+          console.warn("Blocked mock_admin_token attempt in production");
+          return ctx;
+        }
         let localUser = await findUserByUnionId("test_admin_union_id");
         if (!localUser) {
           await upsertUser({

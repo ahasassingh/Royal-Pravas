@@ -1,10 +1,19 @@
+import { TRPCError } from "@trpc/server";
 import { createRouter, authedQuery, publicQuery } from "./middleware.js";
 import { upsertUser, findUserByUnionId } from "./queries/users.js";
+import { env } from "./lib/env.js";
 
 export const authRouter = createRouter({
   me: authedQuery.query((opts) => opts.ctx.user),
   
   loginMock: publicQuery.mutation(async () => {
+    if (env.isProduction || process.env.VERCEL) {
+      throw new TRPCError({
+        code: "FORBIDDEN",
+        message: "Mock authentication is disabled in production.",
+      });
+    }
+
     const mockUnionId = "test_admin_union_id";
     await upsertUser({
       unionId: mockUnionId,

@@ -15,6 +15,7 @@ import {
   index,
   unique,
   check,
+  foreignKey,
 } from "drizzle-orm/pg-core";
 
 export const roleEnum = pgEnum("role", ["user", "admin"]);
@@ -146,11 +147,32 @@ export interface LocalTourItinerarySnapshotItem {
   displayOrder: number;
 }
 
+export interface LocalTourHotelSnapshot {
+  hotelId: number;
+  hotelName: string;
+  location: string;
+  address?: string | null;
+  hotelCategory?: string | null;
+  itineraryDayId?: number | null;
+  dayNumber?: number | null;
+  roomInformation?: string | null;
+  checkInTime?: string | null;
+  checkOutTime?: string | null;
+  notes?: string | null;
+  displayOrder: number;
+}
+
 export interface LocalTourItinerarySnapshotDay {
   dayNumber: number;
   title: string;
   description?: string | null;
   items: LocalTourItinerarySnapshotItem[];
+  hotels?: LocalTourHotelSnapshot[];
+}
+
+export interface LocalTourItinerarySnapshot {
+  days: LocalTourItinerarySnapshotDay[];
+  hotels: LocalTourHotelSnapshot[];
 }
 
 export interface LocalTourAddonSnapshot {
@@ -172,6 +194,9 @@ export interface LocalTourPricingSnapshot {
   extraKmRatePaise: number;
   driverAllowancePaise: number;
   additionalChargesPaise: number;
+  seasonalAdjustmentPaise?: number;
+  discountPaise?: number;
+  appliedPricingRuleIds?: number[];
   pricingNotes?: string | null;
   addons?: LocalTourAddonSnapshot[];
   totalQuotedPaise: number;
@@ -179,6 +204,16 @@ export interface LocalTourPricingSnapshot {
 }
 
 export type LocalTourPaymentMetadata = Record<string, unknown>;
+
+export const localTourPricingRuleTypeEnum = pgEnum(
+  "local_tour_pricing_rule_type",
+  ["seasonal_override", "surcharge", "discount"],
+);
+
+export const localTourPricingAdjustmentModeEnum = pgEnum(
+  "local_tour_pricing_adjustment_mode",
+  ["fixed_paise", "percentage_bps"],
+);
 
 export const localTourAddonPricingTypeEnum = pgEnum(
   "local_tour_addon_pricing_type",
@@ -372,6 +407,78 @@ export type LocalTourVehiclePricing =
 export type InsertLocalTourVehiclePricing =
   typeof localTourVehiclePricing.$inferInsert;
 
+// C2. Date-based seasonal pricing & discount rules (integer paise / basis points)
+export const localTourSeasonalPricing = pgTable(
+  "local_tour_seasonal_pricing",
+  {
+    id: serial("id").primaryKey(),
+    packageId: integer("package_id")
+      .notNull()
+      .references(() => localTourPackages.id, { onDelete: "cascade" }),
+    vehicleId: integer("vehicle_id").references(() => localTourVehicles.id, {
+      onDelete: "restrict",
+    }),
+    name: varchar("name", { length: 150 }).notNull(),
+    ruleType: localTourPricingRuleTypeEnum("rule_type").notNull(),
+    adjustmentMode: localTourPricingAdjustmentModeEnum("adjustment_mode")
+      .notNull(),
+    amountPaise: integer("amount_paise"),
+    percentageBps: integer("percentage_bps"),
+    startDate: date("start_date").notNull(),
+    endDate: date("end_date").notNull(),
+    priority: integer("priority").notNull().default(0),
+    isActive: boolean("is_active").notNull().default(true),
+    notes: text("notes"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at")
+      .defaultNow()
+      .notNull()
+      .$onUpdate(() => new Date()),
+  },
+  (table) => [
+    foreignKey({
+      name: "fk_local_tour_seasonal_pricing_package_vehicle",
+      columns: [table.packageId, table.vehicleId],
+      foreignColumns: [
+        localTourVehiclePricing.packageId,
+        localTourVehiclePricing.vehicleId,
+      ],
+    }).onDelete("cascade"),
+    index("idx_local_tour_seasonal_pricing_pkg_dates").on(
+      table.packageId,
+      table.isActive,
+      table.startDate,
+      table.endDate,
+    ),
+    index("idx_local_tour_seasonal_pricing_vehicle_id").on(table.vehicleId),
+    index("idx_local_tour_seasonal_pricing_pkg_priority").on(
+      table.packageId,
+      table.priority,
+    ),
+    check(
+      "chk_local_tour_seasonal_pricing_date_range",
+      sql`${table.endDate} >= ${table.startDate}`,
+    ),
+    check(
+      "chk_local_tour_seasonal_pricing_amount_paise",
+      sql`${table.amountPaise} IS NULL OR ${table.amountPaise} >= 0`,
+    ),
+    check(
+      "chk_local_tour_seasonal_pricing_percentage_bps",
+      sql`${table.percentageBps} IS NULL OR ${table.percentageBps} >= 0`,
+    ),
+    check(
+      "chk_local_tour_seasonal_pricing_value_present",
+      sql`(${table.adjustmentMode} = 'fixed_paise' AND ${table.amountPaise} IS NOT NULL) OR (${table.adjustmentMode} = 'percentage_bps' AND ${table.percentageBps} IS NOT NULL)`,
+    ),
+  ],
+);
+
+export type LocalTourSeasonalPricing =
+  typeof localTourSeasonalPricing.$inferSelect;
+export type InsertLocalTourSeasonalPricing =
+  typeof localTourSeasonalPricing.$inferInsert;
+
 // D. Package itinerary days
 export const localTourItineraryDays = pgTable(
   "local_tour_itinerary_days",
@@ -393,6 +500,10 @@ export const localTourItineraryDays = pgTable(
     unique("uq_local_tour_itinerary_days_package_day").on(
       table.packageId,
       table.dayNumber,
+    ),
+    unique("uq_local_tour_itinerary_days_package_id_id").on(
+      table.packageId,
+      table.id,
     ),
     index("idx_local_tour_itinerary_days_package_order").on(
       table.packageId,
@@ -491,10 +602,7 @@ export const localTourPackageHotels = pgTable(
     hotelId: integer("hotel_id")
       .notNull()
       .references(() => localTourHotels.id, { onDelete: "restrict" }),
-    itineraryDayId: integer("itinerary_day_id").references(
-      () => localTourItineraryDays.id,
-      { onDelete: "set null" },
-    ),
+    itineraryDayId: integer("itinerary_day_id"),
     checkInTime: varchar("check_in_time", { length: 50 }),
     checkOutTime: varchar("check_out_time", { length: 50 }),
     roomInformation: varchar("room_information", { length: 255 }),
@@ -507,6 +615,14 @@ export const localTourPackageHotels = pgTable(
       .$onUpdate(() => new Date()),
   },
   (table) => [
+    foreignKey({
+      name: "fk_local_tour_package_hotels_package_day",
+      columns: [table.packageId, table.itineraryDayId],
+      foreignColumns: [
+        localTourItineraryDays.packageId,
+        localTourItineraryDays.id,
+      ],
+    }).onDelete("restrict"),
     index("idx_local_tour_package_hotels_package_id").on(table.packageId),
     index("idx_local_tour_package_hotels_hotel_id").on(table.hotelId),
     index("idx_local_tour_package_hotels_day_id").on(table.itineraryDayId),
@@ -574,10 +690,7 @@ export const localTourEnquiries = pgTable(
     travelDate: date("travel_date"),
     returnDate: date("return_date"),
     passengerCount: integer("passenger_count").notNull().default(1),
-    selectedVehicleId: integer("selected_vehicle_id").references(
-      () => localTourVehicles.id,
-      { onDelete: "set null" },
-    ),
+    selectedVehicleId: integer("selected_vehicle_id"),
     message: text("message"),
     status: localTourEnquiryStatusEnum("status").notNull().default("new"),
     adminNotes: text("admin_notes"),
@@ -588,6 +701,14 @@ export const localTourEnquiries = pgTable(
       .$onUpdate(() => new Date()),
   },
   (table) => [
+    foreignKey({
+      name: "fk_local_tour_enquiries_package_vehicle",
+      columns: [table.packageId, table.selectedVehicleId],
+      foreignColumns: [
+        localTourVehiclePricing.packageId,
+        localTourVehiclePricing.vehicleId,
+      ],
+    }).onDelete("restrict"),
     index("idx_local_tour_enquiries_package_id").on(table.packageId),
     index("idx_local_tour_enquiries_vehicle_id").on(table.selectedVehicleId),
     index("idx_local_tour_enquiries_status_created").on(
@@ -632,7 +753,7 @@ export const localTourBookings = pgTable(
       .notNull()
       .default("unpaid"),
     itinerarySnapshot: jsonb("itinerary_snapshot")
-      .$type<LocalTourItinerarySnapshotDay[]>()
+      .$type<LocalTourItinerarySnapshot>()
       .notNull(),
     pricingSnapshot: jsonb("pricing_snapshot")
       .$type<LocalTourPricingSnapshot>()
@@ -646,6 +767,14 @@ export const localTourBookings = pgTable(
       .$onUpdate(() => new Date()),
   },
   (table) => [
+    foreignKey({
+      name: "fk_local_tour_bookings_package_vehicle",
+      columns: [table.packageId, table.selectedVehicleId],
+      foreignColumns: [
+        localTourVehiclePricing.packageId,
+        localTourVehiclePricing.vehicleId,
+      ],
+    }).onDelete("restrict"),
     index("idx_local_tour_bookings_package_id").on(table.packageId),
     index("idx_local_tour_bookings_vehicle_id").on(table.selectedVehicleId),
     index("idx_local_tour_bookings_status_created").on(

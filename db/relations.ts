@@ -5,6 +5,7 @@ import {
   localTourPackages,
   localTourVehicles,
   localTourVehiclePricing,
+  localTourSeasonalPricing,
   localTourItineraryDays,
   localTourItineraryItems,
   localTourHotels,
@@ -30,6 +31,7 @@ export const localTourPackagesRelations = relations(
   localTourPackages,
   ({ many }) => ({
     vehiclePricing: many(localTourVehiclePricing),
+    seasonalPricing: many(localTourSeasonalPricing),
     itineraryDays: many(localTourItineraryDays),
     packageHotels: many(localTourPackageHotels),
     addons: many(localTourAddons),
@@ -42,6 +44,7 @@ export const localTourVehiclesRelations = relations(
   localTourVehicles,
   ({ many }) => ({
     vehiclePricing: many(localTourVehiclePricing),
+    seasonalPricing: many(localTourSeasonalPricing),
     enquiries: many(localTourEnquiries),
     bookings: many(localTourBookings),
   }),
@@ -56,6 +59,20 @@ export const localTourVehiclePricingRelations = relations(
     }),
     vehicle: one(localTourVehicles, {
       fields: [localTourVehiclePricing.vehicleId],
+      references: [localTourVehicles.id],
+    }),
+  }),
+);
+
+export const localTourSeasonalPricingRelations = relations(
+  localTourSeasonalPricing,
+  ({ one }) => ({
+    package: one(localTourPackages, {
+      fields: [localTourSeasonalPricing.packageId],
+      references: [localTourPackages.id],
+    }),
+    vehicle: one(localTourVehicles, {
+      fields: [localTourSeasonalPricing.vehicleId],
       references: [localTourVehicles.id],
     }),
   }),
