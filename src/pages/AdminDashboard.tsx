@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { Link } from 'react-router';
 import { useAuth } from '@/hooks/useAuth';
 import { trpc } from '@/providers/trpc';
@@ -24,21 +24,58 @@ import {
   Settings as SettingsIcon,
   Plus,
   Trash2,
+  Map,
+  Car,
+  Hotel,
+  Sparkles,
+  Percent,
+  MessageSquare,
+  ClipboardCheck,
 } from 'lucide-react';
+import LocalToursAdminSection from '@/components/admin/local-tours/LocalToursAdminSection';
+import {
+  type AdminTabId,
+  type LocalToursTabId,
+  canAccessLocalTours,
+  getDefaultAdminTab,
+  getVisibleAdminTabIds,
+} from '@/components/admin/local-tours/utils';
 
-type TabType = 'overview' | 'leads' | 'bookings' | 'packages' | 'settings' | 'sub_admins';
+type TabType = AdminTabId;
+
+interface SubAdminPerms {
+  managePackages: boolean;
+  manageBookings: boolean;
+  manageLeads: boolean;
+  manageLocalTours: boolean;
+}
+
+interface SubAdminRow {
+  id: number;
+  email: string;
+  permissions?: Partial<SubAdminPerms> | null;
+}
 
 export default function AdminDashboard() {
   const { user, isLoading: authLoading, logout } = useAuth();
-  const [activeTab, setActiveTab] = useState<TabType>('overview');
+  const [selectedTab, setSelectedTab] = useState<TabType | null>(null);
+  const setActiveTab = (tab: TabType) => setSelectedTab(tab);
   const [expandedLead, setExpandedLead] = useState<number | null>(null);
   const [expandedBooking, setExpandedBooking] = useState<number | null>(null);
 
   const [newSubAdminEmail, setNewSubAdminEmail] = useState('');
-  const [newSubAdminPerms, setNewSubAdminPerms] = useState({
+  const [newSubAdminPerms, setNewSubAdminPerms] = useState<SubAdminPerms>({
     managePackages: false,
     manageBookings: false,
     manageLeads: false,
+    manageLocalTours: false,
+  });
+  const [editingSubAdminEmail, setEditingSubAdminEmail] = useState<string | null>(null);
+  const [editingSubAdminPerms, setEditingSubAdminPerms] = useState<SubAdminPerms>({
+    managePackages: false,
+    manageBookings: false,
+    manageLeads: false,
+    manageLocalTours: false,
   });
 
   // Package Form States
@@ -120,23 +157,6 @@ export default function AdminDashboard() {
     );
     setIsPackageModalOpen(true);
   };
-
-  useEffect(() => {
-    if (user && user.role === 'admin') {
-      const hasOverview = user.isMasterAdmin || user.permissions?.manageBookings || user.permissions?.managePackages || user.permissions?.manageLeads;
-      if (hasOverview) {
-        setActiveTab('overview');
-      } else if (user.permissions?.manageLeads) {
-        setActiveTab('leads');
-      } else if (user.permissions?.manageBookings) {
-        setActiveTab('bookings');
-      } else if (user.permissions?.managePackages) {
-        setActiveTab('packages');
-      } else {
-        setActiveTab('settings');
-      }
-    }
-  }, [user]);
 
   const { data: metrics, isLoading: metricsLoading, refetch: refetchMetrics } = trpc.admin.getMetrics.useQuery(undefined, {
     enabled: !!user && user.role === 'admin' && (user.isMasterAdmin || !!user.permissions?.manageBookings || !!user.permissions?.managePackages || !!user.permissions?.manageLeads),
@@ -231,11 +251,27 @@ export default function AdminDashboard() {
     onSuccess: () => {
       toast.success('Sub-Admin added successfully!');
       setNewSubAdminEmail('');
-      setNewSubAdminPerms({ managePackages: false, manageBookings: false, manageLeads: false });
+      setNewSubAdminPerms({
+        managePackages: false,
+        manageBookings: false,
+        manageLeads: false,
+        manageLocalTours: false,
+      });
       refetchSubAdmins();
     },
     onError: (err) => {
       toast.error(`Failed to add Sub-Admin: ${err.message}`);
+    },
+  });
+
+  const updateSubAdminPermissionsMutation = trpc.admin.updateSubAdminPermissions.useMutation({
+    onSuccess: () => {
+      toast.success('Sub-Admin permissions updated!');
+      setEditingSubAdminEmail(null);
+      refetchSubAdmins();
+    },
+    onError: (err) => {
+      toast.error(`Failed to update permissions: ${err.message}`);
     },
   });
 
@@ -255,6 +291,23 @@ export default function AdminDashboard() {
     addSubAdminMutation.mutate({
       email: newSubAdminEmail,
       permissions: newSubAdminPerms,
+    });
+  };
+
+  const handleStartEditSubAdmin = (sub: SubAdminRow) => {
+    setEditingSubAdminEmail(sub.email);
+    setEditingSubAdminPerms({
+      managePackages: Boolean(sub.permissions?.managePackages),
+      manageBookings: Boolean(sub.permissions?.manageBookings),
+      manageLeads: Boolean(sub.permissions?.manageLeads),
+      manageLocalTours: Boolean(sub.permissions?.manageLocalTours),
+    });
+  };
+
+  const handleSaveSubAdminPerms = (email: string) => {
+    updateSubAdminPermissionsMutation.mutate({
+      email,
+      permissions: editingSubAdminPerms,
     });
   };
 
@@ -304,16 +357,42 @@ export default function AdminDashboard() {
     );
   }
 
-  const tabs = [
+  const hasLocalToursAccess = canAccessLocalTours(user);
+  const visibleTabIds = getVisibleAdminTabIds(user);
+  const activeTab: TabType =
+    selectedTab && visibleTabIds.includes(selectedTab)
+      ? selectedTab
+      : getDefaultAdminTab(user);
+
+  const primaryTabs = [
     ...(user.isMasterAdmin || user.permissions?.manageBookings || user.permissions?.managePackages || user.permissions?.manageLeads
       ? [{ id: 'overview' as TabType, label: 'Overview', icon: LayoutDashboard }]
       : []),
     ...(user.isMasterAdmin || user.permissions?.manageLeads ? [{ id: 'leads' as TabType, label: 'Leads', icon: Users }] : []),
     ...(user.isMasterAdmin || user.permissions?.manageBookings ? [{ id: 'bookings' as TabType, label: 'Bookings', icon: CreditCard }] : []),
     ...(user.isMasterAdmin || user.permissions?.managePackages ? [{ id: 'packages' as TabType, label: 'Packages', icon: Package }] : []),
+  ];
+
+  const localToursTabs: Array<{ id: LocalToursTabId; label: string; icon: typeof LayoutDashboard }> = hasLocalToursAccess
+    ? [
+        { id: 'lt_overview', label: 'Local Tours Overview', icon: LayoutDashboard },
+        { id: 'lt_packages', label: 'Tour Packages', icon: Map },
+        { id: 'lt_vehicles', label: 'Vehicles', icon: Car },
+        { id: 'lt_itineraries', label: 'Itineraries', icon: Calendar },
+        { id: 'lt_hotels', label: 'Hotels', icon: Hotel },
+        { id: 'lt_addons', label: 'Add-ons', icon: Sparkles },
+        { id: 'lt_pricing', label: 'Seasonal Pricing', icon: Percent },
+        { id: 'lt_enquiries', label: 'Enquiries', icon: MessageSquare },
+        { id: 'lt_bookings', label: 'Booking Requests', icon: ClipboardCheck },
+      ]
+    : [];
+
+  const systemTabs = [
     ...(user.isMasterAdmin ? [{ id: 'sub_admins' as TabType, label: 'Sub-Admins', icon: Users }] : []),
     ...(user.isMasterAdmin ? [{ id: 'settings' as TabType, label: 'Settings', icon: SettingsIcon }] : []),
   ];
+
+  const tabs = [...primaryTabs, ...localToursTabs, ...systemTabs];
 
   const statusColors: Record<string, string> = {
     new: 'bg-blue-500/20 text-blue-400',
@@ -340,8 +419,8 @@ export default function AdminDashboard() {
           <p className="text-[#CED0CE]/60 text-xs mt-1">Admin Dashboard</p>
         </div>
 
-        <nav className="flex-1 p-4 space-y-1">
-          {tabs.map((tab) => (
+        <nav className="flex-1 p-4 space-y-1 overflow-y-auto">
+          {primaryTabs.map((tab) => (
             <button
               key={tab.id}
               onClick={() => setActiveTab(tab.id)}
@@ -355,6 +434,47 @@ export default function AdminDashboard() {
               {tab.label}
             </button>
           ))}
+
+          {localToursTabs.length > 0 && (
+            <div className="pt-4 mt-4 border-t border-[#F7FFF7]/10 space-y-1">
+              <p className="px-4 pb-1 text-[11px] font-semibold uppercase tracking-wider text-[#CED0CE]/60">
+                Local Tours
+              </p>
+              {localToursTabs.map((tab) => (
+                <button
+                  key={tab.id}
+                  onClick={() => setActiveTab(tab.id)}
+                  className={`w-full flex items-center gap-3 px-4 py-2.5 rounded-xl text-sm font-body transition-colors ${
+                    activeTab === tab.id
+                      ? 'bg-[#FFD60A]/10 text-[#FFD60A]'
+                      : 'text-[#CED0CE] hover:bg-[#F7FFF7]/5 hover:text-[#F7FFF7]'
+                  }`}
+                >
+                  <tab.icon className="w-4 h-4" />
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {systemTabs.length > 0 && (
+            <div className="pt-4 mt-4 border-t border-[#F7FFF7]/10 space-y-1">
+              {systemTabs.map((tab) => (
+                <button
+                  key={tab.id}
+                  onClick={() => setActiveTab(tab.id)}
+                  className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-body transition-colors ${
+                    activeTab === tab.id
+                      ? 'bg-[#FFD60A]/10 text-[#FFD60A]'
+                      : 'text-[#CED0CE] hover:bg-[#F7FFF7]/5 hover:text-[#F7FFF7]'
+                  }`}
+                >
+                  <tab.icon className="w-4 h-4" />
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+          )}
         </nav>
 
         <div className="p-4 border-t border-[#F7FFF7]/10">
@@ -1192,6 +1312,14 @@ export default function AdminDashboard() {
             </div>
           )}
 
+          {/* Local Tours Management Section */}
+          {activeTab.startsWith('lt_') && hasLocalToursAccess && (
+            <LocalToursAdminSection
+              activeTab={activeTab as LocalToursTabId}
+              onSelectTab={(tab) => setActiveTab(tab)}
+            />
+          )}
+
           {/* Sub-Admins Tab */}
           {activeTab === 'sub_admins' && user.isMasterAdmin && (
             <div className="space-y-6">
@@ -1215,8 +1343,8 @@ export default function AdminDashboard() {
                         className="w-full bg-[#001233]/50 border border-[#F7FFF7]/10 rounded-xl px-4 py-2.5 text-[#F7FFF7] focus:outline-none focus:border-[#FFD60A]"
                       />
                     </div>
-                    <div className="flex flex-wrap gap-6 items-end pb-2">
-                      <label className="flex items-center gap-2 text-[#CED0CE] cursor-pointer">
+                    <div className="flex flex-wrap gap-5 items-end pb-2">
+                      <label className="flex items-center gap-2 text-[#CED0CE] cursor-pointer text-sm">
                         <input
                           type="checkbox"
                           checked={newSubAdminPerms.managePackages}
@@ -1225,7 +1353,7 @@ export default function AdminDashboard() {
                         />
                         Manage Packages
                       </label>
-                      <label className="flex items-center gap-2 text-[#CED0CE] cursor-pointer">
+                      <label className="flex items-center gap-2 text-[#CED0CE] cursor-pointer text-sm">
                         <input
                           type="checkbox"
                           checked={newSubAdminPerms.manageBookings}
@@ -1234,7 +1362,7 @@ export default function AdminDashboard() {
                         />
                         Manage Bookings
                       </label>
-                      <label className="flex items-center gap-2 text-[#CED0CE] cursor-pointer">
+                      <label className="flex items-center gap-2 text-[#CED0CE] cursor-pointer text-sm">
                         <input
                           type="checkbox"
                           checked={newSubAdminPerms.manageLeads}
@@ -1242,6 +1370,15 @@ export default function AdminDashboard() {
                           className="rounded border-[#F7FFF7]/10 bg-[#001233] text-[#FFD60A] focus:ring-0"
                         />
                         Manage Leads
+                      </label>
+                      <label className="flex items-center gap-2 text-[#CED0CE] cursor-pointer text-sm">
+                        <input
+                          type="checkbox"
+                          checked={newSubAdminPerms.manageLocalTours}
+                          onChange={(e) => setNewSubAdminPerms({ ...newSubAdminPerms, manageLocalTours: e.target.checked })}
+                          className="rounded border-[#F7FFF7]/10 bg-[#001233] text-[#FFD60A] focus:ring-0"
+                        />
+                        Manage Local Tours
                       </label>
                     </div>
                   </div>
@@ -1266,38 +1403,145 @@ export default function AdminDashboard() {
                   </div>
                 ) : subAdmins && subAdmins.length > 0 ? (
                   <div className="divide-y divide-[#F7FFF7]/10">
-                    {subAdmins.map((sub: any) => (
-                      <div key={sub.id} className="p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                        <div>
-                          <p className="text-[#F7FFF7] font-semibold">{sub.email}</p>
-                          <div className="flex flex-wrap gap-2 mt-2">
-                            {sub.permissions?.managePackages && (
-                              <span className="text-xs bg-blue-500/20 text-blue-400 px-2 py-0.5 rounded-full">Packages</span>
-                            )}
-                            {sub.permissions?.manageBookings && (
-                              <span className="text-xs bg-green-500/20 text-green-400 px-2 py-0.5 rounded-full">Bookings</span>
-                            )}
-                            {sub.permissions?.manageLeads && (
-                              <span className="text-xs bg-yellow-500/20 text-yellow-400 px-2 py-0.5 rounded-full">Leads</span>
-                            )}
-                            {!sub.permissions?.managePackages && !sub.permissions?.manageBookings && !sub.permissions?.manageLeads && (
-                              <span className="text-xs bg-gray-500/20 text-gray-400 px-2 py-0.5 rounded-full">No Permissions</span>
-                            )}
+                    {(subAdmins as SubAdminRow[]).map((sub) => {
+                      const isEditing = editingSubAdminEmail === sub.email;
+                      const hasAnyPerm = Boolean(
+                        sub.permissions?.managePackages ||
+                          sub.permissions?.manageBookings ||
+                          sub.permissions?.manageLeads ||
+                          sub.permissions?.manageLocalTours,
+                      );
+
+                      return (
+                        <div key={sub.id} className="p-6 flex flex-col gap-4">
+                          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                            <div>
+                              <p className="text-[#F7FFF7] font-semibold">{sub.email}</p>
+                              <div className="flex flex-wrap gap-2 mt-2">
+                                {sub.permissions?.managePackages && (
+                                  <span className="text-xs bg-blue-500/20 text-blue-400 px-2 py-0.5 rounded-full">Packages</span>
+                                )}
+                                {sub.permissions?.manageBookings && (
+                                  <span className="text-xs bg-green-500/20 text-green-400 px-2 py-0.5 rounded-full">Bookings</span>
+                                )}
+                                {sub.permissions?.manageLeads && (
+                                  <span className="text-xs bg-yellow-500/20 text-yellow-400 px-2 py-0.5 rounded-full">Leads</span>
+                                )}
+                                {sub.permissions?.manageLocalTours && (
+                                  <span className="text-xs bg-amber-500/20 text-amber-300 px-2 py-0.5 rounded-full">Local Tours</span>
+                                )}
+                                {!hasAnyPerm && (
+                                  <span className="text-xs bg-gray-500/20 text-gray-400 px-2 py-0.5 rounded-full">No Permissions</span>
+                                )}
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-2">
+                              {!isEditing && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleStartEditSubAdmin(sub)}
+                                  className="bg-[#001233]/60 border border-[#F7FFF7]/15 text-[#F7FFF7] hover:border-[#FFD60A] px-4 py-2 rounded-xl text-sm transition-all duration-200"
+                                >
+                                  Edit Permissions
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                className="bg-red-500/20 text-red-400 hover:bg-red-500 hover:text-white px-4 py-2 rounded-xl text-sm transition-all duration-200"
+                                disabled={removeSubAdminMutation.isPending}
+                                onClick={() => {
+                                  if (confirm(`Are you sure you want to remove ${sub.email}?`)) {
+                                    removeSubAdminMutation.mutate({ email: sub.email });
+                                  }
+                                }}
+                              >
+                                Remove
+                              </button>
+                            </div>
                           </div>
+
+                          {isEditing && (
+                            <div className="bg-[#001233]/50 border border-[#F7FFF7]/10 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                              <div className="flex flex-wrap gap-5">
+                                <label className="flex items-center gap-2 text-[#CED0CE] cursor-pointer text-sm">
+                                  <input
+                                    type="checkbox"
+                                    checked={editingSubAdminPerms.managePackages}
+                                    onChange={(e) =>
+                                      setEditingSubAdminPerms({
+                                        ...editingSubAdminPerms,
+                                        managePackages: e.target.checked,
+                                      })
+                                    }
+                                    className="rounded border-[#F7FFF7]/15 bg-[#001233] text-[#FFD60A]"
+                                  />
+                                  Manage Packages
+                                </label>
+                                <label className="flex items-center gap-2 text-[#CED0CE] cursor-pointer text-sm">
+                                  <input
+                                    type="checkbox"
+                                    checked={editingSubAdminPerms.manageBookings}
+                                    onChange={(e) =>
+                                      setEditingSubAdminPerms({
+                                        ...editingSubAdminPerms,
+                                        manageBookings: e.target.checked,
+                                      })
+                                    }
+                                    className="rounded border-[#F7FFF7]/15 bg-[#001233] text-[#FFD60A]"
+                                  />
+                                  Manage Bookings
+                                </label>
+                                <label className="flex items-center gap-2 text-[#CED0CE] cursor-pointer text-sm">
+                                  <input
+                                    type="checkbox"
+                                    checked={editingSubAdminPerms.manageLeads}
+                                    onChange={(e) =>
+                                      setEditingSubAdminPerms({
+                                        ...editingSubAdminPerms,
+                                        manageLeads: e.target.checked,
+                                      })
+                                    }
+                                    className="rounded border-[#F7FFF7]/15 bg-[#001233] text-[#FFD60A]"
+                                  />
+                                  Manage Leads
+                                </label>
+                                <label className="flex items-center gap-2 text-[#CED0CE] cursor-pointer text-sm">
+                                  <input
+                                    type="checkbox"
+                                    checked={editingSubAdminPerms.manageLocalTours}
+                                    onChange={(e) =>
+                                      setEditingSubAdminPerms({
+                                        ...editingSubAdminPerms,
+                                        manageLocalTours: e.target.checked,
+                                      })
+                                    }
+                                    className="rounded border-[#F7FFF7]/15 bg-[#001233] text-[#FFD60A]"
+                                  />
+                                  Manage Local Tours
+                                </label>
+                              </div>
+                              <div className="flex items-center gap-2 shrink-0">
+                                <button
+                                  type="button"
+                                  onClick={() => setEditingSubAdminEmail(null)}
+                                  className="px-3 py-1.5 rounded-lg border border-[#F7FFF7]/15 text-xs text-[#CED0CE] hover:text-[#F7FFF7]"
+                                >
+                                  Cancel
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={updateSubAdminPermissionsMutation.isPending}
+                                  onClick={() => handleSaveSubAdminPerms(sub.email)}
+                                  className="px-4 py-1.5 rounded-lg bg-[#FFD60A] text-[#001233] hover:bg-[#e6c109] text-xs font-semibold disabled:opacity-50"
+                                >
+                                  {updateSubAdminPermissionsMutation.isPending ? 'Saving...' : 'Save Permissions'}
+                                </button>
+                              </div>
+                            </div>
+                          )}
                         </div>
-                        <button
-                          className="bg-red-500/20 text-red-400 hover:bg-red-500 hover:text-white px-4 py-2 rounded-xl text-sm transition-all duration-200"
-                          disabled={removeSubAdminMutation.isPending}
-                          onClick={() => {
-                            if (confirm(`Are you sure you want to remove ${sub.email}?`)) {
-                              removeSubAdminMutation.mutate({ email: sub.email });
-                            }
-                          }}
-                        >
-                          Remove
-                        </button>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 ) : (
                   <div className="p-12 text-center text-[#CED0CE]/60">

@@ -5,6 +5,7 @@ import { bookingRouter } from "./routers/booking.js";
 import { aiRouter } from "./routers/ai.js";
 import { paymentRouter } from "./routers/payment.js";
 import { adminRouter } from "./routers/admin.js";
+import { localTourRouter } from "./routers/local-tour.js";
 import { createRouter, publicQuery } from "./middleware.js";
 
 export const appRouter = createRouter({
@@ -16,6 +17,7 @@ export const appRouter = createRouter({
   ai: aiRouter,
   payment: paymentRouter,
   admin: adminRouter,
+  localTour: localTourRouter,
 });
 
 export type AppRouter = typeof appRouter;

@@ -146,12 +146,20 @@ export const localTourEnquiriesRelations = relations(
       fields: [localTourEnquiries.selectedVehicleId],
       references: [localTourVehicles.id],
     }),
+    booking: one(localTourBookings, {
+      fields: [localTourEnquiries.id],
+      references: [localTourBookings.enquiryId],
+    }),
   }),
 );
 
 export const localTourBookingsRelations = relations(
   localTourBookings,
   ({ one, many }) => ({
+    enquiry: one(localTourEnquiries, {
+      fields: [localTourBookings.enquiryId],
+      references: [localTourEnquiries.id],
+    }),
     package: one(localTourPackages, {
       fields: [localTourBookings.packageId],
       references: [localTourPackages.id],

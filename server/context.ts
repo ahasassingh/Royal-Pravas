@@ -1,5 +1,5 @@
 import type { FetchCreateContextFnOptions } from "@trpc/server/adapters/fetch";
-import type { User } from "../db/schema.js";
+import type { SubAdminPermissions, User } from "../db/schema.js";
 import { getSupabase } from "./lib/supabase.js";
 import { env } from "./lib/env.js";
 import { findUserByUnionId, upsertUser, findSubAdminByEmail } from "./queries/users.js";
@@ -9,11 +9,7 @@ export type TrpcContext = {
   resHeaders: Headers;
   user?: User & {
     isMasterAdmin?: boolean;
-    permissions?: {
-      managePackages?: boolean;
-      manageBookings?: boolean;
-      manageLeads?: boolean;
-    };
+    permissions?: SubAdminPermissions;
   };
 };
 
@@ -57,7 +53,7 @@ export async function createContext(
           
           let isAllowed = false;
           let isMaster = false;
-          let userPermissions: any = null;
+          let userPermissions: SubAdminPermissions | null = null;
           
           if (email === "singhahasas94@gmail.com") {
             if (provider === "email") {
@@ -71,13 +67,19 @@ export async function createContext(
                 managePackages: true,
                 manageBookings: true,
                 manageLeads: true,
+                manageLocalTours: false,
               };
             }
           } else {
             const subAdmin = await findSubAdminByEmail(email);
             if (subAdmin) {
               isAllowed = true;
-              userPermissions = subAdmin.permissions;
+              userPermissions = {
+                managePackages: Boolean(subAdmin.permissions?.managePackages),
+                manageBookings: Boolean(subAdmin.permissions?.manageBookings),
+                manageLeads: Boolean(subAdmin.permissions?.manageLeads),
+                manageLocalTours: Boolean(subAdmin.permissions?.manageLocalTours),
+              };
             }
           }
           
@@ -115,7 +117,7 @@ export async function createContext(
               ctx.user = {
                 ...localUser,
                 isMasterAdmin: isMaster,
-                permissions: userPermissions,
+                permissions: userPermissions ?? undefined,
               };
             }
           }

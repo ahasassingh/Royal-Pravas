@@ -57,6 +57,16 @@ export default function Navigation() {
             AI Planner
           </Link>
           <Link
+            to="/local-tours"
+            className={`font-heading text-lg transition-colors duration-300 ${
+              location.pathname.startsWith('/local-tours')
+                ? 'text-[#FFD60A]'
+                : 'text-[#F7FFF7]/80 hover:text-[#FFD60A]'
+            }`}
+          >
+            Local Tours
+          </Link>
+          <Link
             to="/packages"
             className="font-heading text-[#F7FFF7]/80 hover:text-[#FFD60A] text-lg transition-colors duration-300"
           >
@@ -103,6 +113,13 @@ export default function Navigation() {
             className="block font-heading text-[#F7FFF7] text-xl"
           >
             AI Planner
+          </Link>
+          <Link
+            to="/local-tours"
+            onClick={() => setMobileOpen(false)}
+            className="block font-heading text-[#F7FFF7] text-xl"
+          >
+            Local Tours
           </Link>
           <Link
             to="/packages"

@@ -38,14 +38,17 @@ export const users = pgTable("users", {
 export type User = typeof users.$inferSelect;
 export type InsertUser = typeof users.$inferInsert;
 
+export interface SubAdminPermissions {
+  managePackages?: boolean;
+  manageBookings?: boolean;
+  manageLeads?: boolean;
+  manageLocalTours?: boolean;
+}
+
 export const subAdmins = pgTable("sub_admins", {
   id: serial("id").primaryKey(),
   email: varchar("email", { length: 320 }).notNull().unique(),
-  permissions: jsonb("permissions").$type<{
-    managePackages?: boolean;
-    manageBookings?: boolean;
-    manageLeads?: boolean;
-  }>().notNull(),
+  permissions: jsonb("permissions").$type<SubAdminPermissions>().notNull(),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 
@@ -187,19 +190,42 @@ export interface LocalTourAddonSnapshot {
 export interface LocalTourPricingSnapshot {
   packageId: number;
   packageTitle: string;
+  packageSlug?: string;
   vehicleId: number;
   vehicleName: string;
+  vehicleCategory?: string;
+  travelDate?: string | null;
+  returnDate?: string | null;
+  tripDays?: number;
+  adults?: number;
+  children?: number;
+  passengerCount?: number;
+  pickupLocation?: string | null;
   basePricePaise: number;
+  overridePricePaise?: number | null;
   includedKm: number;
   extraKmRatePaise: number;
   driverAllowancePaise: number;
   additionalChargesPaise: number;
   seasonalAdjustmentPaise?: number;
+  surchargePaise?: number;
   discountPaise?: number;
   appliedPricingRuleIds?: number[];
+  multiDayPolicy?: string;
   pricingNotes?: string | null;
   addons?: LocalTourAddonSnapshot[];
+  addonsTotalPaise?: number;
   totalQuotedPaise: number;
+  indicativeTotalPaise?: number;
+  acceptedFinalPricePaise?: number;
+  quoteAdjustmentDeltaPaise?: number;
+  quoteAdjustmentReason?: string | null;
+  quoteCreatedAt?: string | null;
+  quoteAcceptanceStatus?: "pending" | "accepted" | "rejected";
+  quoteAcceptedAt?: string | null;
+  quoteAcceptanceMethod?: "whatsapp" | "phone" | "email" | "in_person" | null;
+  quoteAcceptanceRecordedBy?: string | null;
+  currency?: string;
   capturedAt: string;
 }
 
@@ -227,6 +253,16 @@ export const localTourEnquiryStatusEnum = pgEnum("local_tour_enquiry_status", [
   "converted",
   "closed",
 ]);
+
+export const localTourQuoteAcceptanceStatusEnum = pgEnum(
+  "local_tour_quote_acceptance_status",
+  ["pending", "accepted", "rejected"],
+);
+
+export const localTourQuoteAcceptanceMethodEnum = pgEnum(
+  "local_tour_quote_acceptance_method",
+  ["whatsapp", "phone", "email", "in_person"],
+);
 
 export const localTourBookingStatusEnum = pgEnum("local_tour_booking_status", [
   "pending",
@@ -686,11 +722,50 @@ export const localTourEnquiries = pgTable(
       .references(() => localTourPackages.id, { onDelete: "restrict" }),
     customerName: varchar("customer_name", { length: 255 }).notNull(),
     phone: varchar("phone", { length: 20 }).notNull(),
-    email: varchar("email", { length: 255 }).notNull(),
+    email: varchar("email", { length: 255 }),
     travelDate: date("travel_date"),
     returnDate: date("return_date"),
+    adults: integer("adults").notNull().default(1),
+    children: integer("children").notNull().default(0),
     passengerCount: integer("passenger_count").notNull().default(1),
+    pickupLocation: varchar("pickup_location", { length: 500 }),
     selectedVehicleId: integer("selected_vehicle_id"),
+    indicativePricePaise: integer("indicative_price_paise"),
+    quotedPricePaise: integer("quoted_price_paise"),
+    vehicleAvailabilityConfirmed: boolean("vehicle_availability_confirmed")
+      .notNull()
+      .default(false),
+    hotelAvailabilityConfirmed: boolean("hotel_availability_confirmed")
+      .notNull()
+      .default(false),
+    availabilityConfirmedAt: timestamp("availability_confirmed_at"),
+    availabilityConfirmedBy: varchar("availability_confirmed_by", {
+      length: 255,
+    }),
+    quoteConfirmedAt: timestamp("quote_confirmed_at"),
+    quoteAdjustmentReason: text("quote_adjustment_reason"),
+    quoteAcceptanceStatus: localTourQuoteAcceptanceStatusEnum(
+      "quote_acceptance_status",
+    )
+      .notNull()
+      .default("pending"),
+    quoteAcceptedAt: timestamp("quote_accepted_at"),
+    quoteAcceptanceMethod: localTourQuoteAcceptanceMethodEnum(
+      "quote_acceptance_method",
+    ),
+    quoteAcceptanceRecordedBy: varchar("quote_acceptance_recorded_by", {
+      length: 255,
+    }),
+    quoteRejectionReason: text("quote_rejection_reason"),
+    itinerarySnapshot: jsonb(
+      "itinerary_snapshot",
+    ).$type<LocalTourItinerarySnapshot>(),
+    pricingSnapshot: jsonb(
+      "pricing_snapshot",
+    ).$type<LocalTourPricingSnapshot>(),
+    idempotencyKey: varchar("idempotency_key", { length: 128 }).unique(
+      "uq_local_tour_enquiries_idempotency_key",
+    ),
     message: text("message"),
     status: localTourEnquiryStatusEnum("status").notNull().default("new"),
     adminNotes: text("admin_notes"),
@@ -715,9 +790,22 @@ export const localTourEnquiries = pgTable(
       table.status,
       table.createdAt,
     ),
+    index("idx_local_tour_enquiries_quote_acceptance").on(
+      table.quoteAcceptanceStatus,
+    ),
     check(
       "chk_local_tour_enquiries_passenger_count",
       sql`${table.passengerCount} > 0`,
+    ),
+    check("chk_local_tour_enquiries_adults", sql`${table.adults} > 0`),
+    check("chk_local_tour_enquiries_children", sql`${table.children} >= 0`),
+    check(
+      "chk_local_tour_enquiries_indicative_price_paise",
+      sql`${table.indicativePricePaise} IS NULL OR ${table.indicativePricePaise} >= 0`,
+    ),
+    check(
+      "chk_local_tour_enquiries_quoted_price_paise",
+      sql`${table.quotedPricePaise} IS NULL OR ${table.quotedPricePaise} >= 0`,
     ),
   ],
 );
@@ -730,6 +818,9 @@ export const localTourBookings = pgTable(
   "local_tour_bookings",
   {
     id: serial("id").primaryKey(),
+    enquiryId: integer("enquiry_id")
+      .references(() => localTourEnquiries.id, { onDelete: "restrict" })
+      .unique("uq_local_tour_bookings_enquiry_id"),
     packageId: integer("package_id")
       .notNull()
       .references(() => localTourPackages.id, { onDelete: "restrict" }),
@@ -738,9 +829,11 @@ export const localTourBookings = pgTable(
       .references(() => localTourVehicles.id, { onDelete: "restrict" }),
     customerName: varchar("customer_name", { length: 255 }).notNull(),
     phone: varchar("phone", { length: 20 }).notNull(),
-    email: varchar("email", { length: 255 }).notNull(),
+    email: varchar("email", { length: 255 }),
     travelDate: date("travel_date").notNull(),
     returnDate: date("return_date"),
+    adults: integer("adults").notNull().default(1),
+    children: integer("children").notNull().default(0),
     passengerCount: integer("passenger_count").notNull().default(1),
     pickupLocation: varchar("pickup_location", { length: 500 }).notNull(),
     totalDistanceKm: integer("total_distance_km"),
@@ -758,6 +851,9 @@ export const localTourBookings = pgTable(
     pricingSnapshot: jsonb("pricing_snapshot")
       .$type<LocalTourPricingSnapshot>()
       .notNull(),
+    idempotencyKey: varchar("idempotency_key", { length: 128 }).unique(
+      "uq_local_tour_bookings_idempotency_key",
+    ),
     customerNotes: text("customer_notes"),
     adminNotes: text("admin_notes"),
     createdAt: timestamp("created_at").defaultNow().notNull(),
@@ -786,6 +882,8 @@ export const localTourBookings = pgTable(
       "chk_local_tour_bookings_passenger_count",
       sql`${table.passengerCount} > 0`,
     ),
+    check("chk_local_tour_bookings_adults", sql`${table.adults} > 0`),
+    check("chk_local_tour_bookings_children", sql`${table.children} >= 0`),
     check(
       "chk_local_tour_bookings_total_distance_km",
       sql`${table.totalDistanceKm} IS NULL OR ${table.totalDistanceKm} >= 0`,

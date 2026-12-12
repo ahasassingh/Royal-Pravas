@@ -38,5 +38,19 @@ function requireRole(role: string) {
   });
 }
 
+const requireManageLocalTours = t.middleware(async (opts) => {
+  const { ctx, next } = opts;
+
+  if (!ctx.user?.isMasterAdmin && !ctx.user?.permissions?.manageLocalTours) {
+    throw new TRPCError({
+      code: "FORBIDDEN",
+      message: "Access Denied: You do not have permission to manage Local Tours.",
+    });
+  }
+
+  return next({ ctx: { ...ctx, user: ctx.user } });
+});
+
 export const authedQuery = t.procedure.use(requireAuth);
 export const adminQuery = authedQuery.use(requireRole("admin"));
+export const localToursAdminQuery = adminQuery.use(requireManageLocalTours);

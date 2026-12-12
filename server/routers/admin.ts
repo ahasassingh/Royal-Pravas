@@ -4,7 +4,12 @@ import { createRouter, adminQuery } from "../middleware.js";
 import { getDb } from "../queries/connection.js";
 import { z } from "zod";
 import { TRPCError } from "@trpc/server";
-import { listSubAdmins, addSubAdmin, removeSubAdmin } from "../queries/users.js";
+import {
+  listSubAdmins,
+  addSubAdmin,
+  updateSubAdminPermissions,
+  removeSubAdmin,
+} from "../queries/users.js";
 
 export const adminRouter = createRouter({
   getMetrics: adminQuery.query(async ({ ctx }) => {
@@ -74,6 +79,7 @@ export const adminRouter = createRouter({
           managePackages: z.boolean().default(false),
           manageBookings: z.boolean().default(false),
           manageLeads: z.boolean().default(false),
+          manageLocalTours: z.boolean().default(false),
         }),
       })
     )
@@ -86,6 +92,38 @@ export const adminRouter = createRouter({
       }
       await addSubAdmin(input.email, input.permissions);
       return { success: true };
+    }),
+
+  updateSubAdminPermissions: adminQuery
+    .input(
+      z.object({
+        email: z.string().email(),
+        permissions: z.object({
+          managePackages: z.boolean().optional(),
+          manageBookings: z.boolean().optional(),
+          manageLeads: z.boolean().optional(),
+          manageLocalTours: z.boolean().optional(),
+        }),
+      }),
+    )
+    .mutation(async ({ ctx, input }) => {
+      if (!ctx.user?.isMasterAdmin) {
+        throw new TRPCError({
+          code: "FORBIDDEN",
+          message: "Only the Master Admin can manage sub-admins.",
+        });
+      }
+      const updated = await updateSubAdminPermissions(
+        input.email,
+        input.permissions,
+      );
+      if (!updated) {
+        throw new TRPCError({
+          code: "NOT_FOUND",
+          message: "Sub-admin not found.",
+        });
+      }
+      return updated;
     }),
 
   removeSubAdmin: adminQuery

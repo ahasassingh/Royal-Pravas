@@ -1,6 +1,41 @@
 import nodemailer from "nodemailer";
 import { env } from "./env.js";
 
+function escapeHtml(text: string): string {
+  return text
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
+}
+
+function formatInrPaise(paise: number): string {
+  const rupees = Math.round(paise / 100);
+  return `₹${rupees.toLocaleString("en-IN")}`;
+}
+
+export function buildLocalTourWhatsAppUrl(params: {
+  enquiryId: number;
+  customerName: string;
+  packageTitle: string;
+  travelDate: string;
+  indicativePricePaise: number;
+}): string {
+  const rawPhone = (process.env.AGENCY_WHATSAPP_NUMBER || "917709805086").replace(
+    /\D/g,
+    "",
+  );
+  const message = [
+    `Hello Royal Pravas, I have submitted Local Tour Enquiry #${params.enquiryId}.`,
+    `Package: ${params.packageTitle}`,
+    `Travel Date: ${params.travelDate}`,
+    `Indicative Quote: ${formatInrPaise(params.indicativePricePaise)}`,
+    `Name: ${params.customerName}`,
+  ].join("\n");
+  return `https://wa.me/${rawPhone}?text=${encodeURIComponent(message)}`;
+}
+
 const getTransporter = () => {
   if (!env.smtpUser || !env.smtpPass) {
     console.log("⚠️ SMTP credentials not set. Skipping real email notification.");
@@ -109,6 +144,68 @@ export const notifier = {
       } catch (error) {
         console.error("❌ Failed to send lead admin email alert:", error);
       }
+    }
+  },
+
+  notifyAdminLocalTourEnquiry: async (enquiry: {
+    enquiryId: number;
+    customerName: string;
+    phone: string;
+    email?: string | null;
+    packageTitle: string;
+    vehicleName: string;
+    travelDate: string;
+    returnDate: string;
+    passengerCount: number;
+    pickupLocation: string;
+    indicativePricePaise: number;
+  }) => {
+    const whatsappUrl = buildLocalTourWhatsAppUrl({
+      enquiryId: enquiry.enquiryId,
+      customerName: enquiry.customerName,
+      packageTitle: enquiry.packageTitle,
+      travelDate: enquiry.travelDate,
+      indicativePricePaise: enquiry.indicativePricePaise,
+    });
+
+    console.log(
+      `🔔 [LOCAL TOUR ENQUIRY] #${enquiry.enquiryId} received for ${enquiry.packageTitle}`,
+    );
+
+    const transporter = getTransporter();
+    if (!transporter || !env.smtpTo) {
+      return { sent: false, whatsappUrl };
+    }
+
+    try {
+      await transporter.sendMail({
+        from: `"Royal Tours System" <${env.smtpUser}>`,
+        to: env.smtpTo,
+        subject: `🚗 New Local Tour Enquiry #${enquiry.enquiryId} — ${enquiry.packageTitle}`,
+        html: `
+          <div style="font-family: sans-serif; max-width: 640px; padding: 20px; border: 1px solid #eee; border-radius: 8px;">
+            <h2 style="color: #001233; margin-top: 0;">New Local Tour Enquiry #${enquiry.enquiryId}</h2>
+            <p>A customer has requested a local tour quotation. Please confirm vehicle and hotel availability manually before quoting.</p>
+            <hr style="border: 0; border-top: 1px solid #eee; margin: 16px 0;" />
+            <ul>
+              <li><strong>Customer:</strong> ${escapeHtml(enquiry.customerName)}</li>
+              <li><strong>Phone:</strong> ${escapeHtml(enquiry.phone)}</li>
+              ${enquiry.email ? `<li><strong>Email:</strong> ${escapeHtml(enquiry.email)}</li>` : ""}
+              <li><strong>Package:</strong> ${escapeHtml(enquiry.packageTitle)}</li>
+              <li><strong>Vehicle:</strong> ${escapeHtml(enquiry.vehicleName)}</li>
+              <li><strong>Dates:</strong> ${escapeHtml(enquiry.travelDate)} to ${escapeHtml(enquiry.returnDate)}</li>
+              <li><strong>Passengers:</strong> ${enquiry.passengerCount}</li>
+              <li><strong>Pickup Location:</strong> ${escapeHtml(enquiry.pickupLocation)}</li>
+              <li><strong>Indicative Price:</strong> ${formatInrPaise(enquiry.indicativePricePaise)}</li>
+            </ul>
+            <p>Open the Admin Dashboard → Local Tours → Enquiries to review availability, set the confirmed quotation, and convert to a booking request once accepted.</p>
+          </div>
+        `,
+      });
+      return { sent: true, whatsappUrl };
+    } catch (error) {
+      console.error("❌ Failed to send local tour enquiry alert email:", error);
+      return { sent: false, whatsappUrl };
     }
   },
 };

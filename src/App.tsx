@@ -5,6 +5,9 @@ import NotFound from "./pages/NotFound"
 import AiPlanner from './pages/AiPlanner'
 import Packages from './pages/Packages'
 import PackageDetail from './pages/PackageDetail'
+import LocalToursHome from './pages/local-tours/LocalToursHome'
+import LocalTourDetail from './pages/local-tours/LocalTourDetail'
+import LocalTourConfigure from './pages/local-tours/LocalTourConfigure'
 import AdminDashboard from './pages/AdminDashboard'
 import About from './pages/About'
 import Contact from './pages/Contact'
@@ -18,6 +21,9 @@ export default function App() {
       <Route path="/ai-planner" element={<AiPlanner />} />
       <Route path="/packages" element={<Packages />} />
       <Route path="/packages/:id" element={<PackageDetail />} />
+      <Route path="/local-tours" element={<LocalToursHome />} />
+      <Route path="/local-tours/:slug" element={<LocalTourDetail />} />
+      <Route path="/local-tours/:slug/configure" element={<LocalTourConfigure />} />
       <Route path="/admin" element={<AdminDashboard />} />
       <Route path="/login" element={<Login />} />
       <Route path="/about" element={<About />} />
