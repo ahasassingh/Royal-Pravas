@@ -370,7 +370,7 @@ export function TripPlanningEnquiryForm() {
             type="button"
             onClick={handlePlanAnother}
             variant="outline"
-            className="border-white/20 text-white hover:bg-white/10"
+            className="bg-transparent border-white/25 text-white hover:bg-white/10 hover:text-white"
           >
             Submit Another Enquiry
           </Button>
@@ -645,7 +645,7 @@ export function TripPlanningEnquiryForm() {
                 type="button"
                 variant="outline"
                 onClick={addCustomDestination}
-                className="border-[#FFD60A]/40 text-[#FFD60A] hover:bg-[#FFD60A]/10"
+                className="bg-transparent border-[#FFD60A]/40 text-[#FFD60A] hover:bg-[#FFD60A]/10 hover:text-[#FFD60A]"
               >
                 <Plus className="w-4 h-4 mr-1" /> Add Destination
               </Button>
@@ -1483,7 +1483,7 @@ export function TripPlanningEnquiryForm() {
             variant="outline"
             onClick={handleBack}
             disabled={createLeadMutation.isPending}
-            className="border-white/20 text-white hover:bg-white/10"
+            className="bg-transparent border-white/25 text-white hover:bg-white/10 hover:text-white"
           >
             <ArrowLeft className="w-4 h-4 mr-2" /> Back
           </Button>
