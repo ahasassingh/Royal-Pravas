@@ -8,6 +8,7 @@ import {
   timestamp,
   integer,
   decimal,
+  numeric,
   jsonb,
   boolean,
   bigint,
@@ -1016,3 +1017,167 @@ export const uploadedImages = pgTable(
 
 export type UploadedImage = typeof uploadedImages.$inferSelect;
 export type InsertUploadedImage = typeof uploadedImages.$inferInsert;
+
+// =============================================================================
+// PHASE 2.1: TRIP PLANNING WORKSPACE TABLES
+// =============================================================================
+
+// A. Trip Planning Workspaces linked 1:1 to customer enquiries (leads)
+export const tripPlans = pgTable(
+  "trip_plans",
+  {
+    id: serial("id").primaryKey(),
+    leadId: integer("lead_id")
+      .notNull()
+      .references(() => leads.id, { onDelete: "restrict" })
+      .unique("uq_trip_plans_lead_id"),
+    title: varchar("title", { length: 255 }).notNull(),
+    status: varchar("status", { length: 40 }).notNull().default("draft"),
+    currency: varchar("currency", { length: 10 }).notNull().default("INR"),
+    internalNotes: text("internal_notes"),
+    createdBy: integer("created_by").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    updatedBy: integer("updated_by").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at")
+      .defaultNow()
+      .notNull()
+      .$onUpdate(() => new Date()),
+  },
+  (table) => [
+    index("idx_trip_plans_status_created").on(table.status, table.createdAt),
+    index("idx_trip_plans_created_by").on(table.createdBy),
+  ],
+);
+
+export type TripPlan = typeof tripPlans.$inferSelect;
+export type InsertTripPlan = typeof tripPlans.$inferInsert;
+
+// B. Itinerary days within a trip plan
+export const itineraryDays = pgTable(
+  "itinerary_days",
+  {
+    id: serial("id").primaryKey(),
+    tripPlanId: integer("trip_plan_id")
+      .notNull()
+      .references(() => tripPlans.id, { onDelete: "cascade" }),
+    dayNumber: integer("day_number").notNull(),
+    date: date("date"),
+    title: varchar("title", { length: 255 }).notNull(),
+    summary: text("summary"),
+    notes: text("notes"),
+    source: varchar("source", { length: 30 }).notNull().default("manual"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at")
+      .defaultNow()
+      .notNull()
+      .$onUpdate(() => new Date()),
+  },
+  (table) => [
+    unique("uq_itinerary_days_plan_day").on(table.tripPlanId, table.dayNumber),
+    index("idx_itinerary_days_plan_day").on(table.tripPlanId, table.dayNumber),
+    check("chk_itinerary_days_day_number", sql`${table.dayNumber} > 0`),
+  ],
+);
+
+export type ItineraryDay = typeof itineraryDays.$inferSelect;
+export type InsertItineraryDay = typeof itineraryDays.$inferInsert;
+
+// C. Individual activities / items within an itinerary day
+export const itineraryItems = pgTable(
+  "itinerary_items",
+  {
+    id: serial("id").primaryKey(),
+    itineraryDayId: integer("itinerary_day_id")
+      .notNull()
+      .references(() => itineraryDays.id, { onDelete: "cascade" }),
+    category: varchar("category", { length: 40 })
+      .notNull()
+      .default("sightseeing"),
+    title: varchar("title", { length: 255 }).notNull(),
+    description: text("description"),
+    location: varchar("location", { length: 255 }),
+    startTime: varchar("start_time", { length: 50 }),
+    endTime: varchar("end_time", { length: 50 }),
+    estimatedCost: numeric("estimated_cost", { precision: 12, scale: 2 }),
+    currency: varchar("currency", { length: 10 }).notNull().default("INR"),
+    displayOrder: integer("display_order").notNull().default(0),
+    notes: text("notes"),
+    source: varchar("source", { length: 30 }).notNull().default("manual"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at")
+      .defaultNow()
+      .notNull()
+      .$onUpdate(() => new Date()),
+  },
+  (table) => [
+    index("idx_itinerary_items_day_order").on(
+      table.itineraryDayId,
+      table.displayOrder,
+    ),
+    check(
+      "chk_itinerary_items_display_order",
+      sql`${table.displayOrder} >= 0`,
+    ),
+    check(
+      "chk_itinerary_items_estimated_cost",
+      sql`${table.estimatedCost} IS NULL OR ${table.estimatedCost} >= 0`,
+    ),
+  ],
+);
+
+export type ItineraryItem = typeof itineraryItems.$inferSelect;
+export type InsertItineraryItem = typeof itineraryItems.$inferInsert;
+
+// D. Financial breakdown items for a trip plan
+export const tripCostItems = pgTable(
+  "trip_cost_items",
+  {
+    id: serial("id").primaryKey(),
+    tripPlanId: integer("trip_plan_id")
+      .notNull()
+      .references(() => tripPlans.id, { onDelete: "cascade" }),
+    category: varchar("category", { length: 40 })
+      .notNull()
+      .default("miscellaneous"),
+    description: varchar("description", { length: 255 }).notNull(),
+    quantity: numeric("quantity", { precision: 10, scale: 2 })
+      .notNull()
+      .default("1.00"),
+    unit: varchar("unit", { length: 50 }).notNull().default("unit"),
+    unitCost: numeric("unit_cost", { precision: 12, scale: 2 })
+      .notNull()
+      .default("0.00"),
+    totalCost: numeric("total_cost", { precision: 14, scale: 2 })
+      .notNull()
+      .default("0.00"),
+    currency: varchar("currency", { length: 10 }).notNull().default("INR"),
+    notes: text("notes"),
+    displayOrder: integer("display_order").notNull().default(0),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at")
+      .defaultNow()
+      .notNull()
+      .$onUpdate(() => new Date()),
+  },
+  (table) => [
+    index("idx_trip_cost_items_plan_order").on(
+      table.tripPlanId,
+      table.displayOrder,
+    ),
+    index("idx_trip_cost_items_plan_category").on(
+      table.tripPlanId,
+      table.category,
+    ),
+    check("chk_trip_cost_items_quantity", sql`${table.quantity} > 0`),
+    check("chk_trip_cost_items_unit_cost", sql`${table.unitCost} >= 0`),
+    check("chk_trip_cost_items_total_cost", sql`${table.totalCost} >= 0`),
+    check("chk_trip_cost_items_display_order", sql`${table.displayOrder} >= 0`),
+  ],
+);
+
+export type TripCostItem = typeof tripCostItems.$inferSelect;
+export type InsertTripCostItem = typeof tripCostItems.$inferInsert;

@@ -50,6 +50,13 @@
       "when": 1797146293790,
       "tag": "0006_trip_planning_enquiries",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797150660006,
+      "tag": "0007_trip_planning_foundation",
+      "breakpoints": true
     }
   ]
 }

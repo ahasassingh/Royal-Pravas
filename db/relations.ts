@@ -14,6 +14,12 @@ import {
   localTourEnquiries,
   localTourBookings,
   localTourPayments,
+  leads,
+  users,
+  tripPlans,
+  itineraryDays,
+  itineraryItems,
+  tripCostItems,
 } from "./schema.js";
 
 export const packagesRelations = relations(packages, ({ many }) => ({
@@ -181,3 +187,57 @@ export const localTourPaymentsRelations = relations(
     }),
   }),
 );
+
+export const leadsTripPlansRelations = relations(leads, ({ one }) => ({
+  tripPlan: one(tripPlans, {
+    fields: [leads.id],
+    references: [tripPlans.leadId],
+  }),
+}));
+
+export const tripPlansRelations = relations(tripPlans, ({ one, many }) => ({
+  lead: one(leads, {
+    fields: [tripPlans.leadId],
+    references: [leads.id],
+  }),
+  createdByUser: one(users, {
+    fields: [tripPlans.createdBy],
+    references: [users.id],
+    relationName: "tripPlanCreatedBy",
+  }),
+  updatedByUser: one(users, {
+    fields: [tripPlans.updatedBy],
+    references: [users.id],
+    relationName: "tripPlanUpdatedBy",
+  }),
+  itineraryDays: many(itineraryDays),
+  costItems: many(tripCostItems),
+}));
+
+export const itineraryDaysRelations = relations(
+  itineraryDays,
+  ({ one, many }) => ({
+    tripPlan: one(tripPlans, {
+      fields: [itineraryDays.tripPlanId],
+      references: [tripPlans.id],
+    }),
+    items: many(itineraryItems),
+  }),
+);
+
+export const itineraryItemsRelations = relations(
+  itineraryItems,
+  ({ one }) => ({
+    itineraryDay: one(itineraryDays, {
+      fields: [itineraryItems.itineraryDayId],
+      references: [itineraryDays.id],
+    }),
+  }),
+);
+
+export const tripCostItemsRelations = relations(tripCostItems, ({ one }) => ({
+  tripPlan: one(tripPlans, {
+    fields: [tripCostItems.tripPlanId],
+    references: [tripPlans.id],
+  }),
+}));
