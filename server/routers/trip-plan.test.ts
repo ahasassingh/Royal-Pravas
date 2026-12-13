@@ -8,7 +8,9 @@ import { tripPlanRouter } from "./trip-plan.js";
 import {
   aggregateTripCostSummary,
   computeLineTotalDecimal,
+  createItineraryItemSchema,
   createTripCostItemSchema,
+  sanitizeTripPlanForCustomer,
   sumDecimalStrings,
 } from "../../contracts/trip-planning.js";
 
@@ -78,6 +80,60 @@ describe("Phase 2.1 Trip Planning Decimal Arithmetic & Validation", () => {
         unitCost: "-500",
       }).success,
     ).toBe(false);
+  });
+
+  it("rejects arbitrary/unknown JSONB keys in details and strips internal notes for customer output", () => {
+    const arbitraryJson = createItineraryItemSchema.safeParse({
+      itineraryDayId: 1,
+      title: "Hotel",
+      details: {
+        kind: "accommodation",
+        roomType: "Deluxe",
+        injectedArbitraryField: "malicious",
+      },
+    });
+    expect(arbitraryJson.success).toBe(false);
+
+    const mismatchedKind = createItineraryItemSchema.safeParse({
+      itineraryDayId: 1,
+      title: "Cab",
+      details: {
+        kind: "transportation",
+        rooms: 3, // accommodation-only field
+      },
+    });
+    expect(mismatchedKind.success).toBe(false);
+
+    const sanitized = sanitizeTripPlanForCustomer({
+      tripPlan: {
+        id: 1,
+        title: "Goa Trip",
+        status: "quotation_ready",
+        currency: "INR",
+        internalNotes: "Secret 18% agency margin",
+        createdBy: 7,
+        updatedBy: 7,
+      },
+      days: [
+        {
+          id: 10,
+          dayNumber: 1,
+          title: "Arrival",
+          notes: "Call driver 1 hr before",
+          items: [
+            {
+              id: 20,
+              title: "Hotel Check-in",
+              notes: "Vendor net rate ₹4000",
+            },
+          ],
+        },
+      ],
+    });
+    expect("internalNotes" in sanitized.tripPlan).toBe(false);
+    expect("createdBy" in sanitized.tripPlan).toBe(false);
+    expect("notes" in sanitized.days[0]!).toBe(false);
+    expect("notes" in sanitized.days[0]!.items[0]!).toBe(false);
   });
 });
 
@@ -298,7 +354,11 @@ describe.skipIf(!hasDatabaseUrl)(
             location: "Sinquerim",
             details: { kind: "activity", estimatedDuration: "2 hours" },
           });
-          expect(item2.details?.estimatedDuration).toBe("2 hours");
+          expect(
+            item2.details?.kind === "activity"
+              ? item2.details.estimatedDuration
+              : undefined,
+          ).toBe("2 hours");
           await safeAdminCaller.updateItem({
             id: item2.id,
             startTime: "05:00 PM",

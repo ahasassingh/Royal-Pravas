@@ -105,7 +105,11 @@ export function ActivitiesTab({
     setCategory((item.category as ItineraryItemCategory) || "sightseeing");
     setTitle(item.title);
     setLocation(item.location ?? "");
-    setEstimatedDuration(item.details?.estimatedDuration ?? "");
+    setEstimatedDuration(
+      item.details?.kind === "activity"
+        ? (item.details.estimatedDuration ?? "")
+        : "",
+    );
     setEstimatedCost(item.estimatedCost ?? "");
     setDescription(item.description ?? "");
     setNotes(item.notes ?? "");
@@ -325,7 +329,7 @@ export function ActivitiesTab({
                 onChange={(e) => setSyncToCost(e.target.checked)}
                 className="accent-[#FFD60A]"
               />
-              Also add this activity to the Cost Breakdown
+              Copy initial estimate to Cost Breakdown (one-time copy; later edits won&apos;t overwrite Cost Breakdown)
             </label>
           ) : (
             <span />
@@ -396,9 +400,10 @@ export function ActivitiesTab({
               </div>
               <div className="text-xs text-gray-300 space-y-1 pt-1 border-t border-white/10">
                 {item.description && <p>{item.description}</p>}
-                {item.details?.estimatedDuration && (
-                  <p>Duration: {item.details.estimatedDuration}</p>
-                )}
+                {item.details?.kind === "activity" &&
+                  item.details.estimatedDuration && (
+                    <p>Duration: {item.details.estimatedDuration}</p>
+                  )}
                 {item.estimatedCost && (
                   <p className="text-[#FFD60A] font-semibold">
                     Est. Cost:{" "}

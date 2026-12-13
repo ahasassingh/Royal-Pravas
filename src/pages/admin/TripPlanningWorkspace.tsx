@@ -507,6 +507,9 @@ export default function TripPlanningWorkspace() {
                   unitCost: input.alsoAddCostItem.unitCost,
                   currency: input.currency,
                 });
+                toast.info(
+                  "One-time estimate copied to Cost Breakdown. Future stay edits won't overwrite your Cost Breakdown prices.",
+                );
               }
             }}
             onUpdateAccommodation={async (input) => {
@@ -554,6 +557,9 @@ export default function TripPlanningWorkspace() {
                   unitCost: input.alsoAddCostItem.unitCost,
                   currency: input.currency,
                 });
+                toast.info(
+                  "One-time estimate copied to Cost Breakdown. Future transport edits won't overwrite your Cost Breakdown prices.",
+                );
               }
             }}
             onUpdateTransport={async (input) => {
@@ -602,6 +608,9 @@ export default function TripPlanningWorkspace() {
                   unitCost: input.alsoAddCostItem.unitCost,
                   currency: input.currency,
                 });
+                toast.info(
+                  "One-time estimate copied to Cost Breakdown. Future activity edits won't overwrite your Cost Breakdown prices.",
+                );
               }
             }}
             onUpdateActivity={async (input) => {

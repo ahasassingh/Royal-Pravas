@@ -1087,29 +1087,33 @@ export const itineraryDays = pgTable(
 export type ItineraryDay = typeof itineraryDays.$inferSelect;
 export type InsertItineraryDay = typeof itineraryDays.$inferInsert;
 
-export interface ItineraryItemDetails {
-  kind?: "accommodation" | "transportation" | "activity";
-  // Accommodation fields
-  accommodationType?: string;
-  checkInDate?: string;
-  checkOutDate?: string;
-  roomType?: string;
-  rooms?: number;
-  guests?: number;
-  nights?: number;
-  costPerRoomNight?: string;
-  // Transportation fields
-  transportType?: string;
-  vehicleName?: string;
-  pickupLocation?: string;
-  dropLocation?: string;
-  travelDate?: string;
-  pickupTime?: string;
-  vehicleCount?: number;
-  estimatedDistanceKm?: number;
-  // Activity / Sightseeing fields
-  estimatedDuration?: string;
-}
+export type ItineraryItemDetails =
+  | {
+      kind: "accommodation";
+      accommodationType?: string;
+      checkInDate?: string;
+      checkOutDate?: string;
+      roomType?: string;
+      rooms?: number;
+      guests?: number;
+      nights?: number;
+      costPerRoomNight?: string;
+    }
+  | {
+      kind: "transportation";
+      transportType?: string;
+      vehicleName?: string;
+      pickupLocation?: string;
+      dropLocation?: string;
+      travelDate?: string;
+      pickupTime?: string;
+      vehicleCount?: number;
+      estimatedDistanceKm?: number;
+    }
+  | {
+      kind: "activity";
+      estimatedDuration?: string;
+    };
 
 // C. Individual activities / items within an itinerary day
 export const itineraryItems = pgTable(

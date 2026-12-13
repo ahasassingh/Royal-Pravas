@@ -249,9 +249,9 @@ export const reorderItineraryDaysSchema = z.object({
   dayIds: z.array(z.number().int().positive()).min(1),
 });
 
-export const itineraryItemDetailsSchema = z
+export const accommodationDetailsSchema = z
   .object({
-    kind: z.enum(["accommodation", "transportation", "activity"]).optional(),
+    kind: z.literal("accommodation"),
     accommodationType: z.string().trim().max(100).optional(),
     checkInDate: z.string().regex(ISO_DATE_RE).optional().or(z.literal("")),
     checkOutDate: z.string().regex(ISO_DATE_RE).optional().or(z.literal("")),
@@ -260,6 +260,12 @@ export const itineraryItemDetailsSchema = z
     guests: z.number().int().min(1).max(500).optional(),
     nights: z.number().int().min(1).max(365).optional(),
     costPerRoomNight: nonNegativeDecimalSchema.optional(),
+  })
+  .strict();
+
+export const transportationDetailsSchema = z
+  .object({
+    kind: z.literal("transportation"),
     transportType: z.string().trim().max(100).optional(),
     vehicleName: z.string().trim().max(120).optional(),
     pickupLocation: z.string().trim().max(255).optional(),
@@ -268,10 +274,61 @@ export const itineraryItemDetailsSchema = z
     pickupTime: z.string().trim().max(50).optional(),
     vehicleCount: z.number().int().min(1).max(100).optional(),
     estimatedDistanceKm: z.number().min(0).max(50000).optional(),
+  })
+  .strict();
+
+export const activityDetailsSchema = z
+  .object({
+    kind: z.literal("activity"),
     estimatedDuration: z.string().trim().max(80).optional(),
   })
+  .strict();
+
+export const itineraryItemDetailsSchema = z
+  .discriminatedUnion("kind", [
+    accommodationDetailsSchema,
+    transportationDetailsSchema,
+    activityDetailsSchema,
+  ])
   .nullable()
   .optional();
+
+/**
+ * Strips internal agency-only notes and audit user IDs before any future
+ * customer-facing API response, email, or PDF quotation export.
+ */
+export function sanitizeTripPlanForCustomer<
+  TPlan extends {
+    id: number;
+    title: string;
+    status: string;
+    currency: string;
+    internalNotes?: string | null;
+    createdBy?: number | null;
+    updatedBy?: number | null;
+  },
+  TDay extends {
+    notes?: string | null;
+    items: Array<{ notes?: string | null } & Record<string, unknown>>;
+  } & Record<string, unknown>,
+>(workspace: { tripPlan: TPlan; days: TDay[] }) {
+  const safePlan = { ...workspace.tripPlan };
+  delete safePlan.internalNotes;
+  delete safePlan.createdBy;
+  delete safePlan.updatedBy;
+
+  const safeDays = workspace.days.map((day) => {
+    const safeDay = { ...day };
+    delete safeDay.notes;
+    const safeItems = day.items.map((item) => {
+      const safeItem = { ...item };
+      delete safeItem.notes;
+      return safeItem;
+    });
+    return { ...safeDay, items: safeItems };
+  });
+  return { tripPlan: safePlan, days: safeDays };
+}
 
 export const createItineraryItemSchema = z.object({
   itineraryDayId: z.number().int().positive(),

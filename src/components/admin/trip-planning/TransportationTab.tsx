@@ -102,18 +102,19 @@ export function TransportationTab({
   }
 
   function startEdit(item: ItineraryItem) {
-    const d = item.details ?? {};
+    const d =
+      item.details?.kind === "transportation" ? item.details : undefined;
     setEditingId(item.id);
     setSelectedDayId(String(item.itineraryDayId));
-    setTransportType(d.transportType ?? "Private Cab");
-    setVehicleName(d.vehicleName ?? item.title);
-    setPickupLocation(d.pickupLocation ?? "");
-    setDropLocation(d.dropLocation ?? "");
-    setTravelDate(d.travelDate ?? "");
-    setPickupTime(d.pickupTime ?? item.startTime ?? "");
-    setVehicleCount(d.vehicleCount != null ? String(d.vehicleCount) : "1");
+    setTransportType(d?.transportType ?? "Private Cab");
+    setVehicleName(d?.vehicleName ?? item.title);
+    setPickupLocation(d?.pickupLocation ?? "");
+    setDropLocation(d?.dropLocation ?? "");
+    setTravelDate(d?.travelDate ?? "");
+    setPickupTime(d?.pickupTime ?? item.startTime ?? "");
+    setVehicleCount(d?.vehicleCount != null ? String(d.vehicleCount) : "1");
     setEstimatedDistanceKm(
-      d.estimatedDistanceKm != null ? String(d.estimatedDistanceKm) : "",
+      d?.estimatedDistanceKm != null ? String(d.estimatedDistanceKm) : "",
     );
     setEstimatedCost(item.estimatedCost ?? "");
     setNotes(item.notes ?? "");
@@ -389,7 +390,7 @@ export function TransportationTab({
                 onChange={(e) => setSyncToCost(e.target.checked)}
                 className="accent-[#FFD60A]"
               />
-              Also add this transport to the Cost Breakdown
+              Copy initial estimate to Cost Breakdown (one-time copy; later edits won&apos;t overwrite Cost Breakdown)
             </label>
           ) : (
             <span />
@@ -420,7 +421,10 @@ export function TransportationTab({
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {arrangements.map(({ dayNumber, item }) => {
-            const d = item.details ?? {};
+            const d =
+              item.details?.kind === "transportation"
+                ? item.details
+                : undefined;
             return (
               <div
                 key={item.id}
@@ -429,7 +433,7 @@ export function TransportationTab({
                 <div className="flex items-start justify-between gap-2">
                   <div>
                     <span className="text-[11px] px-2 py-0.5 rounded-full bg-[#FFD60A]/15 text-[#FFD60A] font-semibold">
-                      Day {dayNumber} • {d.transportType || "Transport"}
+                      Day {dayNumber} • {d?.transportType || "Transport"}
                     </span>
                     <h4 className="text-base font-bold text-white mt-1.5">
                       {item.title}
@@ -460,10 +464,10 @@ export function TransportationTab({
                 </div>
                 <div className="text-xs text-gray-300 space-y-1 pt-1 border-t border-white/10">
                   <p>
-                    {d.travelDate ? `${d.travelDate} • ` : ""}
-                    {d.pickupTime ? `Pickup: ${d.pickupTime} • ` : ""}
-                    Vehicles: {d.vehicleCount ?? 1}
-                    {d.estimatedDistanceKm != null
+                    {d?.travelDate ? `${d.travelDate} • ` : ""}
+                    {d?.pickupTime ? `Pickup: ${d.pickupTime} • ` : ""}
+                    Vehicles: {d?.vehicleCount ?? 1}
+                    {d?.estimatedDistanceKm != null
                       ? ` • ~${d.estimatedDistanceKm} km`
                       : ""}
                   </p>

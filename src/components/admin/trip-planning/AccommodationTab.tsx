@@ -127,19 +127,20 @@ export function AccommodationTab({
   }
 
   function startEdit(item: ItineraryItem) {
-    const d = item.details ?? {};
+    const d =
+      item.details?.kind === "accommodation" ? item.details : undefined;
     setEditingId(item.id);
     setSelectedDayId(String(item.itineraryDayId));
     setHotelName(item.title);
     setLocation(item.location ?? "");
-    setAccommodationType(d.accommodationType ?? "4-Star Hotel");
-    setCheckInDate(d.checkInDate ?? "");
-    setCheckOutDate(d.checkOutDate ?? "");
-    setRoomType(d.roomType ?? "");
-    setRooms(d.rooms != null ? String(d.rooms) : "1");
-    setGuests(d.guests != null ? String(d.guests) : "2");
-    setNights(d.nights != null ? String(d.nights) : "1");
-    setCostPerRoomNight(d.costPerRoomNight ?? "");
+    setAccommodationType(d?.accommodationType ?? "4-Star Hotel");
+    setCheckInDate(d?.checkInDate ?? "");
+    setCheckOutDate(d?.checkOutDate ?? "");
+    setRoomType(d?.roomType ?? "");
+    setRooms(d?.rooms != null ? String(d.rooms) : "1");
+    setGuests(d?.guests != null ? String(d.guests) : "2");
+    setNights(d?.nights != null ? String(d.nights) : "1");
+    setCostPerRoomNight(d?.costPerRoomNight ?? "");
     setTotalEstimatedCost(item.estimatedCost ?? "");
     setNotes(item.notes ?? "");
     setSyncToCost(false);
@@ -446,7 +447,7 @@ export function AccommodationTab({
                 onChange={(e) => setSyncToCost(e.target.checked)}
                 className="accent-[#FFD60A]"
               />
-              Also add this stay to the Cost Breakdown
+              Copy initial estimate to Cost Breakdown (one-time copy; later edits won&apos;t overwrite Cost Breakdown)
             </label>
           ) : (
             <span />
@@ -477,7 +478,8 @@ export function AccommodationTab({
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {stays.map(({ dayNumber, item }) => {
-            const d = item.details ?? {};
+            const d =
+              item.details?.kind === "accommodation" ? item.details : undefined;
             return (
               <div
                 key={item.id}
@@ -486,7 +488,7 @@ export function AccommodationTab({
                 <div className="flex items-start justify-between gap-2">
                   <div>
                     <span className="text-[11px] px-2 py-0.5 rounded-full bg-[#FFD60A]/15 text-[#FFD60A] font-semibold">
-                      Day {dayNumber} • {d.accommodationType || "Hotel"}
+                      Day {dayNumber} • {d?.accommodationType || "Hotel"}
                     </span>
                     <h4 className="text-base font-bold text-white mt-1.5">
                       {item.title}
@@ -516,16 +518,16 @@ export function AccommodationTab({
                   </div>
                 </div>
                 <div className="text-xs text-gray-300 space-y-1 pt-1 border-t border-white/10">
-                  {(d.checkInDate || d.checkOutDate) && (
+                  {(d?.checkInDate || d?.checkOutDate) && (
                     <p>
-                      Check-in: {d.checkInDate || "TBD"} • Check-out:{" "}
-                      {d.checkOutDate || "TBD"}
+                      Check-in: {d?.checkInDate || "TBD"} • Check-out:{" "}
+                      {d?.checkOutDate || "TBD"}
                     </p>
                   )}
                   <p>
-                    {d.roomType ? `${d.roomType} • ` : ""}
-                    {d.rooms ?? 1} Room(s) • {d.nights ?? 1} Night(s) •{" "}
-                    {d.guests ?? 2} Guest(s)
+                    {d?.roomType ? `${d.roomType} • ` : ""}
+                    {d?.rooms ?? 1} Room(s) • {d?.nights ?? 1} Night(s) •{" "}
+                    {d?.guests ?? 2} Guest(s)
                   </p>
                   {item.estimatedCost && (
                     <p className="text-[#FFD60A] font-semibold">
