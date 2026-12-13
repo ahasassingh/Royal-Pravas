@@ -330,6 +330,129 @@ export function sanitizeTripPlanForCustomer<
   return { tripPlan: safePlan, days: safeDays };
 }
 
+// =============================================================================
+// PHASE 2.3: AI ITINERARY GENERATION SCHEMAS & HELPERS
+// =============================================================================
+
+export const aiDraftActivitySchema = z
+  .object({
+    title: z.string().trim().min(1).max(255),
+    category: z.enum(ITINERARY_ITEM_CATEGORIES),
+    description: z.string().trim().min(1).max(2000),
+    location: z.string().trim().max(255).nullable().default(null),
+    startTime: z.string().trim().max(50).nullable().default(null),
+    endTime: z.string().trim().max(50).nullable().default(null),
+    duration: z.string().trim().max(80).nullable().default(null),
+    estimatedCost: nonNegativeDecimalSchema.nullable().default(null),
+    notes: z.string().trim().max(1500).nullable().default(null),
+  })
+  .strict();
+
+export const aiDraftDaySchema = z
+  .object({
+    dayNumber: z.number().int().positive().max(30),
+    suggestedDate: z
+      .string()
+      .regex(ISO_DATE_RE, "suggestedDate must be YYYY-MM-DD")
+      .nullable()
+      .default(null),
+    title: z.string().trim().min(1).max(255),
+    summary: z.string().trim().min(1).max(2000),
+    estimatedTravelDuration: z.string().trim().max(120).nullable().default(null),
+    practicalNotes: z.string().trim().max(2000).nullable().default(null),
+    activities: z.array(aiDraftActivitySchema).min(1).max(15),
+  })
+  .strict();
+
+export const aiDraftPayloadSchema = z
+  .object({
+    suggestedTitle: z.string().trim().min(1).max(255),
+    tripOverview: z.string().trim().min(1).max(4000),
+    destinationSequence: z.array(z.string().trim().min(1).max(120)).min(1).max(20),
+    totalDays: z.number().int().positive().max(30),
+    generalRecommendations: z.array(z.string().trim().min(1).max(500)).max(15),
+    days: z.array(aiDraftDaySchema).min(1).max(30),
+  })
+  .strict()
+  .superRefine((data, ctx) => {
+    if (data.days.length !== data.totalDays) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["days"],
+        message: `Expected ${data.totalDays} days, received ${data.days.length}.`,
+      });
+    }
+    data.days.forEach((day, idx) => {
+      if (day.dayNumber !== idx + 1) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["days", idx, "dayNumber"],
+          message: `Day at index ${idx} must have dayNumber ${idx + 1}.`,
+        });
+      }
+    });
+  });
+
+export const generateAiDraftInputSchema = z.object({
+  tripPlanId: z.number().int().positive(),
+  targetDays: z.number().int().min(1).max(21).optional(),
+  additionalInstructions: z.string().trim().max(2000).optional(),
+});
+
+export const regenerateAiDayInputSchema = z.object({
+  tripPlanId: z.number().int().positive(),
+  dayNumber: z.number().int().min(1).max(30),
+  additionalInstructions: z.string().trim().max(2000).optional(),
+});
+
+export const updateAiDraftInputSchema = z.object({
+  tripPlanId: z.number().int().positive(),
+  draftPayload: aiDraftPayloadSchema,
+});
+
+export const applyAiDraftInputSchema = z.object({
+  tripPlanId: z.number().int().positive(),
+  replaceExisting: z.boolean().default(false),
+  updateTitle: z.boolean().default(false),
+});
+
+export function resolveExpectedTripDays(input: {
+  departureDate?: string | null;
+  returnDate?: string | null;
+  tripDuration?: string | null;
+  overrideDays?: number;
+}): number {
+  if (input.overrideDays && input.overrideDays >= 1 && input.overrideDays <= 21) {
+    return input.overrideDays;
+  }
+  if (
+    input.departureDate &&
+    input.returnDate &&
+    ISO_DATE_RE.test(input.departureDate) &&
+    ISO_DATE_RE.test(input.returnDate) &&
+    input.returnDate >= input.departureDate
+  ) {
+    const [dy, dm, dd] = input.departureDate.split("-").map(Number);
+    const [ry, rm, rd] = input.returnDate.split("-").map(Number);
+    const diffDays = Math.round(
+      (Date.UTC(ry, rm - 1, rd) - Date.UTC(dy, dm - 1, dd)) /
+        (1000 * 60 * 60 * 24),
+    );
+    return Math.max(1, Math.min(21, diffDays + 1));
+  }
+  const dur = (input.tripDuration ?? "").toLowerCase();
+  if (dur.includes("1–2") || dur.includes("1-2")) return 2;
+  if (dur.includes("3–4") || dur.includes("3-4")) return 4;
+  if (dur.includes("5–7") || dur.includes("5-7")) return 6;
+  if (dur.includes("8–10") || dur.includes("8-10")) return 9;
+  if (dur.includes("10+")) return 10;
+  const numMatch = dur.match(/(\d+)\s*day/);
+  if (numMatch) {
+    return Math.max(1, Math.min(21, Number(numMatch[1])));
+  }
+  return 3;
+}
+
 export const createItineraryItemSchema = z.object({
   itineraryDayId: z.number().int().positive(),
   category: z.enum(ITINERARY_ITEM_CATEGORIES).optional().default("sightseeing"),

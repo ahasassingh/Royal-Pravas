@@ -6,19 +6,29 @@ import { createRouter, localToursAdminQuery } from "../middleware.js";
 import { getDb } from "../queries/connection.js";
 import {
   aggregateTripCostSummary,
+  applyAiDraftInputSchema,
   computeLineTotalDecimal,
   createItineraryDaySchema,
   createItineraryItemSchema,
   createTripCostItemSchema,
   createTripPlanFromLeadSchema,
+  generateAiDraftInputSchema,
   listTripPlansSchema,
+  regenerateAiDayInputSchema,
   reorderItineraryDaysSchema,
   reorderItineraryItemsSchema,
+  resolveExpectedTripDays,
+  updateAiDraftInputSchema,
   updateItineraryDaySchema,
   updateItineraryItemSchema,
   updateTripCostItemSchema,
   updateTripPlanSchema,
 } from "../../contracts/trip-planning.js";
+import {
+  checkAiRateLimit,
+  generateAiItineraryDraft,
+  regenerateAiItineraryDay,
+} from "../lib/ai-itinerary.js";
 
 type DbClient = ReturnType<typeof getDb>;
 type DbTx = Parameters<Parameters<DbClient["transaction"]>[0]>[0];
@@ -104,12 +114,24 @@ async function loadTripPlanWorkspace(db: DbLike, tripPlanId: number) {
 
   const costSummary = aggregateTripCostSummary(costItems, tripPlan.currency);
 
+  const [aiDraft] = await db
+    .select()
+    .from(schema.tripPlanAiDrafts)
+    .where(
+      and(
+        eq(schema.tripPlanAiDrafts.tripPlanId, tripPlan.id),
+        eq(schema.tripPlanAiDrafts.status, "pending_review"),
+      ),
+    )
+    .limit(1);
+
   return {
     tripPlan,
     lead,
     days: daysWithItems,
     costItems,
     costSummary,
+    aiDraft: aiDraft ?? null,
   };
 }
 
@@ -1029,5 +1051,322 @@ export const tripPlanRouter = createRouter({
         items,
         ...summary,
       };
+    }),
+
+  // =========================================================================
+  // PHASE 2.3: AI ITINERARY DRAFT GENERATION & REVIEW
+  // =========================================================================
+
+  generateAiDraft: localToursAdminQuery
+    .input(generateAiDraftInputSchema)
+    .mutation(async ({ ctx, input }) => {
+      const adminUserId = ctx.user?.id ?? null;
+      checkAiRateLimit(String(adminUserId ?? "admin"));
+
+      const db = getDb();
+      const [tripPlan] = await db
+        .select()
+        .from(schema.tripPlans)
+        .where(eq(schema.tripPlans.id, input.tripPlanId))
+        .limit(1);
+
+      if (!tripPlan) {
+        throw new TRPCError({
+          code: "NOT_FOUND",
+          message: "Trip plan not found.",
+        });
+      }
+
+      const [lead] = await db
+        .select()
+        .from(schema.leads)
+        .where(eq(schema.leads.id, tripPlan.leadId))
+        .limit(1);
+
+      if (!lead) {
+        throw new TRPCError({
+          code: "NOT_FOUND",
+          message: "Linked customer enquiry not found.",
+        });
+      }
+
+      const expectedDays = resolveExpectedTripDays({
+        departureDate: lead.departureDate,
+        returnDate: lead.returnDate,
+        tripDuration: lead.tripDuration,
+        overrideDays: input.targetDays,
+      });
+
+      const { model, draft } = await generateAiItineraryDraft({
+        lead,
+        internalNotes: tripPlan.internalNotes,
+        expectedDays,
+        additionalInstructions: input.additionalInstructions,
+      });
+
+      const [savedDraft] = await db
+        .insert(schema.tripPlanAiDrafts)
+        .values({
+          tripPlanId: tripPlan.id,
+          status: "pending_review",
+          model,
+          additionalInstructions: input.additionalInstructions?.trim() || null,
+          draftPayload: draft,
+          generatedBy: adminUserId,
+        })
+        .onConflictDoUpdate({
+          target: schema.tripPlanAiDrafts.tripPlanId,
+          set: {
+            status: "pending_review",
+            model,
+            additionalInstructions:
+              input.additionalInstructions?.trim() || null,
+            draftPayload: draft,
+            generatedBy: adminUserId,
+          },
+        })
+        .returning();
+
+      return savedDraft!;
+    }),
+
+  regenerateAiDay: localToursAdminQuery
+    .input(regenerateAiDayInputSchema)
+    .mutation(async ({ ctx, input }) => {
+      const adminUserId = ctx.user?.id ?? null;
+      checkAiRateLimit(String(adminUserId ?? "admin"));
+
+      const db = getDb();
+      const [tripPlan] = await db
+        .select()
+        .from(schema.tripPlans)
+        .where(eq(schema.tripPlans.id, input.tripPlanId))
+        .limit(1);
+
+      if (!tripPlan) {
+        throw new TRPCError({
+          code: "NOT_FOUND",
+          message: "Trip plan not found.",
+        });
+      }
+
+      const [lead] = await db
+        .select()
+        .from(schema.leads)
+        .where(eq(schema.leads.id, tripPlan.leadId))
+        .limit(1);
+
+      if (!lead) {
+        throw new TRPCError({
+          code: "NOT_FOUND",
+          message: "Linked customer enquiry not found.",
+        });
+      }
+
+      const [draft] = await db
+        .select()
+        .from(schema.tripPlanAiDrafts)
+        .where(
+          and(
+            eq(schema.tripPlanAiDrafts.tripPlanId, tripPlan.id),
+            eq(schema.tripPlanAiDrafts.status, "pending_review"),
+          ),
+        )
+        .limit(1);
+
+      if (!draft) {
+        throw new TRPCError({
+          code: "NOT_FOUND",
+          message: "No active AI draft found. Generate a full draft first.",
+        });
+      }
+
+      const days = draft.draftPayload.days;
+      const dayIdx = days.findIndex((d) => d.dayNumber === input.dayNumber);
+      if (dayIdx === -1) {
+        throw new TRPCError({
+          code: "BAD_REQUEST",
+          message: `Day ${input.dayNumber} does not exist in the current draft.`,
+        });
+      }
+
+      const { model, day } = await regenerateAiItineraryDay({
+        lead,
+        internalNotes: tripPlan.internalNotes,
+        expectedDays: draft.draftPayload.totalDays,
+        dayNumber: input.dayNumber,
+        previousDay: dayIdx > 0 ? (days[dayIdx - 1] ?? null) : null,
+        currentDay: days[dayIdx]!,
+        nextDay:
+          dayIdx < days.length - 1 ? (days[dayIdx + 1] ?? null) : null,
+        additionalInstructions: input.additionalInstructions,
+      });
+
+      return { model, proposedDay: day };
+    }),
+
+  updateAiDraft: localToursAdminQuery
+    .input(updateAiDraftInputSchema)
+    .mutation(async ({ input }) => {
+      const db = getDb();
+      const [existing] = await db
+        .select()
+        .from(schema.tripPlanAiDrafts)
+        .where(
+          and(
+            eq(schema.tripPlanAiDrafts.tripPlanId, input.tripPlanId),
+            eq(schema.tripPlanAiDrafts.status, "pending_review"),
+          ),
+        )
+        .limit(1);
+
+      if (!existing) {
+        throw new TRPCError({
+          code: "NOT_FOUND",
+          message: "No active AI draft found to update.",
+        });
+      }
+
+      const [updated] = await db
+        .update(schema.tripPlanAiDrafts)
+        .set({ draftPayload: input.draftPayload })
+        .where(eq(schema.tripPlanAiDrafts.id, existing.id))
+        .returning();
+
+      return updated!;
+    }),
+
+  discardAiDraft: localToursAdminQuery
+    .input(z.object({ tripPlanId: z.number().int().positive() }))
+    .mutation(async ({ input }) => {
+      const db = getDb();
+      await db
+        .delete(schema.tripPlanAiDrafts)
+        .where(eq(schema.tripPlanAiDrafts.tripPlanId, input.tripPlanId));
+      return { success: true };
+    }),
+
+  applyAiDraft: localToursAdminQuery
+    .input(applyAiDraftInputSchema)
+    .mutation(async ({ ctx, input }) => {
+      const db = getDb();
+      const adminUserId = ctx.user?.id ?? null;
+
+      return db.transaction(async (tx) => {
+        const [tripPlan] = await tx
+          .select()
+          .from(schema.tripPlans)
+          .where(eq(schema.tripPlans.id, input.tripPlanId))
+          .limit(1);
+
+        if (!tripPlan) {
+          throw new TRPCError({
+            code: "NOT_FOUND",
+            message: "Trip plan not found.",
+          });
+        }
+
+        const [draft] = await tx
+          .select()
+          .from(schema.tripPlanAiDrafts)
+          .where(
+            and(
+              eq(schema.tripPlanAiDrafts.tripPlanId, tripPlan.id),
+              eq(schema.tripPlanAiDrafts.status, "pending_review"),
+            ),
+          )
+          .limit(1);
+
+        if (!draft) {
+          throw new TRPCError({
+            code: "NOT_FOUND",
+            message: "No pending AI draft found to apply.",
+          });
+        }
+
+        const existingDays = await tx
+          .select({ id: schema.itineraryDays.id })
+          .from(schema.itineraryDays)
+          .where(eq(schema.itineraryDays.tripPlanId, tripPlan.id));
+
+        if (existingDays.length > 0 && !input.replaceExisting) {
+          throw new TRPCError({
+            code: "CONFLICT",
+            message:
+              "This itinerary already contains days. Please confirm replacing the existing itinerary before applying the AI draft.",
+          });
+        }
+
+        if (existingDays.length > 0) {
+          await tx
+            .delete(schema.itineraryDays)
+            .where(eq(schema.itineraryDays.tripPlanId, tripPlan.id));
+        }
+
+        for (const draftDay of draft.draftPayload.days) {
+          const dayNotes = [
+            draftDay.estimatedTravelDuration
+              ? `Est. travel: ${draftDay.estimatedTravelDuration}`
+              : null,
+            draftDay.practicalNotes,
+          ]
+            .filter(Boolean)
+            .join(" | ");
+
+          const [insertedDay] = await tx
+            .insert(schema.itineraryDays)
+            .values({
+              tripPlanId: tripPlan.id,
+              dayNumber: draftDay.dayNumber,
+              date: draftDay.suggestedDate ?? null,
+              title: draftDay.title,
+              summary: draftDay.summary,
+              notes: dayNotes || null,
+              source: "ai_generated",
+            })
+            .returning({ id: schema.itineraryDays.id });
+
+          if (draftDay.activities.length > 0) {
+            await tx.insert(schema.itineraryItems).values(
+              draftDay.activities.map((act, idx) => ({
+                itineraryDayId: insertedDay!.id,
+                category: act.category,
+                title: act.title,
+                description: act.description,
+                location: act.location ?? null,
+                startTime: act.startTime ?? null,
+                endTime: act.endTime ?? null,
+                estimatedCost: act.estimatedCost ?? null,
+                currency: tripPlan.currency,
+                displayOrder: idx,
+                notes: act.notes ?? null,
+                details: act.duration
+                  ? ({
+                      kind: "activity",
+                      estimatedDuration: act.duration,
+                    } as const)
+                  : null,
+                source: "ai_generated",
+              })),
+            );
+          }
+        }
+
+        await tx
+          .delete(schema.tripPlanAiDrafts)
+          .where(eq(schema.tripPlanAiDrafts.id, draft.id));
+
+        await tx
+          .update(schema.tripPlans)
+          .set({
+            title: input.updateTitle
+              ? draft.draftPayload.suggestedTitle
+              : tripPlan.title,
+            updatedBy: adminUserId,
+          })
+          .where(eq(schema.tripPlans.id, tripPlan.id));
+
+        return loadTripPlanWorkspace(tx, tripPlan.id);
+      });
     }),
 });

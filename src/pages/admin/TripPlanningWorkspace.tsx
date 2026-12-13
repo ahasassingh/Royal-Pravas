@@ -189,6 +189,49 @@ export default function TripPlanningWorkspace() {
       toast.error(err.message || "Failed to delete cost item."),
   });
 
+  const generateAiDraftMutation = trpc.tripPlan.generateAiDraft.useMutation({
+    onSuccess: async () => {
+      await invalidateWorkspace();
+      toast.success(
+        "AI itinerary draft generated. Please review before applying.",
+      );
+    },
+    onError: (err) =>
+      toast.error(err.message || "Failed to generate AI itinerary draft."),
+  });
+
+  const regenerateAiDayMutation = trpc.tripPlan.regenerateAiDay.useMutation({
+    onError: (err) =>
+      toast.error(err.message || "Failed to regenerate itinerary day."),
+  });
+
+  const updateAiDraftMutation = trpc.tripPlan.updateAiDraft.useMutation({
+    onSuccess: async () => {
+      await invalidateWorkspace();
+      toast.success("AI draft changes saved.");
+    },
+    onError: (err) =>
+      toast.error(err.message || "Failed to update AI draft."),
+  });
+
+  const discardAiDraftMutation = trpc.tripPlan.discardAiDraft.useMutation({
+    onSuccess: async () => {
+      await invalidateWorkspace();
+      toast.success("AI draft discarded. Existing itinerary preserved.");
+    },
+    onError: (err) =>
+      toast.error(err.message || "Failed to discard AI draft."),
+  });
+
+  const applyAiDraftMutation = trpc.tripPlan.applyAiDraft.useMutation({
+    onSuccess: async () => {
+      await invalidateWorkspace();
+      toast.success("AI draft applied to itinerary.");
+    },
+    onError: (err) =>
+      toast.error(err.message || "Failed to apply AI draft."),
+  });
+
   const isAnyMutating =
     updatePlanMutation.isPending ||
     createDayMutation.isPending ||
@@ -201,7 +244,12 @@ export default function TripPlanningWorkspace() {
     reorderItemsMutation.isPending ||
     createCostItemMutation.isPending ||
     updateCostItemMutation.isPending ||
-    deleteCostItemMutation.isPending;
+    deleteCostItemMutation.isPending ||
+    generateAiDraftMutation.isPending ||
+    regenerateAiDayMutation.isPending ||
+    updateAiDraftMutation.isPending ||
+    discardAiDraftMutation.isPending ||
+    applyAiDraftMutation.isPending;
 
   if (authLoading) {
     return (
@@ -279,7 +327,8 @@ export default function TripPlanningWorkspace() {
     );
   }
 
-  const { tripPlan, lead, days, costItems, costSummary } = workspaceQuery.data;
+  const { tripPlan, lead, days, costItems, costSummary, aiDraft } =
+    workspaceQuery.data;
 
   async function ensureDayOneExists(): Promise<number> {
     if (days[0]) return days[0].id;
@@ -459,8 +508,65 @@ export default function TripPlanningWorkspace() {
           <ItineraryBuilderTab
             tripPlanId={tripPlan.id}
             currency={tripPlan.currency}
+            lead={lead}
             days={days}
+            aiDraft={aiDraft ?? null}
             isMutating={isAnyMutating}
+            isGeneratingAi={generateAiDraftMutation.isPending}
+            isRegeneratingAiDay={regenerateAiDayMutation.isPending}
+            isApplyingAiDraft={applyAiDraftMutation.isPending}
+            isUpdatingAiDraft={updateAiDraftMutation.isPending}
+            onGenerateAiDraft={(input) =>
+              generateAiDraftMutation.mutateAsync(input)
+            }
+            onRegenerateAiDay={(input) =>
+              regenerateAiDayMutation.mutateAsync(input)
+            }
+            onUpdateAiDraft={(draftPayload) =>
+              updateAiDraftMutation.mutateAsync({
+                tripPlanId: tripPlan.id,
+                draftPayload,
+              })
+            }
+            onDiscardAiDraft={() =>
+              discardAiDraftMutation.mutateAsync({ tripPlanId: tripPlan.id })
+            }
+            onApplyAiDraft={(input) =>
+              applyAiDraftMutation.mutateAsync({
+                tripPlanId: tripPlan.id,
+                replaceExisting: input.replaceExisting,
+                updateTitle: input.updateTitle,
+              })
+            }
+            onAddEstimateToCostBreakdown={async (item) => {
+              if (!item.estimatedCost) return;
+              const mappedCategory =
+                item.category === "accommodation"
+                  ? "accommodation"
+                  : item.category === "transportation"
+                    ? "transportation"
+                    : item.category === "sightseeing"
+                      ? "sightseeing"
+                      : item.category === "activity"
+                        ? "activities"
+                        : item.category === "meal"
+                          ? "meals"
+                          : "miscellaneous";
+              await createCostItemMutation.mutateAsync({
+                tripPlanId: tripPlan.id,
+                category: mappedCategory,
+                description: item.location
+                  ? `${item.title} (${item.location})`
+                  : item.title,
+                quantity: "1",
+                unit: "estimate",
+                unitCost: item.estimatedCost,
+                currency: item.currency || tripPlan.currency,
+              });
+              toast.info(
+                "Added suggested activity estimate to Cost Breakdown.",
+              );
+            }}
             onCreateDay={(input) => createDayMutation.mutateAsync(input)}
             onUpdateDay={(input) => updateDayMutation.mutateAsync(input)}
             onDeleteDay={(id) => deleteDayMutation.mutateAsync({ id })}

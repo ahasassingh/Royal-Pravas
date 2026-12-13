@@ -20,6 +20,7 @@ import {
   itineraryDays,
   itineraryItems,
   tripCostItems,
+  tripPlanAiDrafts,
 } from "./schema.js";
 
 export const packagesRelations = relations(packages, ({ many }) => ({
@@ -212,7 +213,25 @@ export const tripPlansRelations = relations(tripPlans, ({ one, many }) => ({
   }),
   itineraryDays: many(itineraryDays),
   costItems: many(tripCostItems),
+  aiDraft: one(tripPlanAiDrafts, {
+    fields: [tripPlans.id],
+    references: [tripPlanAiDrafts.tripPlanId],
+  }),
 }));
+
+export const tripPlanAiDraftsRelations = relations(
+  tripPlanAiDrafts,
+  ({ one }) => ({
+    tripPlan: one(tripPlans, {
+      fields: [tripPlanAiDrafts.tripPlanId],
+      references: [tripPlans.id],
+    }),
+    generatedByUser: one(users, {
+      fields: [tripPlanAiDrafts.generatedBy],
+      references: [users.id],
+    }),
+  }),
+);
 
 export const itineraryDaysRelations = relations(
   itineraryDays,

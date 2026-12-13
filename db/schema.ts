@@ -1211,3 +1211,76 @@ export const tripCostItems = pgTable(
 
 export type TripCostItem = typeof tripCostItems.$inferSelect;
 export type InsertTripCostItem = typeof tripCostItems.$inferInsert;
+
+export interface AiItineraryDraftActivity {
+  title: string;
+  category:
+    | "sightseeing"
+    | "activity"
+    | "transportation"
+    | "accommodation"
+    | "meal"
+    | "free_time"
+    | "other";
+  description: string;
+  location: string | null;
+  startTime: string | null;
+  endTime: string | null;
+  duration: string | null;
+  estimatedCost: string | null;
+  notes: string | null;
+}
+
+export interface AiItineraryDraftDay {
+  dayNumber: number;
+  suggestedDate: string | null;
+  title: string;
+  summary: string;
+  estimatedTravelDuration: string | null;
+  practicalNotes: string | null;
+  activities: AiItineraryDraftActivity[];
+}
+
+export interface AiItineraryDraftPayload {
+  suggestedTitle: string;
+  tripOverview: string;
+  destinationSequence: string[];
+  totalDays: number;
+  generalRecommendations: string[];
+  days: AiItineraryDraftDay[];
+}
+
+// E. Temporary AI-generated itinerary drafts awaiting explicit admin review & acceptance
+export const tripPlanAiDrafts = pgTable(
+  "trip_plan_ai_drafts",
+  {
+    id: serial("id").primaryKey(),
+    tripPlanId: integer("trip_plan_id")
+      .notNull()
+      .references(() => tripPlans.id, { onDelete: "cascade" })
+      .unique("uq_trip_plan_ai_drafts_plan_id"),
+    status: varchar("status", { length: 30 })
+      .notNull()
+      .default("pending_review"),
+    model: varchar("model", { length: 80 }).notNull(),
+    additionalInstructions: text("additional_instructions"),
+    draftPayload: jsonb("draft_payload")
+      .$type<AiItineraryDraftPayload>()
+      .notNull(),
+    generatedBy: integer("generated_by").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at")
+      .defaultNow()
+      .notNull()
+      .$onUpdate(() => new Date()),
+  },
+  (table) => [
+    index("idx_trip_plan_ai_drafts_status").on(table.status),
+    index("idx_trip_plan_ai_drafts_generated_by").on(table.generatedBy),
+  ],
+);
+
+export type TripPlanAiDraft = typeof tripPlanAiDrafts.$inferSelect;
+export type InsertTripPlanAiDraft = typeof tripPlanAiDrafts.$inferInsert;

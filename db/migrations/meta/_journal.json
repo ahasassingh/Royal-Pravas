@@ -64,6 +64,13 @@
       "when": 1797151046987,
       "tag": "0008_itinerary_item_details",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797152263259,
+      "tag": "0009_trip_plan_ai_drafts",
+      "breakpoints": true
     }
   ]
 }

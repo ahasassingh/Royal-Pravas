@@ -1,10 +1,18 @@
 import { useState, type FormEvent } from "react";
-import type { ItineraryDay, ItineraryItem } from "../../../../db/schema";
+import type {
+  AiItineraryDraftDay,
+  AiItineraryDraftPayload,
+  ItineraryDay,
+  ItineraryItem,
+  Lead,
+  TripPlanAiDraft,
+} from "../../../../db/schema";
 import {
   ITINERARY_ITEM_CATEGORIES,
   formatCurrencyAmount,
   type ItineraryItemCategory,
 } from "../../../../contracts/trip-planning";
+import { AiItineraryGeneratorPanel } from "./AiItineraryGeneratorPanel";
 import {
   ArrowDown,
   ArrowUp,
@@ -14,6 +22,7 @@ import {
   MapPin,
   Pencil,
   Plus,
+  Sparkles,
   Trash2,
   X,
 } from "lucide-react";
@@ -33,8 +42,31 @@ const CATEGORY_LABELS: Record<ItineraryItemCategory, string> = {
 interface ItineraryBuilderTabProps {
   tripPlanId: number;
   currency: string;
+  lead: Lead;
   days: ItineraryDayWithItems[];
+  aiDraft: TripPlanAiDraft | null;
   isMutating: boolean;
+  isGeneratingAi: boolean;
+  isRegeneratingAiDay: boolean;
+  isApplyingAiDraft: boolean;
+  isUpdatingAiDraft: boolean;
+  onGenerateAiDraft: (input: {
+    tripPlanId: number;
+    targetDays?: number;
+    additionalInstructions?: string;
+  }) => Promise<unknown>;
+  onRegenerateAiDay: (input: {
+    tripPlanId: number;
+    dayNumber: number;
+    additionalInstructions?: string;
+  }) => Promise<{ model: string; proposedDay: AiItineraryDraftDay }>;
+  onUpdateAiDraft: (payload: AiItineraryDraftPayload) => Promise<unknown>;
+  onDiscardAiDraft: () => Promise<unknown>;
+  onApplyAiDraft: (input: {
+    replaceExisting: boolean;
+    updateTitle: boolean;
+  }) => Promise<unknown>;
+  onAddEstimateToCostBreakdown: (item: ItineraryItem) => Promise<unknown>;
   onCreateDay: (input: {
     tripPlanId: number;
     title: string;
@@ -81,8 +113,20 @@ interface ItineraryBuilderTabProps {
 export function ItineraryBuilderTab({
   tripPlanId,
   currency,
+  lead,
   days,
+  aiDraft,
   isMutating,
+  isGeneratingAi,
+  isRegeneratingAiDay,
+  isApplyingAiDraft,
+  isUpdatingAiDraft,
+  onGenerateAiDraft,
+  onRegenerateAiDay,
+  onUpdateAiDraft,
+  onDiscardAiDraft,
+  onApplyAiDraft,
+  onAddEstimateToCostBreakdown,
   onCreateDay,
   onUpdateDay,
   onDeleteDay,
@@ -93,6 +137,7 @@ export function ItineraryBuilderTab({
   onReorderItems,
 }: ItineraryBuilderTabProps) {
   // Day form state
+  const [showAiPanel, setShowAiPanel] = useState(Boolean(aiDraft));
   const [editingDayId, setEditingDayId] = useState<number | null>(null);
   const [dayTitle, setDayTitle] = useState("");
   const [dayDate, setDayDate] = useState("");
@@ -260,15 +305,45 @@ export function ItineraryBuilderTab({
 
   return (
     <div className="space-y-6">
-      <div>
-        <h2 className="text-xl font-bold text-white">
-          Day-Wise Itinerary Builder
-        </h2>
-        <p className="text-xs text-gray-400">
-          Build, reorder, and refine each day of the trip itinerary. All edits
-          save directly to PostgreSQL.
-        </p>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h2 className="text-xl font-bold text-white">
+            Day-Wise Itinerary Builder
+          </h2>
+          <p className="text-xs text-gray-400">
+            Build, reorder, and refine each day of the trip itinerary. All edits
+            save directly to PostgreSQL.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => setShowAiPanel((prev) => !prev)}
+          className="inline-flex items-center gap-2 bg-[#FFD60A] text-[#001233] font-bold text-xs px-4 py-2.5 rounded-xl hover:bg-[#e5c009] transition-colors shrink-0"
+        >
+          <Sparkles className="w-4 h-4" />
+          {aiDraft ? "Review AI Draft" : "Generate with AI"}
+        </button>
       </div>
+
+      {showAiPanel && (
+        <AiItineraryGeneratorPanel
+          tripPlanId={tripPlanId}
+          currency={currency}
+          lead={lead}
+          existingDaysCount={days.length}
+          aiDraft={aiDraft}
+          isGenerating={isGeneratingAi}
+          isRegeneratingDay={isRegeneratingAiDay}
+          isApplying={isApplyingAiDraft}
+          isUpdatingDraft={isUpdatingAiDraft}
+          onGenerateFull={onGenerateAiDraft}
+          onRegenerateDay={onRegenerateAiDay}
+          onUpdateDraft={onUpdateAiDraft}
+          onDiscardDraft={onDiscardAiDraft}
+          onApplyDraft={onApplyAiDraft}
+          onClose={() => setShowAiPanel(false)}
+        />
+      )}
 
       {/* Add / Edit Day Form */}
       <form
@@ -483,11 +558,22 @@ export function ItineraryBuilderTab({
                             </span>
                           )}
                           {item.estimatedCost && (
-                            <span className="text-xs font-semibold text-emerald-300">
+                            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-300">
                               {formatCurrencyAmount(
                                 item.estimatedCost,
                                 item.currency,
                               )}
+                              <button
+                                type="button"
+                                disabled={isMutating}
+                                onClick={() =>
+                                  void onAddEstimateToCostBreakdown(item)
+                                }
+                                title="Explicitly copy this estimated cost into Cost Breakdown"
+                                className="text-[10px] px-2 py-0.5 rounded bg-emerald-500/15 border border-emerald-400/30 text-emerald-200 hover:bg-emerald-500/25"
+                              >
+                                + Cost Breakdown
+                              </button>
                             </span>
                           )}
                         </div>

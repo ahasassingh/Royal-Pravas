@@ -321,6 +321,7 @@ const { getWorkspaceData } = vi.hoisted(() => ({
       totalCost: "0.00",
       byCategory: [],
     },
+    aiDraft: null,
   }),
 }));
 
@@ -355,6 +356,11 @@ vi.mock("@/providers/trpc", () => {
         createCostItem: { useMutation: mkMut },
         updateCostItem: { useMutation: mkMut },
         deleteCostItem: { useMutation: mkMut },
+        generateAiDraft: { useMutation: mkMut },
+        regenerateAiDay: { useMutation: mkMut },
+        updateAiDraft: { useMutation: mkMut },
+        discardAiDraft: { useMutation: mkMut },
+        applyAiDraft: { useMutation: mkMut },
       },
     },
   };
@@ -435,8 +441,20 @@ describe("Phase 2.2 Admin Trip Planning Workspace UI", () => {
       React.createElement(ItineraryBuilderTab, {
         tripPlanId: 9,
         currency: "INR",
+        lead: sampleLead,
         days: sampleWorkspaceData.days,
+        aiDraft: null,
         isMutating: false,
+        isGeneratingAi: false,
+        isRegeneratingAiDay: false,
+        isApplyingAiDraft: false,
+        isUpdatingAiDraft: false,
+        onGenerateAiDraft: vi.fn(),
+        onRegenerateAiDay: vi.fn(),
+        onUpdateAiDraft: vi.fn(),
+        onDiscardAiDraft: vi.fn(),
+        onApplyAiDraft: vi.fn(),
+        onAddEstimateToCostBreakdown: vi.fn(),
         onCreateDay: vi.fn(),
         onUpdateDay: vi.fn(),
         onDeleteDay: vi.fn(),
@@ -450,6 +468,7 @@ describe("Phase 2.2 Admin Trip Planning Workspace UI", () => {
     expect(itineraryHtml).toContain("Day 1");
     expect(itineraryHtml).toContain("Arrival in Goa &amp; Beach Check-in");
     expect(itineraryHtml).toContain("Fort Aguada Sunset Walk");
+    expect(itineraryHtml).toContain("Generate with AI");
 
     const accommodationHtml = renderToStaticMarkup(
       React.createElement(AccommodationTab, {
