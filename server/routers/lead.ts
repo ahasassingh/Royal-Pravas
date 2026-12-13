@@ -7,6 +7,7 @@ import { notifier } from "../lib/notifier.js";
 import { TRPCError } from "@trpc/server";
 import {
   createLeadInputSchema,
+  calculateTripDurationFromDates,
   computeDestinationSummary,
   computeTravelDatesSummary,
   sanitizeMultilineText,
@@ -35,7 +36,12 @@ function buildLeadInsertValues(input: CreateLeadInput): schema.InsertLead {
   const departureDate = input.departureDate ? sanitizeText(input.departureDate) : null;
   const returnDate = input.returnDate ? sanitizeText(input.returnDate) : null;
   const flexibleDates = Boolean(input.flexibleDates);
-  const tripDuration = sanitizeText(input.tripDuration) || null;
+  const calculatedDuration = calculateTripDurationFromDates(
+    departureDate,
+    returnDate,
+  );
+  const tripDuration =
+    calculatedDuration || sanitizeText(input.tripDuration) || null;
 
   const travelDatesSummary =
     sanitizeText(input.travelDates) ||

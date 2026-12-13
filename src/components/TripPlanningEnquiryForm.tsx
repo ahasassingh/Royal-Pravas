@@ -17,6 +17,7 @@ import {
   TRIP_TYPES,
   computeDestinationSummary,
   computeTravelDatesSummary,
+  calculateTripDurationFromDates,
   createInitialTripEnquiryValues,
   generateEnquiryIdempotencyKey,
   getTodayIsoDate,
@@ -232,11 +233,19 @@ export function TripPlanningEnquiryForm() {
       cleanDestinations,
       values.openToSuggestions,
     );
+    const calculatedDuration = calculateTripDurationFromDates(
+      values.departureDate || null,
+      values.returnDate || null,
+    );
+    const effectiveTripDuration =
+      calculatedDuration ||
+      (values.flexibleDates ? sanitizeText(values.tripDuration) || null : null);
+
     const travelDatesSummary = computeTravelDatesSummary({
       departureDate: values.departureDate || null,
       returnDate: values.returnDate || null,
       flexibleDates: values.flexibleDates,
-      tripDuration: values.tripDuration,
+      tripDuration: effectiveTripDuration,
     });
 
     const parsedRooms =
@@ -259,7 +268,7 @@ export function TripPlanningEnquiryForm() {
       departureDate: values.departureDate || null,
       returnDate: values.returnDate || null,
       flexibleDates: values.flexibleDates,
-      tripDuration: values.tripDuration,
+      tripDuration: effectiveTripDuration ?? undefined,
       travelDates: travelDatesSummary,
       adults: values.adults,
       children: values.children,
@@ -779,36 +788,71 @@ export function TripPlanningEnquiryForm() {
                 )}
               </div>
             </div>
+            {(() => {
+              const calculatedDuration = calculateTripDurationFromDates(
+                values.departureDate || null,
+                values.returnDate || null,
+              );
+              return calculatedDuration ? (
+                <div className="flex items-center justify-between gap-3 px-4 py-3 rounded-xl bg-[#041537] border border-[#FFD60A]/30">
+                  <span className="text-xs font-medium text-gray-300">
+                    Calculated Trip Duration
+                  </span>
+                  <span
+                    data-testid="calculated-trip-duration"
+                    className="text-sm font-bold text-[#FFD60A]"
+                  >
+                    {calculatedDuration}
+                  </span>
+                </div>
+              ) : null;
+            })()}
           </div>
 
-          {/* Trip Duration */}
-          <div className="space-y-2.5">
-            <label className="block text-sm font-medium text-gray-200">
-              Trip Duration <span className="text-[#FFD60A]">*</span>
-            </label>
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-              {TRIP_DURATIONS.map((duration) => {
-                const selected = values.tripDuration === duration;
-                return (
-                  <button
-                    key={duration}
-                    type="button"
-                    onClick={() => updateField("tripDuration", duration)}
-                    className={`px-3.5 py-2.5 rounded-xl border text-sm font-medium transition-all ${
-                      selected
-                        ? "bg-[#FFD60A] text-[#001233] border-[#FFD60A] font-semibold"
-                        : "bg-[#001233] text-gray-200 border-white/15 hover:border-[#FFD60A]/60"
-                    }`}
-                  >
-                    {duration}
-                  </button>
-                );
-              })}
-            </div>
-            {errors.tripDuration && (
-              <p className="text-xs text-red-400">{errors.tripDuration}</p>
+          {/* Approximate Trip Duration (only shown when Flexible Dates is enabled and no exact date range is selected) */}
+          {values.flexibleDates &&
+            !calculateTripDurationFromDates(
+              values.departureDate || null,
+              values.returnDate || null,
+            ) && (
+              <div className="space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label className="block text-sm font-medium text-gray-200">
+                    Approximate Trip Duration{" "}
+                    <span className="text-xs font-normal text-gray-400">
+                      (Optional)
+                    </span>
+                  </label>
+                  <span className="text-xs text-gray-400">
+                    Leave unselected if undecided
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                  {TRIP_DURATIONS.map((duration) => {
+                    const selected = values.tripDuration === duration;
+                    return (
+                      <button
+                        key={duration}
+                        type="button"
+                        onClick={() =>
+                          updateField(
+                            "tripDuration",
+                            selected ? "" : duration,
+                          )
+                        }
+                        className={`px-3.5 py-2.5 rounded-xl border text-sm font-medium transition-all ${
+                          selected
+                            ? "bg-[#FFD60A] text-[#001233] border-[#FFD60A] font-semibold"
+                            : "bg-[#001233] text-gray-200 border-white/15 hover:border-[#FFD60A]/60"
+                        }`}
+                      >
+                        {duration}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
             )}
-          </div>
 
           {/* Travellers */}
           <div className="space-y-4">
@@ -1356,15 +1400,27 @@ export function TripPlanningEnquiryForm() {
                 <p className="text-white font-medium">
                   From {values.departureCity} → {destinationSummary}
                 </p>
-                <p className="text-gray-300 text-xs">
-                  {computeTravelDatesSummary({
-                    departureDate: values.departureDate || null,
-                    returnDate: values.returnDate || null,
-                    flexibleDates: values.flexibleDates,
-                    tripDuration: values.tripDuration,
-                  })}{" "}
-                  • {values.tripDuration}
-                </p>
+                {(() => {
+                  const reviewDuration =
+                    calculateTripDurationFromDates(
+                      values.departureDate || null,
+                      values.returnDate || null,
+                    ) ||
+                    (values.flexibleDates
+                      ? values.tripDuration || "Not decided yet"
+                      : null);
+                  return (
+                    <p className="text-gray-300 text-xs">
+                      {computeTravelDatesSummary({
+                        departureDate: values.departureDate || null,
+                        returnDate: values.returnDate || null,
+                        flexibleDates: values.flexibleDates,
+                        tripDuration: reviewDuration,
+                      })}
+                      {reviewDuration ? ` • ${reviewDuration}` : ""}
+                    </p>
+                  );
+                })()}
                 <p className="text-gray-300 text-xs">
                   {values.adults} Adults, {values.children} Children
                   {values.children > 0

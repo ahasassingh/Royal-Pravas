@@ -4,6 +4,7 @@ import { MemoryRouter } from "react-router";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import {
+  calculateTripDurationFromDates,
   createInitialTripEnquiryValues,
   validateTripEnquiryStep,
 } from "../../contracts/trip-enquiry";
@@ -46,7 +47,22 @@ describe("TripPlanningEnquiryForm validation", () => {
     expect(validateTripEnquiryStep(1, values, "2026-12-13")).toEqual({});
   });
 
-  it("validates Step 2 trip details, flexible dates, and children ages", () => {
+  it("calculates trip duration accurately from departure and return dates", () => {
+    expect(calculateTripDurationFromDates("2026-12-20", "2026-12-25")).toBe(
+      "6 Days / 5 Nights",
+    );
+    expect(calculateTripDurationFromDates("2026-12-20", "2026-12-21")).toBe(
+      "2 Days / 1 Night",
+    );
+    expect(calculateTripDurationFromDates("2026-12-20", "2026-12-20")).toBe(
+      "1 Day / 0 Nights",
+    );
+    expect(calculateTripDurationFromDates("2026-12-25", "2026-12-20")).toBeNull();
+    expect(calculateTripDurationFromDates("2026-12-20", "")).toBeNull();
+    expect(calculateTripDurationFromDates(null, "2026-12-25")).toBeNull();
+  });
+
+  it("validates Step 2 exact dates without manual duration, plus flexible dates and children ages", () => {
     const values = createInitialTripEnquiryValues();
     values.adults = 0;
     const errs = validateTripEnquiryStep(2, values, "2026-12-13");
@@ -54,22 +70,36 @@ describe("TripPlanningEnquiryForm validation", () => {
     expect(errs.destinations).toBeDefined();
     expect(errs.departureDate).toBeDefined();
     expect(errs.returnDate).toBeDefined();
-    expect(errs.tripDuration).toBeDefined();
+    expect(errs.tripDuration).toBeUndefined();
     expect(errs.travellers).toBeDefined();
 
-    // Flexible dates + open to suggestions bypass exact dates & destinations
+    // Exact dates without manual tripDuration pass cleanly
     values.departureCity = "Pune";
+    values.destinations = ["Goa"];
+    values.departureDate = "2026-12-20";
+    values.returnDate = "2026-12-25";
+    values.adults = 2;
+    expect(validateTripEnquiryStep(2, values, "2026-12-13")).toEqual({});
+
+    // Flexible dates + open to suggestions bypass exact dates & destinations and allow undecided duration
+    values.departureDate = "";
+    values.returnDate = "";
+    values.destinations = [];
     values.openToSuggestions = true;
     values.flexibleDates = true;
-    values.tripDuration = "3–4 days";
-    values.adults = 2;
+    values.tripDuration = "";
     values.children = 1;
     const errsChildAge = validateTripEnquiryStep(2, values, "2026-12-13");
     expect(errsChildAge.departureDate).toBeUndefined();
     expect(errsChildAge.destinations).toBeUndefined();
+    expect(errsChildAge.tripDuration).toBeUndefined();
     expect(errsChildAge.childrenAges).toBeDefined();
 
     values.childrenAges = ["6 yrs"];
+    expect(validateTripEnquiryStep(2, values, "2026-12-13")).toEqual({});
+
+    // Optional approximate duration when flexible dates is enabled
+    values.tripDuration = "5–7 days";
     expect(validateTripEnquiryStep(2, values, "2026-12-13")).toEqual({});
   });
 
@@ -191,8 +221,61 @@ describe("TripPlanningEnquiryForm & LeadEnquiryDetails SSR rendering", () => {
     expect(html).toContain("7. Additional Requirements");
     expect(html).toContain("Sneha Patil");
     expect(html).toContain("Kerala, Coorg");
+    expect(html).toContain("7 Days / 6 Nights");
     expect(html).toContain("8 yrs");
     expect(html).toContain("Private Cab, Flight");
     expect(html).toContain("Not Provided");
+  });
+
+  it("renders flexible dates and approximate duration in Admin LeadEnquiryDetails", () => {
+    const flexibleLead: Lead = {
+      id: 43,
+      name: "Vikram Rao",
+      countryCode: "+91",
+      phone: "9876543211",
+      email: "vikram@example.com",
+      destination: "Open to destination suggestions",
+      destinations: null,
+      openToSuggestions: true,
+      departureCity: "Mumbai",
+      travelDates: "Flexible Dates (5–7 days)",
+      departureDate: null,
+      returnDate: null,
+      flexibleDates: true,
+      tripDuration: "5–7 days",
+      adults: 2,
+      children: 0,
+      childrenAges: null,
+      seniorCitizens: 0,
+      budget: "₹20,000–₹40,000",
+      budgetType: "Per Person",
+      travelStyle: null,
+      tripPurpose: null,
+      tripType: "Couple Getaway",
+      customTripType: null,
+      transportationPreferences: ["Not Decided — Suggest the Best Option"],
+      accommodationPreference: "Suggest the Best Option",
+      roomsRequired: null,
+      travelExperiences: null,
+      mustVisitPlaces: null,
+      dietaryPreference: "No Preference",
+      specialOccasion: "None",
+      specialOccasionDetails: null,
+      accessibilityRequirements: null,
+      specialRequirements: null,
+      generatedItinerary: null,
+      estimatedBudget: null,
+      enquirySource: "trip_planner",
+      idempotencyKey: "enq_sample_43",
+      status: "new",
+      createdAt: new Date("2026-12-13T10:00:00Z"),
+    };
+
+    const html = renderToStaticMarkup(
+      React.createElement(LeadEnquiryDetails, { lead: flexibleLead }),
+    );
+    expect(html).toContain("Flexible Dates");
+    expect(html).toContain("Approximate Duration:");
+    expect(html).toContain("5–7 days");
   });
 });

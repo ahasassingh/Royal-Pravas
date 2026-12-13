@@ -1,4 +1,5 @@
 import type { Lead } from "../../../db/schema";
+import { calculateTripDurationFromDates } from "../../../contracts/trip-enquiry";
 
 const NOT_PROVIDED = "Not Provided";
 
@@ -44,6 +45,11 @@ export function LeadEnquiryDetails({ lead }: LeadEnquiryDetailsProps) {
         : lead.specialOccasion
       : lead.specialOccasion || NOT_PROVIDED;
 
+  const calculatedDuration = calculateTripDurationFromDates(
+    lead.departureDate,
+    lead.returnDate,
+  );
+
   const datesDisplay = (() => {
     if (lead.departureDate && lead.returnDate) {
       return `${lead.departureDate} to ${lead.returnDate}${
@@ -51,9 +57,24 @@ export function LeadEnquiryDetails({ lead }: LeadEnquiryDetailsProps) {
       }`;
     }
     if (lead.flexibleDates) {
-      return `Flexible Dates${lead.tripDuration ? ` (${lead.tripDuration})` : ""}`;
+      return "Flexible Dates";
     }
     return textOrFallback(lead.travelDates);
+  })();
+
+  const durationLabel =
+    lead.flexibleDates && !calculatedDuration
+      ? "Approximate Duration:"
+      : "Trip Duration:";
+
+  const durationDisplay = (() => {
+    if (calculatedDuration) return calculatedDuration;
+    if (lead.flexibleDates) {
+      return textOrFallback(lead.tripDuration) === NOT_PROVIDED
+        ? "Not decided yet"
+        : textOrFallback(lead.tripDuration);
+    }
+    return textOrFallback(lead.tripDuration);
   })();
 
   return (
@@ -110,8 +131,8 @@ export function LeadEnquiryDetails({ lead }: LeadEnquiryDetailsProps) {
               <strong className="text-white">Travel Dates:</strong> {datesDisplay}
             </p>
             <p className="text-gray-300">
-              <strong className="text-white">Trip Duration:</strong>{" "}
-              {textOrFallback(lead.tripDuration)}
+              <strong className="text-white">{durationLabel}</strong>{" "}
+              {durationDisplay}
             </p>
           </div>
         </div>

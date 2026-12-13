@@ -238,7 +238,7 @@ describe("leadRouter & trip enquiry schema", () => {
       departureCity: "Pune",
       destination: "Goa, Gokarna",
       destinations: ["Goa", "Gokarna"],
-      tripDuration: "5–7 days",
+      tripDuration: "6 Days / 5 Nights",
       adults: 2,
       children: 1,
       childrenAges: ["7 yrs"],

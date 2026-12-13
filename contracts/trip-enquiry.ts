@@ -203,6 +203,32 @@ export function getTodayIsoDate(): string {
   return new Date().toISOString().slice(0, 10);
 }
 
+export function calculateTripDurationFromDates(
+  departureDate: string | null | undefined,
+  returnDate: string | null | undefined,
+): string | null {
+  if (
+    !departureDate ||
+    !returnDate ||
+    !ISO_DATE_RE.test(departureDate) ||
+    !ISO_DATE_RE.test(returnDate) ||
+    returnDate < departureDate
+  ) {
+    return null;
+  }
+
+  const [depY, depM, depD] = departureDate.split("-").map(Number);
+  const [retY, retM, retD] = returnDate.split("-").map(Number);
+  const depUtc = Date.UTC(depY, depM - 1, depD);
+  const retUtc = Date.UTC(retY, retM - 1, retD);
+  const nights = Math.round((retUtc - depUtc) / (1000 * 60 * 60 * 24));
+  const days = nights + 1;
+
+  const dayLabel = days === 1 ? "Day" : "Days";
+  const nightLabel = nights === 1 ? "Night" : "Nights";
+  return `${days} ${dayLabel} / ${nights} ${nightLabel}`;
+}
+
 export function isValidPhoneNumber(phone: string): boolean {
   const digits = phone.replace(/\D/g, "");
   return digits.length >= 7 && digits.length <= 15;
@@ -332,10 +358,6 @@ export function validateTripEnquiryStep(
       values.returnDate < values.departureDate
     ) {
       errors.returnDate = "Return date cannot be before the departure date.";
-    }
-
-    if (!sanitizeText(values.tripDuration)) {
-      errors.tripDuration = "Please select an approximate trip duration.";
     }
 
     const totalTravellers =
