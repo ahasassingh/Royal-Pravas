@@ -17,12 +17,21 @@ export default function Navigation() {
 
   const isHome = location.pathname === '/';
 
-  const scrollToSection = (id: string) => {
-    if (!isHome) return;
-    const el = document.getElementById(id);
-    if (el) {
-      el.scrollIntoView({ behavior: 'smooth' });
-      setMobileOpen(false);
+  useEffect(() => {
+    if (isHome && location.hash) {
+      const targetId = location.hash.slice(1);
+      const timer = setTimeout(() => {
+        document.getElementById(targetId)?.scrollIntoView({ behavior: 'smooth' });
+      }, 100);
+      return () => clearTimeout(timer);
+    }
+  }, [isHome, location.hash]);
+
+  const handleDestinationsClick = (e: React.MouseEvent) => {
+    setMobileOpen(false);
+    if (isHome) {
+      e.preventDefault();
+      document.getElementById('destinations')?.scrollIntoView({ behavior: 'smooth' });
     }
   };
 
@@ -44,12 +53,13 @@ export default function Navigation() {
 
         {/* Desktop Links */}
         <div className="hidden md:flex items-center gap-8">
-          <button
-            onClick={() => scrollToSection('destinations')}
+          <Link
+            to="/#destinations"
+            onClick={handleDestinationsClick}
             className="font-heading text-[#F7FFF7]/80 hover:text-[#FFD60A] text-lg transition-colors duration-300"
           >
             Destinations
-          </button>
+          </Link>
           <Link
             to="/ai-planner"
             className="font-heading text-[#F7FFF7]/80 hover:text-[#FFD60A] text-lg transition-colors duration-300"
@@ -101,12 +111,13 @@ export default function Navigation() {
       {/* Mobile Menu */}
       {mobileOpen && (
         <div className="md:hidden bg-[#001233]/95 backdrop-blur-md px-6 py-6 space-y-4">
-          <button
-            onClick={() => { scrollToSection('destinations'); setMobileOpen(false); }}
+          <Link
+            to="/#destinations"
+            onClick={handleDestinationsClick}
             className="block font-heading text-[#F7FFF7] text-xl"
           >
             Destinations
-          </button>
+          </Link>
           <Link
             to="/ai-planner"
             onClick={() => setMobileOpen(false)}
