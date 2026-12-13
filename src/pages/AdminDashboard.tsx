@@ -38,6 +38,11 @@ import {
   uploadAdminImage,
 } from '@/lib/uploadImage';
 import LocalToursAdminSection from '@/components/admin/local-tours/LocalToursAdminSection';
+import { LeadEnquiryDetails } from '@/components/admin/LeadEnquiryDetails';
+import type { Lead } from '../../db/schema';
+import {
+  LEAD_STATUSES,
+} from '../../contracts/trip-enquiry';
 import {
   type AdminTabId,
   type LocalToursTabId,
@@ -66,6 +71,9 @@ export default function AdminDashboard() {
   const [selectedTab, setSelectedTab] = useState<TabType | null>(null);
   const setActiveTab = (tab: TabType) => setSelectedTab(tab);
   const [expandedLead, setExpandedLead] = useState<number | null>(null);
+  const [leadSearch, setLeadSearch] = useState('');
+  const [leadStatusFilter, setLeadStatusFilter] = useState<string>('all');
+  const [leadSourceFilter, setLeadSourceFilter] = useState<string>('all');
   const [expandedBooking, setExpandedBooking] = useState<number | null>(null);
 
   const [newSubAdminEmail, setNewSubAdminEmail] = useState('');
@@ -647,112 +655,159 @@ export default function AdminDashboard() {
           )}
 
           {/* Leads Tab */}
-          {activeTab === 'leads' && (
-            <div className="space-y-6">
-              <h1 className="font-display font-bold text-[#F7FFF7] text-2xl">AI Generated Leads</h1>
+          {activeTab === 'leads' && (() => {
+            const allLeads = (leads ?? []) as Lead[];
+            const searchQuery = leadSearch.trim().toLowerCase();
+            const filteredLeads = allLeads.filter((lead) => {
+              if (leadStatusFilter !== 'all' && lead.status !== leadStatusFilter) {
+                return false;
+              }
+              if (leadSourceFilter !== 'all' && lead.enquirySource !== leadSourceFilter) {
+                return false;
+              }
+              if (!searchQuery) return true;
+              const haystack = [
+                lead.name,
+                lead.email,
+                lead.phone,
+                lead.destination,
+                lead.departureCity,
+                lead.tripType,
+                ...(lead.destinations ?? []),
+              ]
+                .filter(Boolean)
+                .join(' ')
+                .toLowerCase();
+              return haystack.includes(searchQuery);
+            });
 
-              {leadsLoading ? (
-                <div className="flex items-center justify-center py-12">
-                  <Loader2 className="w-6 h-6 text-[#FFD60A] animate-spin" />
+            return (
+              <div className="space-y-6">
+                <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+                  <div>
+                    <h1 className="font-display font-bold text-[#F7FFF7] text-2xl">
+                      Customer Enquiries &amp; AI Leads
+                    </h1>
+                    <p className="text-xs text-[#CED0CE]/70 mt-1">
+                      Review structured Trip Planning Enquiries and AI Trip Planner leads.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <input
+                      type="text"
+                      value={leadSearch}
+                      onChange={(e) => setLeadSearch(e.target.value)}
+                      placeholder="Search name, email, city, destination..."
+                      className="bg-[#001233]/70 border border-white/15 rounded-xl px-3.5 py-2 text-xs text-white placeholder-gray-400 focus:outline-none focus:border-[#FFD60A] w-full sm:w-64"
+                    />
+                    <select
+                      aria-label="Filter by source"
+                      value={leadSourceFilter}
+                      onChange={(e) => setLeadSourceFilter(e.target.value)}
+                      className="bg-[#001233]/70 border border-white/15 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-[#FFD60A]"
+                    >
+                      <option value="all">All Sources</option>
+                      <option value="trip_planner">Trip Planning Form</option>
+                      <option value="ai_planner">AI Trip Planner</option>
+                    </select>
+                    <select
+                      aria-label="Filter by status"
+                      value={leadStatusFilter}
+                      onChange={(e) => setLeadStatusFilter(e.target.value)}
+                      className="bg-[#001233]/70 border border-white/15 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-[#FFD60A]"
+                    >
+                      <option value="all">All Statuses</option>
+                      {LEAD_STATUSES.map((s) => (
+                        <option key={s} value={s}>
+                          {s}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
                 </div>
-              ) : leads && leads.length > 0 ? (
-                <div className="space-y-3">
-                  {leads.map((lead: any) => (
-                    <div key={lead.id} className="bg-[#2B2D42]/30 border border-[#F7FFF7]/10 rounded-xl overflow-hidden">
-                      <div
-                        className="p-5 flex items-center justify-between cursor-pointer hover:bg-[#2B2D42]/50 transition-colors"
-                        onClick={() => setExpandedLead(expandedLead === lead.id ? null : lead.id)}
-                      >
-                        <div className="flex-1 min-w-0">
-                          <div className="flex items-center gap-3 mb-1">
-                            <p className="text-[#F7FFF7] font-medium">{lead.name}</p>
-                            <span className={`text-xs px-2 py-0.5 rounded-full ${statusColors[lead.status] || ''}`}>
-                              {lead.status}
-                            </span>
+
+                {leadsLoading ? (
+                  <div className="flex items-center justify-center py-12">
+                    <Loader2 className="w-6 h-6 text-[#FFD60A] animate-spin" />
+                  </div>
+                ) : filteredLeads.length > 0 ? (
+                  <div className="space-y-3">
+                    {filteredLeads.map((lead) => (
+                      <div key={lead.id} className="bg-[#2B2D42]/30 border border-[#F7FFF7]/10 rounded-xl overflow-hidden">
+                        <div
+                          className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 cursor-pointer hover:bg-[#2B2D42]/50 transition-colors"
+                          onClick={() => setExpandedLead(expandedLead === lead.id ? null : lead.id)}
+                        >
+                          <div className="flex-1 min-w-0">
+                            <div className="flex flex-wrap items-center gap-2.5 mb-1.5">
+                              <p className="text-[#F7FFF7] font-semibold">{lead.name}</p>
+                              <span className={`text-xs px-2 py-0.5 rounded-full ${statusColors[lead.status] || ''}`}>
+                                {lead.status}
+                              </span>
+                              <span className="text-[11px] px-2 py-0.5 rounded-full bg-white/10 text-[#CED0CE]">
+                                {lead.enquirySource === 'trip_planner' ? 'Trip Form' : 'AI Lead'}
+                              </span>
+                            </div>
+                            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[#CED0CE]/75 text-xs sm:text-sm">
+                              <span className="flex items-center gap-1">
+                                <MapPin className="w-3.5 h-3.5 text-[#FFD60A]" />
+                                {lead.departureCity ? `${lead.departureCity} → ` : ''}
+                                {lead.destination}
+                              </span>
+                              <span className="flex items-center gap-1">
+                                <Calendar className="w-3.5 h-3.5 text-[#FFD60A]" />
+                                {lead.travelDates || 'Dates TBD'}
+                              </span>
+                              {lead.budget && (
+                                <span className="text-[#FFD60A]/90 font-medium">
+                                  {lead.budget}
+                                  {lead.budgetType ? ` (${lead.budgetType})` : ''}
+                                </span>
+                              )}
+                            </div>
                           </div>
-                          <div className="flex items-center gap-4 text-[#CED0CE]/60 text-sm">
-                            <span className="flex items-center gap-1">
-                              <MapPin className="w-3 h-3" />
-                              {lead.destination}
-                            </span>
-                            <span className="flex items-center gap-1">
-                              <Calendar className="w-3 h-3" />
-                              {lead.travelDates || 'Dates TBD'}
-                            </span>
+                          <div className="flex items-center gap-2 shrink-0">
+                            <button
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                const statuses = [...LEAD_STATUSES];
+                                const currentIdx = statuses.indexOf(
+                                  lead.status as (typeof LEAD_STATUSES)[number],
+                                );
+                                const nextStatus = statuses[(currentIdx + 1) % statuses.length];
+                                updateLeadStatus.mutate({ id: lead.id, status: nextStatus });
+                              }}
+                              className="text-xs bg-[#FFD60A]/10 text-[#FFD60A] px-3 py-1 rounded-full hover:bg-[#FFD60A]/20 transition-colors"
+                            >
+                              Update Status
+                            </button>
+                            {expandedLead === lead.id ? (
+                              <ChevronUp className="w-4 h-4 text-[#CED0CE]" />
+                            ) : (
+                              <ChevronDown className="w-4 h-4 text-[#CED0CE]" />
+                            )}
                           </div>
                         </div>
-                        <div className="flex items-center gap-2">
-                          <button
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              const statuses = ['new', 'contacted', 'quote_sent', 'booked', 'closed'];
-                              const currentIdx = statuses.indexOf(lead.status);
-                              const nextStatus = statuses[(currentIdx + 1) % statuses.length];
-                              updateLeadStatus.mutate({ id: lead.id, status: nextStatus as 'new' | 'contacted' | 'quote_sent' | 'booked' | 'closed' });
-                            }}
-                            className="text-xs bg-[#FFD60A]/10 text-[#FFD60A] px-3 py-1 rounded-full hover:bg-[#FFD60A]/20 transition-colors"
-                          >
-                            Update Status
-                          </button>
-                          {expandedLead === lead.id ? (
-                            <ChevronUp className="w-4 h-4 text-[#CED0CE]" />
-                          ) : (
-                            <ChevronDown className="w-4 h-4 text-[#CED0CE]" />
-                          )}
-                        </div>
+
+                        {expandedLead === lead.id && (
+                          <div className="px-5 pb-5">
+                            <LeadEnquiryDetails lead={lead} />
+                          </div>
+                        )}
                       </div>
-
-                      {expandedLead === lead.id && (
-                        <div className="px-5 pb-5 border-t border-[#F7FFF7]/5 pt-4">
-                          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm">
-                            <div>
-                              <p className="text-[#CED0CE]/60 mb-1">Contact</p>
-                              <div className="space-y-1">
-                                <p className="text-[#F7FFF7] flex items-center gap-1">
-                                  <Phone className="w-3 h-3 text-[#FFD60A]" />
-                                  {lead.phone}
-                                </p>
-                                <p className="text-[#F7FFF7] flex items-center gap-1">
-                                  <Mail className="w-3 h-3 text-[#FFD60A]" />
-                                  {lead.email}
-                                </p>
-                              </div>
-                            </div>
-                            <div>
-                              <p className="text-[#CED0CE]/60 mb-1">Travel Details</p>
-                              <div className="space-y-1 text-[#F7FFF7]">
-                                <p>Adults: {lead.adults} | Children: {lead.children}</p>
-                                <p>Budget: {lead.budget || 'Not specified'}</p>
-                                <p>Style: {lead.travelStyle || 'Not specified'}</p>
-                                <p>Purpose: {lead.tripPurpose || 'Not specified'}</p>
-                              </div>
-                            </div>
-                            {lead.specialRequirements && (
-                              <div className="md:col-span-2">
-                                <p className="text-[#CED0CE]/60 mb-1">Special Requirements</p>
-                                <p className="text-[#F7FFF7]">{lead.specialRequirements}</p>
-                              </div>
-                            )}
-                            {lead.estimatedBudget && (
-                              <div className="md:col-span-2">
-                                <p className="text-[#CED0CE]/60 mb-1">AI Estimated Budget</p>
-                                <p className="text-[#FFD60A] font-mono-display">{lead.estimatedBudget}</p>
-                              </div>
-                            )}
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <div className="text-center py-12 bg-[#2B2D42]/30 rounded-xl border border-[#F7FFF7]/10">
-                  <Users className="w-10 h-10 text-[#CED0CE]/30 mx-auto mb-3" />
-                  <p className="text-[#CED0CE]/60">No leads yet</p>
-                </div>
-              )}
-            </div>
-          )}
+                    ))}
+                  </div>
+                ) : (
+                  <div className="text-center py-12 bg-[#2B2D42]/30 rounded-xl border border-[#F7FFF7]/10">
+                    <Users className="w-10 h-10 text-[#CED0CE]/30 mx-auto mb-3" />
+                    <p className="text-[#CED0CE]/60">
+                      {allLeads.length > 0 ? 'No enquiries match your filters' : 'No leads yet'}
+                    </p>
+                  </div>
+                )}
+              </div>
+            );
+          })()}
 
           {/* Bookings Tab */}
           {activeTab === 'bookings' && (

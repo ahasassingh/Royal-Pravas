@@ -47,6 +47,9 @@ const getTransporter = () => {
       user: env.smtpUser,
       pass: env.smtpPass,
     },
+    connectionTimeout: 8000,
+    greetingTimeout: 8000,
+    socketTimeout: 10000,
   });
 };
 
@@ -114,29 +117,54 @@ export const notifier = {
     }
   },
 
-  notifyAdminNewLead: async (lead: { name: string; email: string; destination: string; phone: string }) => {
+  notifyAdminNewLead: async (lead: {
+    name: string;
+    email: string;
+    destination: string;
+    phone: string;
+    countryCode?: string | null;
+    departureCity?: string | null;
+    travelDates?: string | null;
+    tripType?: string | null;
+    budget?: string | null;
+    travellersSummary?: string | null;
+    enquirySource?: string | null;
+  }) => {
     console.log(`🔔 [ADMIN NOTIFICATION] Lead log for ${lead.name}`);
 
     const transporter = getTransporter();
     if (transporter && env.smtpTo) {
+      const phoneFormatted = lead.countryCode
+        ? `${lead.countryCode} ${lead.phone}`
+        : lead.phone;
+      const sourceLabel =
+        lead.enquirySource === "trip_planner"
+          ? "Trip Planning Enquiry"
+          : "AI Planner Lead";
+
       try {
         await transporter.sendMail({
           from: `"Royal Tours System" <${env.smtpUser}>`,
           to: env.smtpTo,
-          subject: `🚨 Alert: New Travel Lead - ${lead.name}`,
+          subject: `🚨 Alert: New ${sourceLabel} - ${lead.name}`,
           html: `
             <div style="font-family: sans-serif; max-width: 600px; padding: 20px; border: 1px dashed #FFD60A; border-radius: 8px;">
-              <h2 style="color: #001233; margin-top: 0;">New Travel Lead / Inquiry! 🔔</h2>
-              <p>A new inquiry has been received.</p>
+              <h2 style="color: #001233; margin-top: 0;">New ${escapeHtml(sourceLabel)}! 🔔</h2>
+              <p>A new enquiry has been received on Royal Pravas.</p>
               <hr style="border: 0; border-top: 1px solid #eee; margin: 20px 0;" />
-              <h3 style="color: #001233;">Lead Details</h3>
+              <h3 style="color: #001233;">Enquiry Summary</h3>
               <ul>
-                <li><strong>Name:</strong> ${lead.name}</li>
-                <li><strong>Email:</strong> ${lead.email}</li>
-                <li><strong>Phone:</strong> ${lead.phone}</li>
-                <li><strong>Destination/Interest:</strong> ${lead.destination}</li>
+                <li><strong>Name:</strong> ${escapeHtml(lead.name)}</li>
+                <li><strong>Email:</strong> ${escapeHtml(lead.email)}</li>
+                <li><strong>Phone / WhatsApp:</strong> ${escapeHtml(phoneFormatted)}</li>
+                ${lead.departureCity ? `<li><strong>Starting City:</strong> ${escapeHtml(lead.departureCity)}</li>` : ""}
+                <li><strong>Destination / Interest:</strong> ${escapeHtml(lead.destination)}</li>
+                ${lead.travelDates ? `<li><strong>Travel Dates:</strong> ${escapeHtml(lead.travelDates)}</li>` : ""}
+                ${lead.travellersSummary ? `<li><strong>Travellers:</strong> ${escapeHtml(lead.travellersSummary)}</li>` : ""}
+                ${lead.tripType ? `<li><strong>Trip Type:</strong> ${escapeHtml(lead.tripType)}</li>` : ""}
+                ${lead.budget ? `<li><strong>Budget:</strong> ${escapeHtml(lead.budget)}</li>` : ""}
               </ul>
-              <p>Please check the admin dashboard to review their full request, budget, or generated itinerary details.</p>
+              <p>Please open the Admin Dashboard → Enquiries to review all structured requirements and prepare a personalised itinerary &amp; quotation.</p>
             </div>
           `,
         });

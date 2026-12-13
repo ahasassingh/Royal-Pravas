@@ -5,43 +5,199 @@ import { createRouter, publicQuery, adminQuery } from "../middleware.js";
 import { getDb } from "../queries/connection.js";
 import { notifier } from "../lib/notifier.js";
 import { TRPCError } from "@trpc/server";
+import {
+  createLeadInputSchema,
+  computeDestinationSummary,
+  computeTravelDatesSummary,
+  sanitizeMultilineText,
+  sanitizeText,
+  LEAD_STATUSES,
+  type CreateLeadInput,
+} from "../../contracts/trip-enquiry.js";
+
+function isUniqueConstraintError(err: unknown): boolean {
+  if (!err || typeof err !== "object") return false;
+  const candidate = err as { code?: unknown; cause?: { code?: unknown } };
+  return candidate.code === "23505" || candidate.cause?.code === "23505";
+}
+
+function buildLeadInsertValues(input: CreateLeadInput): schema.InsertLead {
+  const cleanDestinations = (input.destinations ?? [])
+    .map((d) => sanitizeText(d))
+    .filter(Boolean);
+  const openToSuggestions = Boolean(input.openToSuggestions);
+
+  const destinationSummary =
+    sanitizeText(input.destination) ||
+    computeDestinationSummary(cleanDestinations, openToSuggestions) ||
+    "Open to destination suggestions";
+
+  const departureDate = input.departureDate ? sanitizeText(input.departureDate) : null;
+  const returnDate = input.returnDate ? sanitizeText(input.returnDate) : null;
+  const flexibleDates = Boolean(input.flexibleDates);
+  const tripDuration = sanitizeText(input.tripDuration) || null;
+
+  const travelDatesSummary =
+    sanitizeText(input.travelDates) ||
+    computeTravelDatesSummary({
+      departureDate,
+      returnDate,
+      flexibleDates,
+      tripDuration,
+    });
+
+  const cleanChildrenAges =
+    input.children > 0
+      ? (input.childrenAges ?? []).map((a) => sanitizeText(a)).filter(Boolean)
+      : [];
+
+  const cleanTransport = (input.transportationPreferences ?? [])
+    .map((t) => sanitizeText(t))
+    .filter(Boolean);
+
+  const cleanExperiences = (input.travelExperiences ?? [])
+    .map((e) => sanitizeText(e))
+    .filter(Boolean);
+
+  const budgetValue = sanitizeText(input.budget) || null;
+  const budgetTypeValue = sanitizeText(input.budgetType) || null;
+
+  return {
+    name: sanitizeText(input.name),
+    countryCode: sanitizeText(input.countryCode) || "+91",
+    phone: sanitizeText(input.phone),
+    email: sanitizeText(input.email).toLowerCase(),
+    destination: destinationSummary.slice(0, 255),
+    destinations: cleanDestinations.length > 0 ? cleanDestinations : null,
+    openToSuggestions,
+    departureCity: sanitizeText(input.departureCity) || null,
+    travelDates: travelDatesSummary.slice(0, 255),
+    departureDate,
+    returnDate,
+    flexibleDates,
+    tripDuration,
+    adults: input.adults,
+    children: input.children,
+    childrenAges: cleanChildrenAges.length > 0 ? cleanChildrenAges : null,
+    seniorCitizens: input.seniorCitizens ?? 0,
+    budget: budgetValue,
+    budgetType: budgetTypeValue,
+    travelStyle: sanitizeText(input.travelStyle) || null,
+    tripPurpose: sanitizeText(input.tripPurpose) || null,
+    tripType: sanitizeText(input.tripType) || null,
+    customTripType:
+      input.tripType === "Other"
+        ? sanitizeText(input.customTripType) || null
+        : null,
+    transportationPreferences:
+      cleanTransport.length > 0 ? cleanTransport : null,
+    accommodationPreference: sanitizeText(input.accommodationPreference) || null,
+    roomsRequired: input.roomsRequired ?? null,
+    travelExperiences: cleanExperiences.length > 0 ? cleanExperiences : null,
+    mustVisitPlaces: sanitizeMultilineText(input.mustVisitPlaces) || null,
+    dietaryPreference: sanitizeText(input.dietaryPreference) || null,
+    specialOccasion: sanitizeText(input.specialOccasion) || null,
+    specialOccasionDetails:
+      input.specialOccasion && input.specialOccasion !== "None"
+        ? sanitizeMultilineText(input.specialOccasionDetails) || null
+        : null,
+    accessibilityRequirements:
+      sanitizeMultilineText(input.accessibilityRequirements) || null,
+    specialRequirements: sanitizeMultilineText(input.specialRequirements) || null,
+    generatedItinerary: input.generatedItinerary ?? null,
+    estimatedBudget: sanitizeText(input.estimatedBudget) || null,
+    enquirySource: input.enquirySource ?? "ai_planner",
+    idempotencyKey: sanitizeText(input.idempotencyKey) || null,
+    status: "new",
+  };
+}
 
 export const leadRouter = createRouter({
   create: publicQuery
-    .input(
-      z.object({
-        name: z.string().min(1),
-        phone: z.string().min(1),
-        email: z.string().email(),
-        destination: z.string().min(1),
-        departureCity: z.string().optional(),
-        travelDates: z.string().optional(),
-        adults: z.number().default(1),
-        children: z.number().default(0),
-        budget: z.string().optional(),
-        travelStyle: z.string().optional(),
-        tripPurpose: z.string().optional(),
-        specialRequirements: z.string().optional(),
-        generatedItinerary: z.any().optional(),
-        estimatedBudget: z.string().optional(),
-      })
-    )
-    .mutation(async ({ input }: { input: Record<string, unknown> }) => {
+    .input(createLeadInputSchema)
+    .mutation(async ({ input }) => {
       const db = getDb();
-      const insertData = { ...input, status: "new" };
-      const result = await db
-        .insert(schema.leads)
-        .values(insertData as schema.InsertLead)
-        .returning({ id: schema.leads.id });
-      
-      await notifier.notifyAdminNewLead({
-        name: String(input.name),
-        email: String(input.email),
-        phone: String(input.phone),
-        destination: String(input.destination),
-      });
+      const idempotencyKey = sanitizeText(input.idempotencyKey);
 
-      return { id: result[0]?.id ?? 1 };
+      if (idempotencyKey) {
+        const existing = await db
+          .select({ id: schema.leads.id })
+          .from(schema.leads)
+          .where(eq(schema.leads.idempotencyKey, idempotencyKey))
+          .limit(1);
+        if (existing[0]) {
+          return { id: existing[0].id, deduplicated: true };
+        }
+      }
+
+      const insertData = buildLeadInsertValues(input);
+      let createdId: number;
+
+      try {
+        const result = await db
+          .insert(schema.leads)
+          .values(insertData)
+          .returning({ id: schema.leads.id });
+        createdId = result[0]?.id ?? 1;
+      } catch (err) {
+        if (idempotencyKey && isUniqueConstraintError(err)) {
+          const existing = await db
+            .select({ id: schema.leads.id })
+            .from(schema.leads)
+            .where(eq(schema.leads.idempotencyKey, idempotencyKey))
+            .limit(1);
+          if (existing[0]) {
+            return { id: existing[0].id, deduplicated: true };
+          }
+        }
+        throw err;
+      }
+
+      const adultsCount = insertData.adults ?? 1;
+      const childrenCount = insertData.children ?? 0;
+      const seniorsCount = insertData.seniorCitizens ?? 0;
+      const travellersSummary = [
+        `${adultsCount} ${adultsCount === 1 ? "Adult" : "Adults"}`,
+        childrenCount > 0
+          ? `${childrenCount} ${childrenCount === 1 ? "Child" : "Children"}`
+          : null,
+        seniorsCount > 0
+          ? `${seniorsCount} ${seniorsCount === 1 ? "Senior" : "Seniors"}`
+          : null,
+      ]
+        .filter(Boolean)
+        .join(", ");
+
+      const tripTypeDisplay =
+        insertData.tripType === "Other" && insertData.customTripType
+          ? `Other (${insertData.customTripType})`
+          : insertData.tripType;
+
+      const budgetDisplay = insertData.budget
+        ? insertData.budgetType
+          ? `${insertData.budget} (${insertData.budgetType})`
+          : insertData.budget
+        : null;
+
+      try {
+        await notifier.notifyAdminNewLead({
+          name: insertData.name,
+          email: insertData.email,
+          countryCode: insertData.countryCode,
+          phone: insertData.phone,
+          departureCity: insertData.departureCity,
+          destination: insertData.destination,
+          travelDates: insertData.travelDates,
+          travellersSummary,
+          tripType: tripTypeDisplay,
+          budget: budgetDisplay,
+          enquirySource: insertData.enquirySource,
+        });
+      } catch (notifyErr) {
+        console.error("Failed to send admin lead notification:", notifyErr);
+      }
+
+      return { id: createdId, deduplicated: false };
     }),
 
   list: adminQuery.query(async ({ ctx }) => {
@@ -59,7 +215,7 @@ export const leadRouter = createRouter({
     .input(
       z.object({
         id: z.number(),
-        status: z.enum(["new", "contacted", "quote_sent", "booked", "closed"]),
+        status: z.enum(LEAD_STATUSES),
       })
     )
     .mutation(async ({ ctx, input }) => {

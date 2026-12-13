@@ -87,23 +87,50 @@ export const packages = pgTable("packages", {
 export type Package = typeof packages.$inferSelect;
 export type InsertPackage = typeof packages.$inferInsert;
 
-// AI trip planner leads
+// AI trip planner leads & comprehensive Trip Planning Enquiries
 export const leads = pgTable("leads", {
   id: serial("id").primaryKey(),
   name: varchar("name", { length: 255 }).notNull(),
-  phone: varchar("phone", { length: 20 }).notNull(),
+  countryCode: varchar("country_code", { length: 10 }).default("+91"),
+  phone: varchar("phone", { length: 30 }).notNull(),
   email: varchar("email", { length: 255 }).notNull(),
   destination: varchar("destination", { length: 255 }).notNull(),
+  destinations: jsonb("destinations").$type<string[]>(),
+  openToSuggestions: boolean("open_to_suggestions").notNull().default(false),
   departureCity: varchar("departure_city", { length: 255 }),
   travelDates: varchar("travel_dates", { length: 255 }),
+  departureDate: date("departure_date"),
+  returnDate: date("return_date"),
+  flexibleDates: boolean("flexible_dates").notNull().default(false),
+  tripDuration: varchar("trip_duration", { length: 80 }),
   adults: integer("adults").notNull().default(1),
   children: integer("children").notNull().default(0),
+  childrenAges: jsonb("children_ages").$type<string[]>(),
+  seniorCitizens: integer("senior_citizens").notNull().default(0),
   budget: varchar("budget", { length: 100 }),
+  budgetType: varchar("budget_type", { length: 40 }),
   travelStyle: varchar("travel_style", { length: 50 }),
   tripPurpose: varchar("trip_purpose", { length: 50 }),
+  tripType: varchar("trip_type", { length: 80 }),
+  customTripType: varchar("custom_trip_type", { length: 255 }),
+  transportationPreferences: jsonb("transportation_preferences").$type<string[]>(),
+  accommodationPreference: varchar("accommodation_preference", { length: 120 }),
+  roomsRequired: integer("rooms_required"),
+  travelExperiences: jsonb("travel_experiences").$type<string[]>(),
+  mustVisitPlaces: text("must_visit_places"),
+  dietaryPreference: varchar("dietary_preference", { length: 80 }),
+  specialOccasion: varchar("special_occasion", { length: 80 }),
+  specialOccasionDetails: text("special_occasion_details"),
+  accessibilityRequirements: text("accessibility_requirements"),
   specialRequirements: text("special_requirements"),
   generatedItinerary: jsonb("generated_itinerary"),
   estimatedBudget: varchar("estimated_budget", { length: 100 }),
+  enquirySource: varchar("enquiry_source", { length: 50 })
+    .notNull()
+    .default("ai_planner"),
+  idempotencyKey: varchar("idempotency_key", { length: 128 }).unique(
+    "uq_leads_idempotency_key",
+  ),
   status: varchar("status", { length: 50 }).notNull().default("new"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
