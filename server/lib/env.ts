@@ -5,6 +5,8 @@ function optional(name: string, fallbackName?: string): string {
 }
 
 export const DEFAULT_GEMINI_MODEL = "gemini-3.8-flash";
+export const DEFAULT_AI_EXECUTION_BUDGET_MS = 120_000;
+export const DEFAULT_GEMINI_REQUEST_TIMEOUT_MS = 95_000;
 
 export function getGeminiModel(): string {
   return process.env.GEMINI_MODEL?.trim() || DEFAULT_GEMINI_MODEL;
@@ -12,6 +14,32 @@ export function getGeminiModel(): string {
 
 export function getGeminiApiKey(): string {
   return process.env.GEMINI_API_KEY?.trim() || "";
+}
+
+function parsePositiveIntEnv(name: string, fallback: number, min: number, max: number): number {
+  const raw = process.env[name]?.trim();
+  if (!raw) return fallback;
+  const parsed = Number(raw);
+  if (!Number.isFinite(parsed)) return fallback;
+  return Math.max(min, Math.min(max, Math.round(parsed)));
+}
+
+export function getAiExecutionBudgetMs(): number {
+  return parsePositiveIntEnv(
+    "AI_EXECUTION_BUDGET_MS",
+    DEFAULT_AI_EXECUTION_BUDGET_MS,
+    5_000,
+    290_000,
+  );
+}
+
+export function getGeminiRequestTimeoutMs(): number {
+  return parsePositiveIntEnv(
+    "GEMINI_REQUEST_TIMEOUT_MS",
+    DEFAULT_GEMINI_REQUEST_TIMEOUT_MS,
+    3_000,
+    280_000,
+  );
 }
 
 export const env = {

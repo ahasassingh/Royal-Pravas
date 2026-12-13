@@ -8,6 +8,8 @@ import {
   buildFullItineraryPrompt,
   buildSingleDayRegenerationPrompt,
   checkAiRateLimit,
+  computeAttemptTimeoutMs,
+  computeMaxOutputTokens,
   generateAiItineraryDraft,
   regenerateAiItineraryDay,
   type FetchLike,
@@ -401,6 +403,83 @@ describe("Phase 2.3 AI Itinerary Generation Service & Validation", () => {
     expect(res.day.dayNumber).toBe(2);
     expect(res.day.title).toBe("Ponda Spice Plantation & Heritage");
   });
+
+  it("computes dynamic maxOutputTokens, clamps attempt timeout to backend budget, and retries transient 503 errors with backoff", async () => {
+    expect(computeMaxOutputTokens(3, "full")).toBe(3150);
+    expect(computeMaxOutputTokens(7, "full")).toBe(6550);
+    expect(computeMaxOutputTokens(10, "full")).toBe(8192);
+    expect(computeMaxOutputTokens(5, "single_day")).toBe(1800);
+
+    expect(computeAttemptTimeoutMs(45_000, 12_000)).toBe(10_500);
+    expect(computeAttemptTimeoutMs(45_000, 1_000)).toBe(0);
+
+    // Transient 503 on attempt 1 -> succeeds on attempt 2
+    let calls = 0;
+    const transientFetch = vi.fn(async () => {
+      calls++;
+      if (calls === 1) {
+        return { ok: false, status: 503, json: async () => ({}) };
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          candidates: [
+            { content: { parts: [{ text: JSON.stringify(valid3DayAiJson) }] } },
+          ],
+        }),
+      };
+    }) as unknown as FetchLike;
+
+    const res = await generateAiItineraryDraft({
+      lead: makeSampleLead(),
+      internalNotes: null,
+      expectedDays: 3,
+      apiKey: "test-key",
+      timeoutMs: 10_000,
+      executionBudgetMs: 20_000,
+      fetchImpl: transientFetch,
+    });
+    expect(calls).toBe(2);
+    expect(res.draft.totalDays).toBe(3);
+
+    // Exhausted budget skips retry after transient error
+    const tightBudgetFetch = vi.fn(async () => ({
+      ok: false,
+      status: 503,
+      json: async () => ({}),
+    })) as unknown as FetchLike;
+    await expect(
+      generateAiItineraryDraft({
+        lead: makeSampleLead(),
+        internalNotes: null,
+        expectedDays: 3,
+        apiKey: "test-key",
+        timeoutMs: 3_000,
+        executionBudgetMs: 3_200,
+        fetchImpl: tightBudgetFetch,
+      }),
+    ).rejects.toThrow("HTTP 503");
+    expect(tightBudgetFetch).toHaveBeenCalledTimes(1);
+
+    // Large 7-day itinerary validation
+    const sevenDayJson = {
+      ...valid3DayAiJson,
+      totalDays: 7,
+      days: Array.from({ length: 7 }, (_, idx) => ({
+        ...valid3DayAiJson.days[idx % 3]!,
+        dayNumber: idx + 1,
+      })),
+    };
+    const sevenRes = await generateAiItineraryDraft({
+      lead: makeSampleLead(),
+      internalNotes: null,
+      expectedDays: 7,
+      apiKey: "test-key",
+      fetchImpl: makeGeminiOkFetch(sevenDayJson),
+    });
+    expect(sevenRes.draft.days).toHaveLength(7);
+  });
 });
 
 describe.skipIf(!hasDatabaseUrl)(
@@ -471,6 +550,9 @@ describe.skipIf(!hasDatabaseUrl)(
         let createdPlanId: number | null = null;
 
         try {
+          await db
+            .delete(schema.aiRateLimits)
+            .where(eq(schema.aiRateLimits.rateKey, `admin:${adminCtx.user!.id}`));
           const workspace = await adminCaller.createFromLead({
             leadId: tempLead!.id,
           });
@@ -598,8 +680,21 @@ describe.skipIf(!hasDatabaseUrl)(
             expect(applied.costItems).toHaveLength(0);
             expect(applied.costSummary.totalCost).toBe("0.00");
 
-            // Test discard flow
-            await adminCaller.generateAiDraft({ tripPlanId: createdPlanId });
+            // Test discard flow & existing draft preservation after timeout
+            const preservedDraft = await adminCaller.generateAiDraft({
+              tripPlanId: createdPlanId,
+            });
+            fetchSpy.mockRejectedValueOnce(
+              Object.assign(new Error("Aborted"), { name: "AbortError" }),
+            );
+            await expect(
+              adminCaller.generateAiDraft({ tripPlanId: createdPlanId }),
+            ).rejects.toThrow("timed out");
+            const afterTimeout = await adminCaller.getById({
+              id: createdPlanId,
+            });
+            expect(afterTimeout.aiDraft?.id).toBe(preservedDraft.id);
+
             await adminCaller.discardAiDraft({ tripPlanId: createdPlanId });
             const afterDiscard = await adminCaller.getById({
               id: createdPlanId,
@@ -615,6 +710,9 @@ describe.skipIf(!hasDatabaseUrl)(
             }
           }
         } finally {
+          await db
+            .delete(schema.aiRateLimits)
+            .where(eq(schema.aiRateLimits.rateKey, `admin:${adminCtx.user!.id}`));
           if (createdPlanId !== null) {
             await db
               .delete(schema.tripPlans)

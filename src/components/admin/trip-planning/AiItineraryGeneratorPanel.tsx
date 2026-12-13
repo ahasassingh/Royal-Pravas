@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type {
   AiItineraryDraftDay,
   AiItineraryDraftPayload,
@@ -96,6 +96,7 @@ export function AiItineraryGeneratorPanel({
   const [updateTitleOnApply, setUpdateTitleOnApply] = useState(false);
   const [confirmReplaceOpen, setConfirmReplaceOpen] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const inFlightGenerateRef = useRef(false);
 
   const payload = aiDraft?.draftPayload ?? null;
 
@@ -109,6 +110,9 @@ export function AiItineraryGeneratorPanel({
   }
 
   async function handleGenerateClick() {
+    if (inFlightGenerateRef.current || isGenerating) {
+      return;
+    }
     if (
       payload &&
       !window.confirm(
@@ -117,6 +121,7 @@ export function AiItineraryGeneratorPanel({
     ) {
       return;
     }
+    inFlightGenerateRef.current = true;
     setErrorMsg(null);
     setProposedDay(null);
     try {
@@ -129,6 +134,8 @@ export function AiItineraryGeneratorPanel({
       setErrorMsg(
         err instanceof Error ? err.message : "Failed to generate AI draft.",
       );
+    } finally {
+      inFlightGenerateRef.current = false;
     }
   }
 
@@ -323,9 +330,24 @@ export function AiItineraryGeneratorPanel({
           className="w-full bg-[#001233] border border-white/15 rounded-xl px-3.5 py-2.5 text-xs text-white placeholder-gray-500 focus:outline-none focus:border-[#FFD60A]"
         />
 
+        {isGenerating && (
+          <div className="flex items-center gap-3 p-3.5 rounded-xl bg-[#FFD60A]/10 border border-[#FFD60A]/30 text-xs text-[#FFD60A]">
+            <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+            <span>
+              Generating your structured itinerary draft with AI — this usually
+              takes 30–60 seconds. Your existing itinerary and notes remain
+              safely preserved.
+            </span>
+          </div>
+        )}
+
         <div className="flex flex-wrap items-center justify-between gap-3">
           {errorMsg ? (
-            <p className="text-xs text-red-400">{errorMsg}</p>
+            <div className="text-xs text-red-300 bg-red-500/10 border border-red-400/30 rounded-lg px-3 py-2 flex-1">
+              <strong>Generation failed:</strong> {errorMsg} — You can adjust
+              your instructions and click retry; your existing itinerary is
+              untouched.
+            </div>
           ) : (
             <span />
           )}

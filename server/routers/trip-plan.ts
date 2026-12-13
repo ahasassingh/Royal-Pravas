@@ -29,6 +29,7 @@ import {
   generateAiItineraryDraft,
   regenerateAiItineraryDay,
 } from "../lib/ai-itinerary.js";
+import { getAiExecutionBudgetMs } from "../lib/env.js";
 
 type DbClient = ReturnType<typeof getDb>;
 type DbTx = Parameters<Parameters<DbClient["transaction"]>[0]>[0];
@@ -1060,9 +1061,12 @@ export const tripPlanRouter = createRouter({
   generateAiDraft: localToursAdminQuery
     .input(generateAiDraftInputSchema)
     .mutation(async ({ ctx, input }) => {
+      const tStart = Date.now();
       const adminUserId = ctx.user?.id ?? null;
       await checkAiRateLimit(`admin:${adminUserId ?? "unknown"}`);
+      const rateLimitMs = Date.now() - tStart;
 
+      const tDbRead = Date.now();
       const db = getDb();
       const [tripPlan] = await db
         .select()
@@ -1089,6 +1093,7 @@ export const tripPlanRouter = createRouter({
           message: "Linked customer enquiry not found.",
         });
       }
+      const dbReadMs = Date.now() - tDbRead;
 
       const expectedDays = resolveExpectedTripDays({
         departureDate: lead.departureDate,
@@ -1097,13 +1102,23 @@ export const tripPlanRouter = createRouter({
         overrideDays: input.targetDays,
       });
 
+      const elapsedMs = Date.now() - tStart;
+      const remainingBudgetMs = Math.max(
+        4_000,
+        getAiExecutionBudgetMs() - elapsedMs,
+      );
+
+      const tAi0 = Date.now();
       const { model, draft } = await generateAiItineraryDraft({
         lead,
         internalNotes: tripPlan.internalNotes,
         expectedDays,
         additionalInstructions: input.additionalInstructions,
+        executionBudgetMs: remainingBudgetMs,
       });
+      const aiGenerateMs = Date.now() - tAi0;
 
+      const tDbWrite = Date.now();
       const [savedDraft] = await db
         .insert(schema.tripPlanAiDrafts)
         .values({
@@ -1126,6 +1141,11 @@ export const tripPlanRouter = createRouter({
           },
         })
         .returning();
+      const dbPersistMs = Date.now() - tDbWrite;
+
+      console.log(
+        `⏱️ [AI WORKFLOW] plan=#${tripPlan.id} days=${expectedDays} rateLimitMs=${rateLimitMs} dbReadMs=${dbReadMs} aiGenerateMs=${aiGenerateMs} dbPersistMs=${dbPersistMs} totalMs=${Date.now() - tStart}`,
+      );
 
       return savedDraft!;
     }),
