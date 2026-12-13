@@ -283,7 +283,7 @@ export default function AdminDashboard() {
       confirmationFee: pkgConfirmationFee,
       availableSeats: Number(pkgAvailableSeats),
       totalSeats: Number(pkgTotalSeats),
-      heroImage: pkgHeroImage || '/images/switzerland.jpg',
+      heroImage: pkgHeroImage || '/images/rajasthan.jpg',
       description: pkgDescription,
       itinerary: itineraryFiltered,
       hotelDetails: hotelDetailsFiltered,
