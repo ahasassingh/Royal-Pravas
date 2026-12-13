@@ -7,10 +7,12 @@ import type { TrpcContext } from "../context.js";
 import {
   buildFullItineraryPrompt,
   buildSingleDayRegenerationPrompt,
+  checkAiRateLimit,
   generateAiItineraryDraft,
   regenerateAiItineraryDay,
   type FetchLike,
 } from "../lib/ai-itinerary.js";
+import { DEFAULT_GEMINI_MODEL, getGeminiModel } from "../lib/env.js";
 import { resolveExpectedTripDays } from "../../contracts/trip-planning.js";
 import { tripPlanRouter } from "./trip-plan.js";
 
@@ -210,6 +212,68 @@ describe("Phase 2.3 AI Itinerary Generation Service & Validation", () => {
     expect(prompt).not.toContain("Private Customer Name");
     expect(prompt).toContain("Prefer less crowded places");
     expect(prompt).toContain("Client prefers boutique stays");
+  });
+
+  it("uses gemini-3.8-flash by default, supports GEMINI_MODEL override, and reports unavailable models clearly", async () => {
+    const prevModel = process.env.GEMINI_MODEL;
+    try {
+      delete process.env.GEMINI_MODEL;
+      expect(DEFAULT_GEMINI_MODEL).toBe("gemini-3.8-flash");
+      expect(getGeminiModel()).toBe("gemini-3.8-flash");
+
+      process.env.GEMINI_MODEL = "   ";
+      expect(getGeminiModel()).toBe("gemini-3.8-flash");
+
+      process.env.GEMINI_MODEL = "gemini-3.8-pro";
+      expect(getGeminiModel()).toBe("gemini-3.8-pro");
+
+      const okFetch = makeGeminiOkFetch(valid3DayAiJson);
+      const res = await generateAiItineraryDraft({
+        lead: makeSampleLead(),
+        internalNotes: null,
+        expectedDays: 3,
+        apiKey: "test-key",
+        fetchImpl: okFetch,
+      });
+      expect(res.model).toBe("gemini-3.8-pro");
+      expect(
+        String((okFetch as unknown as ReturnType<typeof vi.fn>).mock.calls[0]?.[0]),
+      ).toContain("models/gemini-3.8-pro:generateContent");
+
+      const notFoundFetch = vi.fn(async () => ({
+        ok: false,
+        status: 404,
+        json: async () => ({}),
+      })) as unknown as FetchLike;
+      delete process.env.GEMINI_MODEL;
+      await expect(
+        generateAiItineraryDraft({
+          lead: makeSampleLead(),
+          internalNotes: null,
+          expectedDays: 3,
+          apiKey: "test-key",
+          fetchImpl: notFoundFetch,
+        }),
+      ).rejects.toThrow('Gemini model "gemini-3.8-flash" is unavailable');
+    } finally {
+      if (prevModel === undefined) {
+        delete process.env.GEMINI_MODEL;
+      } else {
+        process.env.GEMINI_MODEL = prevModel;
+      }
+    }
+  });
+
+  it("fails safely when rate-limiter database query errors", async () => {
+    const brokenDb = {
+      insert: () => {
+        throw new Error("DB connection lost");
+      },
+    } as unknown as ReturnType<typeof getDb>;
+
+    await expect(
+      checkAiRateLimit("admin:broken-db-test", { db: brokenDb }),
+    ).rejects.toThrow("AI rate limiter unavailable");
   });
 
   it("generates and validates structured JSON from Gemini", async () => {
@@ -559,6 +623,52 @@ describe.skipIf(!hasDatabaseUrl)(
           await db
             .delete(schema.leads)
             .where(eq(schema.leads.id, tempLead!.id));
+        }
+      },
+    );
+
+    it(
+      "enforces atomic PostgreSQL rate limits across concurrent requests, isolates admins, and resets after expiry",
+      { timeout: 25000 },
+      async () => {
+        const db = getDb();
+        const suffix = Date.now();
+        const keyA = `admin:test-a-${suffix}`;
+        const keyB = `admin:test-b-${suffix}`;
+        const baseNow = Date.now();
+
+        try {
+          // 15 concurrent requests for Admin A -> exactly 12 allowed, 3 rejected atomically
+          const concurrent = await Promise.allSettled(
+            Array.from({ length: 15 }, () =>
+              checkAiRateLimit(keyA, { nowMs: baseNow, db }),
+            ),
+          );
+          const fulfilled = concurrent.filter((r) => r.status === "fulfilled");
+          const rejected = concurrent.filter((r) => r.status === "rejected");
+          expect(fulfilled).toHaveLength(12);
+          expect(rejected).toHaveLength(3);
+          for (const rej of rejected) {
+            expect(String(rej.reason)).toContain("retry in");
+          }
+
+          // Admin B has an independent limit
+          const resB = await checkAiRateLimit(keyB, { nowMs: baseNow, db });
+          expect(resB.remaining).toBe(11);
+
+          // After 61 seconds window expires and Admin A resets cleanly
+          const afterExpiry = await checkAiRateLimit(keyA, {
+            nowMs: baseNow + 61_000,
+            db,
+          });
+          expect(afterExpiry.remaining).toBe(11);
+        } finally {
+          await db
+            .delete(schema.aiRateLimits)
+            .where(eq(schema.aiRateLimits.rateKey, keyA));
+          await db
+            .delete(schema.aiRateLimits)
+            .where(eq(schema.aiRateLimits.rateKey, keyB));
         }
       },
     );

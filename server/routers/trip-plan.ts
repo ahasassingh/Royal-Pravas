@@ -1061,7 +1061,7 @@ export const tripPlanRouter = createRouter({
     .input(generateAiDraftInputSchema)
     .mutation(async ({ ctx, input }) => {
       const adminUserId = ctx.user?.id ?? null;
-      checkAiRateLimit(String(adminUserId ?? "admin"));
+      await checkAiRateLimit(`admin:${adminUserId ?? "unknown"}`);
 
       const db = getDb();
       const [tripPlan] = await db
@@ -1134,7 +1134,7 @@ export const tripPlanRouter = createRouter({
     .input(regenerateAiDayInputSchema)
     .mutation(async ({ ctx, input }) => {
       const adminUserId = ctx.user?.id ?? null;
-      checkAiRateLimit(String(adminUserId ?? "admin"));
+      await checkAiRateLimit(`admin:${adminUserId ?? "unknown"}`);
 
       const db = getDb();
       const [tripPlan] = await db

@@ -1,4 +1,8 @@
+import { lt, sql } from "drizzle-orm";
 import { TRPCError } from "@trpc/server";
+import * as schema from "../../db/schema.js";
+import { getDb } from "../queries/connection.js";
+import { getGeminiApiKey, getGeminiModel } from "./env.js";
 import type {
   AiItineraryDraftDay,
   AiItineraryDraftPayload,
@@ -10,29 +14,94 @@ import {
   aiDraftPayloadSchema,
 } from "../../contracts/trip-planning.js";
 
-export const DEFAULT_GEMINI_MODEL =
-  process.env.GEMINI_MODEL?.trim() || "gemini-2.0-flash";
+export const AI_RATE_LIMIT_WINDOW_MS = 60_000;
+export const AI_RATE_LIMIT_MAX_REQUESTS = 12;
+const AI_RATE_LIMIT_RETENTION_MS = 60 * 60 * 1000; // 1 hour
 const DEFAULT_AI_TIMEOUT_MS = 30_000;
-const RATE_LIMIT_WINDOW_MS = 60_000;
-const RATE_LIMIT_MAX_REQUESTS = 12;
 
-const rateLimitStore = new Map<string, number[]>();
-
-export function checkAiRateLimit(
+export async function checkAiRateLimit(
   adminKey: string,
-  nowMs: number = Date.now(),
-): void {
-  const existing = rateLimitStore.get(adminKey) ?? [];
-  const recent = existing.filter((ts) => nowMs - ts < RATE_LIMIT_WINDOW_MS);
-  if (recent.length >= RATE_LIMIT_MAX_REQUESTS) {
+  options?: {
+    nowMs?: number;
+    maxRequests?: number;
+    windowMs?: number;
+    db?: ReturnType<typeof getDb>;
+  },
+): Promise<{ remaining: number; resetAt: Date }> {
+  const nowMs = options?.nowMs ?? Date.now();
+  const maxRequests = options?.maxRequests ?? AI_RATE_LIMIT_MAX_REQUESTS;
+  const windowMs = options?.windowMs ?? AI_RATE_LIMIT_WINDOW_MS;
+  const now = new Date(nowMs);
+  const windowCutoff = new Date(nowMs - windowMs);
+  const retentionCutoff = new Date(nowMs - AI_RATE_LIMIT_RETENTION_MS);
+
+  try {
+    const db = options?.db ?? getDb();
+
+    const nowIso = now.toISOString();
+    const windowCutoffIso = windowCutoff.toISOString();
+
+    // Atomic per-key upsert serialized by PostgreSQL row lock on rate_key
+    const rows = await db
+      .insert(schema.aiRateLimits)
+      .values({
+        rateKey: adminKey,
+        windowStart: now,
+        requestCount: 1,
+        updatedAt: now,
+      })
+      .onConflictDoUpdate({
+        target: schema.aiRateLimits.rateKey,
+        set: {
+          requestCount: sql`CASE WHEN ${schema.aiRateLimits.windowStart} <= ${windowCutoffIso}::timestamp THEN 1 ELSE ${schema.aiRateLimits.requestCount} + 1 END`,
+          windowStart: sql`CASE WHEN ${schema.aiRateLimits.windowStart} <= ${windowCutoffIso}::timestamp THEN ${nowIso}::timestamp ELSE ${schema.aiRateLimits.windowStart} END`,
+          updatedAt: now,
+        },
+      })
+      .returning({
+        requestCount: schema.aiRateLimits.requestCount,
+        windowStart: schema.aiRateLimits.windowStart,
+      });
+
+    // Opportunistic bounded cleanup of stale rate-limit records
+    await db
+      .delete(schema.aiRateLimits)
+      .where(lt(schema.aiRateLimits.windowStart, retentionCutoff));
+
+    const record = rows[0];
+    if (!record) {
+      throw new Error("Empty result from rate-limit upsert");
+    }
+
+    const resetAt = new Date(record.windowStart.getTime() + windowMs);
+    if (record.requestCount > maxRequests) {
+      const retryAfterSeconds = Math.max(
+        1,
+        Math.ceil((resetAt.getTime() - nowMs) / 1000),
+      );
+      throw new TRPCError({
+        code: "TOO_MANY_REQUESTS",
+        message: `AI generation rate limit exceeded (${maxRequests} requests per minute). Please retry in ${retryAfterSeconds}s.`,
+      });
+    }
+
+    return {
+      remaining: Math.max(0, maxRequests - record.requestCount),
+      resetAt,
+    };
+  } catch (err) {
+    if (err instanceof TRPCError) {
+      throw err;
+    }
+    console.error(
+      "[AI RATE LIMIT] Database check failed:",
+      err instanceof Error ? err.message : "unknown error",
+    );
     throw new TRPCError({
-      code: "TOO_MANY_REQUESTS",
-      message:
-        "AI generation rate limit reached. Please wait a minute before trying again.",
+      code: "INTERNAL_SERVER_ERROR",
+      message: "AI rate limiter unavailable. Please retry shortly.",
     });
   }
-  recent.push(nowMs);
-  rateLimitStore.set(adminKey, recent);
 }
 
 /**
@@ -293,7 +362,7 @@ async function callGeminiWithRetry(params: {
   timeoutMs?: number;
   fetchImpl?: FetchLike;
 }): Promise<unknown> {
-  const apiKey = params.apiKey ?? process.env.GEMINI_API_KEY?.trim() ?? "";
+  const apiKey = params.apiKey ?? getGeminiApiKey();
   if (!apiKey) {
     throw new TRPCError({
       code: "PRECONDITION_FAILED",
@@ -302,7 +371,7 @@ async function callGeminiWithRetry(params: {
     });
   }
 
-  const model = params.model ?? DEFAULT_GEMINI_MODEL;
+  const model = params.model ?? getGeminiModel();
   const timeoutMs = params.timeoutMs ?? DEFAULT_AI_TIMEOUT_MS;
   const fetchFn = params.fetchImpl ?? fetch;
   const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
@@ -339,9 +408,13 @@ async function callGeminiWithRetry(params: {
       }
 
       if (!response.ok) {
+        const isModelUnavailable =
+          response.status === 404 || response.status === 400;
         lastError = new TRPCError({
           code: "BAD_GATEWAY",
-          message: `AI provider returned HTTP ${response.status}.`,
+          message: isModelUnavailable
+            ? `Gemini model "${model}" is unavailable or rejected by the API endpoint (HTTP ${response.status}).`
+            : `AI provider returned HTTP ${response.status}.`,
         });
         if (response.status >= 500 && attempt < maxAttempts) continue;
         throw lastError;
@@ -398,7 +471,7 @@ export async function generateAiItineraryDraft(params: {
   timeoutMs?: number;
   fetchImpl?: FetchLike;
 }): Promise<{ model: string; draft: AiItineraryDraftPayload }> {
-  const model = params.model ?? DEFAULT_GEMINI_MODEL;
+  const model = params.model ?? getGeminiModel();
   const prompt = buildFullItineraryPrompt(params);
   console.log(
     `🤖 [AI ITINERARY] Generating ${params.expectedDays}-day draft for lead #${params.lead.id} using ${model}`,
@@ -428,7 +501,7 @@ export async function regenerateAiItineraryDay(params: {
   timeoutMs?: number;
   fetchImpl?: FetchLike;
 }): Promise<{ model: string; day: AiItineraryDraftDay }> {
-  const model = params.model ?? DEFAULT_GEMINI_MODEL;
+  const model = params.model ?? getGeminiModel();
   const prompt = buildSingleDayRegenerationPrompt(params);
   console.log(
     `🤖 [AI ITINERARY] Regenerating Day ${params.dayNumber}/${params.expectedDays} for lead #${params.lead.id}`,

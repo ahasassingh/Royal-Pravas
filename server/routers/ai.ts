@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { createRouter, publicQuery } from "../middleware.js";
+import { getGeminiApiKey, getGeminiModel } from "../lib/env.js";
 
 export const aiRouter = createRouter({
   generateTrip: publicQuery
@@ -78,13 +79,14 @@ IMPORTANT:
 - Keep descriptions engaging and luxurious in tone`;
 
       try {
-        const apiKey = process.env.GEMINI_API_KEY || "";
+        const apiKey = getGeminiApiKey();
         if (!apiKey) {
           return getMockTripData(input);
         }
 
+        const model = getGeminiModel();
         const response = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${apiKey}`,
+          `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`,
           {
             method: "POST",
             headers: { "Content-Type": "application/json" },

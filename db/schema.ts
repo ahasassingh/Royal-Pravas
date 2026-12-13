@@ -1284,3 +1284,21 @@ export const tripPlanAiDrafts = pgTable(
 
 export type TripPlanAiDraft = typeof tripPlanAiDrafts.$inferSelect;
 export type InsertTripPlanAiDraft = typeof tripPlanAiDrafts.$inferInsert;
+
+// F. Persistent atomic rate-limit counters shared across serverless instances
+export const aiRateLimits = pgTable(
+  "ai_rate_limits",
+  {
+    rateKey: varchar("rate_key", { length: 128 }).primaryKey(),
+    windowStart: timestamp("window_start").notNull(),
+    requestCount: integer("request_count").notNull().default(1),
+    updatedAt: timestamp("updated_at")
+      .defaultNow()
+      .notNull()
+      .$onUpdate(() => new Date()),
+  },
+  (table) => [index("idx_ai_rate_limits_window_start").on(table.windowStart)],
+);
+
+export type AiRateLimit = typeof aiRateLimits.$inferSelect;
+export type InsertAiRateLimit = typeof aiRateLimits.$inferInsert;

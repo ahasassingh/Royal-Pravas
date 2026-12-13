@@ -71,6 +71,13 @@
       "when": 1797152263259,
       "tag": "0009_trip_plan_ai_drafts",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797152914222,
+      "tag": "0010_ai_rate_limits",
+      "breakpoints": true
     }
   ]
 }
