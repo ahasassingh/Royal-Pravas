@@ -71,6 +71,7 @@ export default function AdminDashboard() {
   const [selectedTab, setSelectedTab] = useState<TabType | null>(null);
   const setActiveTab = (tab: TabType) => setSelectedTab(tab);
   const [expandedLead, setExpandedLead] = useState<number | null>(null);
+  const [startingLeadId, setStartingLeadId] = useState<number | null>(null);
   const [leadSearch, setLeadSearch] = useState('');
   const [leadStatusFilter, setLeadStatusFilter] = useState<string>('all');
   const [leadSourceFilter, setLeadSourceFilter] = useState<string>('all');
@@ -187,6 +188,33 @@ export default function AdminDashboard() {
   });
   const { data: subAdmins, isLoading: subAdminsLoading, refetch: refetchSubAdmins } = trpc.admin.listSubAdmins.useQuery(undefined, {
     enabled: !!user && !!user.isMasterAdmin,
+  });
+  const hasTripPlanningAccess = !!user && user.role === 'admin' && canAccessLocalTours(user);
+  const tripPlanListQuery = trpc.tripPlan?.list?.useQuery(
+    { page: 1, pageSize: 100 },
+    { enabled: hasTripPlanningAccess },
+  );
+  const tripPlansList = tripPlanListQuery?.data;
+  const tripPlanByLeadId = new globalThis.Map<number, { id: number; status: string }>(
+    (tripPlansList?.items ?? []).map((item) => [
+      item.tripPlan.leadId,
+      { id: item.tripPlan.id, status: item.tripPlan.status },
+    ]),
+  );
+  const createTripPlanMutation = trpc.tripPlan?.createFromLead?.useMutation({
+    onSuccess: (res) => {
+      setStartingLeadId(null);
+      toast.success(
+        res.created
+          ? 'Trip planning workspace created!'
+          : 'Opening existing trip planning workspace...',
+      );
+      window.location.assign(`/admin/trip-planning/${res.tripPlan.id}`);
+    },
+    onError: (err) => {
+      setStartingLeadId(null);
+      toast.error(`Failed to start planning: ${err.message}`);
+    },
   });
 
   const createPackageMutation = trpc.package.create.useMutation({
@@ -766,7 +794,43 @@ export default function AdminDashboard() {
                               )}
                             </div>
                           </div>
-                          <div className="flex items-center gap-2 shrink-0">
+                          <div className="flex flex-wrap items-center gap-2 shrink-0">
+                            {hasTripPlanningAccess && (() => {
+                              const existingPlan = tripPlanByLeadId.get(lead.id);
+                              const isStartingThis =
+                                Boolean(createTripPlanMutation?.isPending) && startingLeadId === lead.id;
+                              if (existingPlan) {
+                                return (
+                                  <Link
+                                    to={`/admin/trip-planning/${existingPlan.id}`}
+                                    onClick={(e) => e.stopPropagation()}
+                                    className="text-xs bg-emerald-500/15 text-emerald-300 border border-emerald-400/30 px-3 py-1 rounded-full hover:bg-emerald-500/25 transition-colors font-semibold inline-flex items-center gap-1.5"
+                                  >
+                                    <Map className="w-3 h-3" />
+                                    Continue Planning
+                                  </Link>
+                                );
+                              }
+                              return (
+                                <button
+                                  type="button"
+                                  disabled={Boolean(createTripPlanMutation?.isPending)}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setStartingLeadId(lead.id);
+                                    createTripPlanMutation?.mutate({ leadId: lead.id });
+                                  }}
+                                  className="text-xs bg-[#FFD60A] text-[#001233] px-3 py-1 rounded-full hover:bg-[#e5c009] transition-colors font-bold inline-flex items-center gap-1.5 disabled:opacity-60"
+                                >
+                                  {isStartingThis ? (
+                                    <Loader2 className="w-3 h-3 animate-spin" />
+                                  ) : (
+                                    <Sparkles className="w-3 h-3" />
+                                  )}
+                                  {isStartingThis ? 'Starting...' : 'Start Planning'}
+                                </button>
+                              );
+                            })()}
                             <button
                               onClick={(e) => {
                                 e.stopPropagation();

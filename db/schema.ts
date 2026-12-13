@@ -1069,6 +1069,7 @@ export const itineraryDays = pgTable(
     title: varchar("title", { length: 255 }).notNull(),
     summary: text("summary"),
     notes: text("notes"),
+    details: jsonb("details").$type<ItineraryItemDetails>(),
     source: varchar("source", { length: 30 }).notNull().default("manual"),
     createdAt: timestamp("created_at").defaultNow().notNull(),
     updatedAt: timestamp("updated_at")
@@ -1085,6 +1086,30 @@ export const itineraryDays = pgTable(
 
 export type ItineraryDay = typeof itineraryDays.$inferSelect;
 export type InsertItineraryDay = typeof itineraryDays.$inferInsert;
+
+export interface ItineraryItemDetails {
+  kind?: "accommodation" | "transportation" | "activity";
+  // Accommodation fields
+  accommodationType?: string;
+  checkInDate?: string;
+  checkOutDate?: string;
+  roomType?: string;
+  rooms?: number;
+  guests?: number;
+  nights?: number;
+  costPerRoomNight?: string;
+  // Transportation fields
+  transportType?: string;
+  vehicleName?: string;
+  pickupLocation?: string;
+  dropLocation?: string;
+  travelDate?: string;
+  pickupTime?: string;
+  vehicleCount?: number;
+  estimatedDistanceKm?: number;
+  // Activity / Sightseeing fields
+  estimatedDuration?: string;
+}
 
 // C. Individual activities / items within an itinerary day
 export const itineraryItems = pgTable(
@@ -1106,6 +1131,7 @@ export const itineraryItems = pgTable(
     currency: varchar("currency", { length: 10 }).notNull().default("INR"),
     displayOrder: integer("display_order").notNull().default(0),
     notes: text("notes"),
+    details: jsonb("details").$type<ItineraryItemDetails>(),
     source: varchar("source", { length: 30 }).notNull().default("manual"),
     createdAt: timestamp("created_at").defaultNow().notNull(),
     updatedAt: timestamp("updated_at")

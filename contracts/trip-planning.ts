@@ -95,6 +95,20 @@ export function sumDecimalStrings(values: Array<string | number>): string {
   return formatScaled100ToDecimal(total);
 }
 
+export function formatCurrencyAmount(
+  amountStr: string,
+  currency = "INR",
+): string {
+  const num = Number(amountStr);
+  if (!Number.isFinite(num)) return `${currency} ${amountStr}`;
+  return new Intl.NumberFormat("en-IN", {
+    style: "currency",
+    currency: currency || "INR",
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(num);
+}
+
 export interface CostItemForSummary {
   category: string;
   totalCost: string;
@@ -235,6 +249,30 @@ export const reorderItineraryDaysSchema = z.object({
   dayIds: z.array(z.number().int().positive()).min(1),
 });
 
+export const itineraryItemDetailsSchema = z
+  .object({
+    kind: z.enum(["accommodation", "transportation", "activity"]).optional(),
+    accommodationType: z.string().trim().max(100).optional(),
+    checkInDate: z.string().regex(ISO_DATE_RE).optional().or(z.literal("")),
+    checkOutDate: z.string().regex(ISO_DATE_RE).optional().or(z.literal("")),
+    roomType: z.string().trim().max(120).optional(),
+    rooms: z.number().int().min(1).max(100).optional(),
+    guests: z.number().int().min(1).max(500).optional(),
+    nights: z.number().int().min(1).max(365).optional(),
+    costPerRoomNight: nonNegativeDecimalSchema.optional(),
+    transportType: z.string().trim().max(100).optional(),
+    vehicleName: z.string().trim().max(120).optional(),
+    pickupLocation: z.string().trim().max(255).optional(),
+    dropLocation: z.string().trim().max(255).optional(),
+    travelDate: z.string().regex(ISO_DATE_RE).optional().or(z.literal("")),
+    pickupTime: z.string().trim().max(50).optional(),
+    vehicleCount: z.number().int().min(1).max(100).optional(),
+    estimatedDistanceKm: z.number().min(0).max(50000).optional(),
+    estimatedDuration: z.string().trim().max(80).optional(),
+  })
+  .nullable()
+  .optional();
+
 export const createItineraryItemSchema = z.object({
   itineraryDayId: z.number().int().positive(),
   category: z.enum(ITINERARY_ITEM_CATEGORIES).optional().default("sightseeing"),
@@ -247,6 +285,7 @@ export const createItineraryItemSchema = z.object({
   currency: currencyCodeSchema.optional().default("INR"),
   displayOrder: z.number().int().min(0).optional(),
   notes: z.string().trim().max(5000).nullable().optional(),
+  details: itineraryItemDetailsSchema,
   source: z.enum(TRIP_CONTENT_SOURCES).optional().default("manual"),
 });
 
@@ -263,6 +302,7 @@ export const updateItineraryItemSchema = z.object({
   currency: currencyCodeSchema.optional(),
   displayOrder: z.number().int().min(0).optional(),
   notes: z.string().trim().max(5000).nullable().optional(),
+  details: itineraryItemDetailsSchema,
 });
 
 export const reorderItineraryItemsSchema = z.object({

@@ -620,6 +620,7 @@ export const tripPlanRouter = createRouter({
             currency: input.currency,
             displayOrder,
             notes: input.notes ?? null,
+            details: input.details ?? null,
             source: input.source,
           })
           .returning();
@@ -715,6 +716,8 @@ export const tripPlanRouter = createRouter({
                 ? input.displayOrder
                 : existing.displayOrder,
             notes: input.notes !== undefined ? input.notes : existing.notes,
+            details:
+              input.details !== undefined ? input.details : existing.details,
           })
           .where(eq(schema.itineraryItems.id, input.id))
           .returning();

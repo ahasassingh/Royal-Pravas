@@ -9,6 +9,7 @@ import LocalToursHome from './pages/local-tours/LocalToursHome'
 import LocalTourDetail from './pages/local-tours/LocalTourDetail'
 import LocalTourConfigure from './pages/local-tours/LocalTourConfigure'
 import AdminDashboard from './pages/AdminDashboard'
+import TripPlanningWorkspace from './pages/admin/TripPlanningWorkspace'
 import About from './pages/About'
 import Contact from './pages/Contact'
 import PrivacyPolicy from './pages/PrivacyPolicy'
@@ -25,6 +26,7 @@ export default function App() {
       <Route path="/local-tours/:slug" element={<LocalTourDetail />} />
       <Route path="/local-tours/:slug/configure" element={<LocalTourConfigure />} />
       <Route path="/admin" element={<AdminDashboard />} />
+      <Route path="/admin/trip-planning/:tripPlanId" element={<TripPlanningWorkspace />} />
       <Route path="/login" element={<Login />} />
       <Route path="/about" element={<About />} />
       <Route path="/contact" element={<Contact />} />

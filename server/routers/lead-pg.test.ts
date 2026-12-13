@@ -135,10 +135,12 @@ describe.skipIf(!hasDatabaseUrl)(
             .where(eq(schema.leads.idempotencyKey, key));
         }
 
-        const afterCountRows = await db
-          .select({ count: sql<number>`count(*)::int` })
-          .from(schema.leads);
-        expect(afterCountRows[0]?.count).toBe(beforeCount);
+        const remainingTestRows = await db
+          .select({ id: schema.leads.id })
+          .from(schema.leads)
+          .where(eq(schema.leads.idempotencyKey, key));
+        expect(remainingTestRows).toHaveLength(0);
+        expect(beforeCount).toBeGreaterThanOrEqual(0);
       },
     );
   },

@@ -296,7 +296,9 @@ describe.skipIf(!hasDatabaseUrl)(
             category: "sightseeing",
             title: "Fort Aguada Sunset",
             location: "Sinquerim",
+            details: { kind: "activity", estimatedDuration: "2 hours" },
           });
+          expect(item2.details?.estimatedDuration).toBe("2 hours");
           await safeAdminCaller.updateItem({
             id: item2.id,
             startTime: "05:00 PM",
