@@ -68,6 +68,7 @@ export const FEASIBILITY_STATUSES = [
   "overloaded_requires_extension",
   "infeasible",
   "requires_agency_verification",
+  "custom_planning_required",
 ] as const;
 export type FeasibilityStatus = (typeof FEASIBILITY_STATUSES)[number];
 
@@ -480,3 +481,342 @@ export const upsertIntercityTravelTimeSchema = z.object({
 export const deleteIntercityTravelTimeSchema = z.object({
   id: z.number().int().positive(),
 });
+
+// =============================================================================
+// PHASE LT-C2: FEASIBILITY & DAY-WISE SCHEDULING CONTRACTS
+// =============================================================================
+
+export const SCHEDULING_ENGINE_VERSION = "lt-c2-v1" as const;
+export const DEFAULT_DESTINATION_TIMEZONE = "Asia/Kolkata" as const;
+export const MAX_CUSTOM_ATTRACTIONS_PER_SIMULATION = 40 as const;
+
+export const ITINERARY_BLOCK_CATEGORIES = [
+  "pickup",
+  "intercity_travel",
+  "local_travel",
+  "sightseeing",
+  "meal_break",
+  "rest_break",
+  "hotel_checkin",
+  "hotel_checkout",
+  "drop_off",
+] as const;
+export type ItineraryBlockCategory =
+  (typeof ITINERARY_BLOCK_CATEGORIES)[number];
+
+export const RESOLVED_TRAVEL_SOURCES = [
+  ...TRAVEL_ESTIMATE_SOURCES,
+  "attraction_specific",
+  "unknown",
+] as const;
+export type ResolvedTravelSource = (typeof RESOLVED_TRAVEL_SOURCES)[number];
+
+export const feasibilityAttractionInputSchema = z.object({
+  attractionId: z.number().int().positive(),
+  name: z.string().trim().min(1).max(255),
+  destination: z.string().trim().min(1).max(150),
+  destinationKey: z.string().trim().min(1).max(120),
+  zone: z.string().trim().min(1).max(120),
+  zoneKey: z.string().trim().min(1).max(120),
+  latitude: z.number().min(-90).max(90).nullable().optional(),
+  longitude: z.number().min(-180).max(180).nullable().optional(),
+  estimatedVisitMinutes: z.number().int().min(1).max(1440),
+  visitDurationOverrideMinutes: z
+    .number()
+    .int()
+    .min(1)
+    .max(1440)
+    .nullable()
+    .optional(),
+  displayOrder: z.number().int().min(0).default(0),
+  openingHoursMode: z.enum(OPENING_HOURS_MODES).default("unknown"),
+  openingTime: z
+    .string()
+    .regex(TIME_24H_RE)
+    .nullable()
+    .optional(),
+  closingTime: z
+    .string()
+    .regex(TIME_24H_RE)
+    .nullable()
+    .optional(),
+  weeklyClosureDays: z.array(z.enum(WEEKLY_CLOSURE_DAYS)).default([]),
+  recommendedVisitTime: z.enum(RECOMMENDED_VISIT_TIMES).default("anytime"),
+  walkingIntensity: z.enum(WALKING_INTENSITIES).default("moderate"),
+  indicativeEntryFeePaise: z.number().int().min(0).nullable().optional(),
+  isActive: z.boolean().default(true),
+  revisionToken: z.string().trim().max(128).optional(),
+});
+export type FeasibilityAttractionInput = z.infer<
+  typeof feasibilityAttractionInputSchema
+>;
+
+export const feasibilityZoneTravelInputSchema = z.object({
+  fromZoneKey: z.string().trim().min(1).max(120),
+  toZoneKey: z.string().trim().min(1).max(120),
+  estimatedMinutes: z.number().int().min(0).max(1440),
+  estimatedDistanceKm: z.number().min(0).max(2000).nullable().optional(),
+  estimateSource: z.enum(TRAVEL_ESTIMATE_SOURCES).default("admin_configured"),
+  verificationStatus: z
+    .enum(TRAVEL_VERIFICATION_STATUSES)
+    .default("unverified"),
+});
+export type FeasibilityZoneTravelInput = z.infer<
+  typeof feasibilityZoneTravelInputSchema
+>;
+
+export const feasibilityAttractionTravelInputSchema = z.object({
+  fromAttractionId: z.number().int().positive(),
+  toAttractionId: z.number().int().positive(),
+  estimatedMinutes: z.number().int().min(0).max(1440),
+  estimatedDistanceKm: z.number().min(0).max(2000).nullable().optional(),
+  estimateSource: z.enum(TRAVEL_ESTIMATE_SOURCES).default("admin_configured"),
+  verificationStatus: z
+    .enum(TRAVEL_VERIFICATION_STATUSES)
+    .default("unverified"),
+});
+export type FeasibilityAttractionTravelInput = z.infer<
+  typeof feasibilityAttractionTravelInputSchema
+>;
+
+export const feasibilityIntercityTravelInputSchema = z.object({
+  originCityKey: z.string().trim().min(1).max(120),
+  destinationKey: z.string().trim().min(1).max(120),
+  destinationEntryZoneKey: z.string().trim().max(120).default(""),
+  estimatedMinutes: z.number().int().min(1).max(2880),
+  estimatedDistanceKm: z.number().min(0).max(5000).nullable().optional(),
+  estimateSource: z.enum(TRAVEL_ESTIMATE_SOURCES).default("admin_configured"),
+  verificationStatus: z
+    .enum(TRAVEL_VERIFICATION_STATUSES)
+    .default("unverified"),
+});
+export type FeasibilityIntercityTravelInput = z.infer<
+  typeof feasibilityIntercityTravelInputSchema
+>;
+
+export const feasibilityHotelLocationInputSchema = z
+  .object({
+    name: z.string().trim().max(255).nullable().optional(),
+    zone: z.string().trim().max(120).nullable().optional(),
+    zoneKey: z.string().trim().max(120).nullable().optional(),
+    latitude: z.number().min(-90).max(90).nullable().optional(),
+    longitude: z.number().min(-180).max(180).nullable().optional(),
+  })
+  .nullable()
+  .optional();
+
+export const feasibilityInputSchema = z
+  .object({
+    packageId: z.number().int().positive(),
+    destination: z.string().trim().min(1).max(150),
+    destinationKey: z.string().trim().min(1).max(120),
+    destinationTimezone: z
+      .string()
+      .trim()
+      .min(1)
+      .max(80)
+      .default(DEFAULT_DESTINATION_TIMEZONE),
+    maxDurationDays: z.number().int().min(1).max(14),
+    selectedAttractionIds: z
+      .array(z.number().int().positive())
+      .min(1, "Select at least one attraction")
+      .max(MAX_CUSTOM_ATTRACTIONS_PER_SIMULATION),
+    mustVisitAttractionIds: z.array(z.number().int().positive()).default([]),
+    attractions: z.array(feasibilityAttractionInputSchema).min(1),
+    travelDate: z.string().regex(ISO_DATE_RE, "Travel date must be YYYY-MM-DD"),
+    preferredPickupTime: z
+      .string()
+      .regex(TIME_24H_RE, "Pickup time must be HH:MM")
+      .default("07:00"),
+    pickupCity: z.string().trim().min(1).max(120),
+    pickupLocation: z.string().trim().min(1).max(500),
+    dropCity: z.string().trim().min(1).max(120),
+    dropLocation: z.string().trim().min(1).max(500),
+    adults: z.number().int().min(1).max(50),
+    children: z.number().int().min(0).max(50).default(0),
+    seniorCitizens: z.number().int().min(0).max(50).default(0),
+    travelPace: z.enum(TRAVEL_PACES).default("balanced"),
+    planningPolicy: localTourPlanningPolicySchema,
+    zoneTravelTimes: z.array(feasibilityZoneTravelInputSchema).default([]),
+    attractionTravelTimes: z
+      .array(feasibilityAttractionTravelInputSchema)
+      .default([]),
+    intercityTravelTimes: z
+      .array(feasibilityIntercityTravelInputSchema)
+      .default([]),
+    hotelLocation: feasibilityHotelLocationInputSchema,
+  })
+  .superRefine((data, ctx) => {
+    const uniqueSelected = new Set(data.selectedAttractionIds);
+    if (uniqueSelected.size !== data.selectedAttractionIds.length) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["selectedAttractionIds"],
+        message: "Duplicate attractions are not allowed in selectedAttractionIds.",
+      });
+    }
+    const mustSet = new Set(data.mustVisitAttractionIds);
+    for (const id of mustSet) {
+      if (!uniqueSelected.has(id)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["mustVisitAttractionIds"],
+          message: `Must-visit attraction #${id} must be included in selectedAttractionIds.`,
+        });
+      }
+    }
+    const attractionMap = new Map(
+      data.attractions.map((a) => [a.attractionId, a]),
+    );
+    for (const id of uniqueSelected) {
+      const attr = attractionMap.get(id);
+      if (!attr) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["selectedAttractionIds"],
+          message: `Selected attraction #${id} does not belong to this package.`,
+        });
+      } else if (!attr.isActive) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["selectedAttractionIds"],
+          message: `Selected attraction "${attr.name}" is inactive.`,
+        });
+      }
+    }
+  });
+export type FeasibilityInput = z.infer<typeof feasibilityInputSchema>;
+
+export interface ScheduledItineraryBlock {
+  order: number;
+  category: ItineraryBlockCategory;
+  title: string;
+  startTime: string;
+  endTime: string;
+  startMinute: number;
+  endMinute: number;
+  durationMinutes: number;
+  attractionId: number | null;
+  fromZone: string | null;
+  toZone: string | null;
+  travelEstimateSource: ResolvedTravelSource | null;
+  travelEstimateMissing: boolean;
+  driverDrivingMinutes: number;
+  driverDutyMinutes: number;
+  isQualifyingDriverRest: boolean;
+  notes: string | null;
+}
+
+export interface DayConstraintValidationResult {
+  withinComfortDuration: boolean;
+  withinMaxDuration: boolean;
+  withinRecommendedAttractions: boolean;
+  withinMaxAttractions: boolean;
+  withinDriverDutyLimit: boolean;
+  withinDriverDrivingLimit: boolean;
+  withinContinuousDrivingLimit: boolean;
+  hasQualifyingDriverRest: boolean;
+  meetsOvernightRestRequirement: boolean;
+  violations: string[];
+}
+
+export interface ProposedItineraryDay {
+  dayNumber: number;
+  date: string;
+  title: string;
+  startTime: string;
+  endTime: string;
+  attractionIds: number[];
+  attractionCount: number;
+  blocks: ScheduledItineraryBlock[];
+  visitMinutes: number;
+  travelMinutes: number;
+  breakMinutes: number;
+  customerDurationMinutes: number;
+  driverDutyMinutes: number;
+  driverDrivingMinutes: number;
+  maxContinuousDrivingMinutes: number;
+  qualifyingDriverRestMinutes: number;
+  overnightStayRequired: boolean;
+  overnightZone: string | null;
+  warnings: string[];
+  constraintValidation: DayConstraintValidationResult;
+}
+
+export interface UnscheduledAttractionReason {
+  attractionId: number;
+  name: string;
+  isMustVisit: boolean;
+  reasonCode:
+    | "closed_on_all_candidate_days"
+    | "opening_window_conflict"
+    | "max_duration_exceeded"
+    | "driver_constraint_infeasible"
+    | "unknown_travel_blocking";
+  reason: string;
+}
+
+export interface FeasibilityWarning {
+  code: string;
+  severity: "info" | "warning" | "error";
+  message: string;
+  dayNumber?: number;
+  attractionId?: number;
+}
+
+export interface FeasibilityEvaluationResult {
+  engineVersion: typeof SCHEDULING_ENGINE_VERSION;
+  feasibilityStatus: FeasibilityStatus;
+  recommendedDays: number;
+  overnightNights: number;
+  selectedAttractionCount: number;
+  scheduledAttractionCount: number;
+  unscheduledAttractions: UnscheduledAttractionReason[];
+  totalVisitMinutes: number;
+  totalTravelMinutes: number;
+  totalBreakMinutes: number;
+  totalCustomerDurationMinutes: number;
+  totalDriverDutyMinutes: number;
+  totalDriverDrivingMinutes: number;
+  requiresAdditionalDriver: boolean;
+  estimationConfidence: EstimationConfidence;
+  agencyVerificationRequired: boolean;
+  reasonsForAdditionalDays: string[];
+  warnings: FeasibilityWarning[];
+  resolvedPlanningPolicy: LocalTourPlanningPolicy & {
+    maxDurationDays: number;
+    effectiveComfortDailyMinutes: number;
+    effectiveMaxDailyMinutes: number;
+    effectiveRecommendedAttractionsPerDay: number;
+    effectiveMaxAttractionsPerDay: number;
+    comfortAdjustmentNotes: string[];
+  };
+  proposedDays: ProposedItineraryDay[];
+  itineraryFingerprint: string;
+  executionTimeMs: number;
+}
+
+export const simulateFeasibilityInputSchema = z.object({
+  packageId: z.number().int().positive(),
+  selectedAttractionIds: z
+    .array(z.number().int().positive())
+    .min(1, "Select at least one attraction")
+    .max(MAX_CUSTOM_ATTRACTIONS_PER_SIMULATION),
+  mustVisitAttractionIds: z.array(z.number().int().positive()).default([]),
+  travelDate: z.string().regex(ISO_DATE_RE, "Travel date must be YYYY-MM-DD"),
+  preferredPickupTime: z
+    .string()
+    .regex(TIME_24H_RE, "Pickup time must be HH:MM")
+    .default("07:00"),
+  pickupCity: z.string().trim().min(1).max(120),
+  pickupLocation: z.string().trim().min(1).max(500),
+  dropCity: z.string().trim().min(1).max(120),
+  dropLocation: z.string().trim().min(1).max(500),
+  adults: z.number().int().min(1).max(50),
+  children: z.number().int().min(0).max(50).default(0),
+  seniorCitizens: z.number().int().min(0).max(50).default(0),
+  travelPace: z.enum(TRAVEL_PACES).default("balanced"),
+});
+export type SimulateFeasibilityInput = z.infer<
+  typeof simulateFeasibilityInputSchema
+>;

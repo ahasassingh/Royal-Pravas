@@ -12,12 +12,14 @@ import {
   normalizeDestinationKey,
   normalizeZoneKey,
   reorderPackageAttractionsSchema,
+  simulateFeasibilityInputSchema,
   updateAttractionSchema,
   updatePackageAttractionSchema,
   updatePackagePlanningConfigSchema,
   upsertIntercityTravelTimeSchema,
   upsertZoneTravelTimeSchema,
 } from "../../../contracts/local-tour-customizer.js";
+import { evaluateLocalTourFeasibility } from "../../lib/local-tour-scheduler/index.js";
 
 function isUniqueConstraintError(err: unknown): boolean {
   if (!err || typeof err !== "object") return false;
@@ -793,5 +795,182 @@ export const adminAttractionProcedures = {
         });
       }
       return { success: true };
+    }),
+
+  // =========================================================================
+  // PHASE LT-C2: DETERMINISTIC FEASIBILITY SIMULATOR
+  // =========================================================================
+
+  simulateFeasibility: localToursAdminQuery
+    .input(simulateFeasibilityInputSchema)
+    .mutation(async ({ input }) => {
+      const db = getDb();
+      const [pkg] = await db
+        .select()
+        .from(schema.localTourPackages)
+        .where(eq(schema.localTourPackages.id, input.packageId))
+        .limit(1);
+
+      if (!pkg) {
+        throw new TRPCError({
+          code: "NOT_FOUND",
+          message: "Local tour package not found.",
+        });
+      }
+
+      const destinationKey =
+        pkg.destinationKey ?? normalizeDestinationKey(pkg.destination);
+
+      const mappings = await db
+        .select({
+          mapping: schema.localTourPackageAttractions,
+          attraction: schema.localTourAttractions,
+        })
+        .from(schema.localTourPackageAttractions)
+        .innerJoin(
+          schema.localTourAttractions,
+          eq(
+            schema.localTourPackageAttractions.attractionId,
+            schema.localTourAttractions.id,
+          ),
+        )
+        .where(eq(schema.localTourPackageAttractions.packageId, pkg.id))
+        .orderBy(asc(schema.localTourPackageAttractions.displayOrder));
+
+      const zoneTravelRows = await db
+        .select()
+        .from(schema.localTourZoneTravelTimes)
+        .where(eq(schema.localTourZoneTravelTimes.destinationKey, destinationKey));
+
+      const intercityRows = await db
+        .select()
+        .from(schema.localTourIntercityTravelTimes)
+        .where(
+          eq(schema.localTourIntercityTravelTimes.destinationKey, destinationKey),
+        );
+
+      const [hotelRow] = await db
+        .select({
+          name: schema.localTourHotels.name,
+          location: schema.localTourHotels.location,
+        })
+        .from(schema.localTourPackageHotels)
+        .innerJoin(
+          schema.localTourHotels,
+          eq(schema.localTourPackageHotels.hotelId, schema.localTourHotels.id),
+        )
+        .where(eq(schema.localTourPackageHotels.packageId, pkg.id))
+        .limit(1);
+
+      const hotelZone = hotelRow?.location?.trim() || null;
+
+      return evaluateLocalTourFeasibility({
+        packageId: pkg.id,
+        destination: pkg.destination,
+        destinationKey,
+        destinationTimezone: "Asia/Kolkata",
+        maxDurationDays: pkg.maxDurationDays,
+        selectedAttractionIds: input.selectedAttractionIds,
+        mustVisitAttractionIds: input.mustVisitAttractionIds,
+        attractions: mappings.map(({ mapping, attraction }) => ({
+          attractionId: attraction.id,
+          name: attraction.name,
+          destination: attraction.destination,
+          destinationKey: attraction.destinationKey,
+          zone: attraction.zone,
+          zoneKey: attraction.zoneKey,
+          latitude:
+            attraction.latitude != null ? Number(attraction.latitude) : null,
+          longitude:
+            attraction.longitude != null ? Number(attraction.longitude) : null,
+          estimatedVisitMinutes: attraction.estimatedVisitMinutes,
+          visitDurationOverrideMinutes:
+            mapping.visitDurationOverrideMinutes ?? null,
+          displayOrder: mapping.displayOrder,
+          openingHoursMode: attraction.openingHoursMode as
+            | "fixed_hours"
+            | "open_24_hours"
+            | "unknown",
+          openingTime: attraction.openingTime ?? null,
+          closingTime: attraction.closingTime ?? null,
+          weeklyClosureDays: (attraction.weeklyClosureDays ?? []) as Array<
+            | "monday"
+            | "tuesday"
+            | "wednesday"
+            | "thursday"
+            | "friday"
+            | "saturday"
+            | "sunday"
+          >,
+          recommendedVisitTime: attraction.recommendedVisitTime as
+            | "morning"
+            | "afternoon"
+            | "evening"
+            | "anytime",
+          walkingIntensity: attraction.walkingIntensity as
+            | "low"
+            | "moderate"
+            | "high",
+          indicativeEntryFeePaise: attraction.indicativeEntryFeePaise ?? null,
+          isActive: attraction.isActive,
+          revisionToken: attraction.updatedAt.toISOString(),
+        })),
+        travelDate: input.travelDate,
+        preferredPickupTime: input.preferredPickupTime,
+        pickupCity: input.pickupCity,
+        pickupLocation: input.pickupLocation,
+        dropCity: input.dropCity,
+        dropLocation: input.dropLocation,
+        adults: input.adults,
+        children: input.children,
+        seniorCitizens: input.seniorCitizens,
+        travelPace: input.travelPace,
+        planningPolicy: mergeWithDefaultPlanningPolicy(pkg.planningPolicy),
+        zoneTravelTimes: zoneTravelRows.map((z) => ({
+          fromZoneKey: z.fromZoneKey,
+          toZoneKey: z.toZoneKey,
+          estimatedMinutes: z.estimatedMinutes,
+          estimatedDistanceKm:
+            z.estimatedDistanceKm != null
+              ? Number(z.estimatedDistanceKm)
+              : null,
+          estimateSource: z.estimateSource as
+            | "admin_configured"
+            | "cached_route"
+            | "coordinate_estimate"
+            | "manual_survey",
+          verificationStatus: z.verificationStatus as
+            | "unverified"
+            | "agency_verified"
+            | "approximate",
+        })),
+        attractionTravelTimes: [],
+        intercityTravelTimes: intercityRows.map((ic) => ({
+          originCityKey: ic.originCityKey,
+          destinationKey: ic.destinationKey,
+          destinationEntryZoneKey: ic.destinationEntryZoneKey,
+          estimatedMinutes: ic.estimatedMinutes,
+          estimatedDistanceKm:
+            ic.estimatedDistanceKm != null
+              ? Number(ic.estimatedDistanceKm)
+              : null,
+          estimateSource: ic.estimateSource as
+            | "admin_configured"
+            | "cached_route"
+            | "coordinate_estimate"
+            | "manual_survey",
+          verificationStatus: ic.verificationStatus as
+            | "unverified"
+            | "agency_verified"
+            | "approximate",
+        })),
+        hotelLocation: hotelZone
+          ? {
+              name: hotelRow?.name ?? null,
+              zone: hotelZone,
+              zoneKey: normalizeZoneKey(hotelZone),
+            }
+          : null,
+      });
     }),
 };

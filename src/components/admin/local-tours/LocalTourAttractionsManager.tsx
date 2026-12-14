@@ -2,6 +2,7 @@ import { useState, type FormEvent } from "react";
 import { toast } from "sonner";
 import { trpc } from "@/providers/trpc";
 import ImageUrlField from "./ImageUrlField";
+import LocalTourFeasibilitySimulator from "./LocalTourFeasibilitySimulator";
 import {
   formatInrFromPaise,
   paiseToRupeesInput,
@@ -31,10 +32,10 @@ import {
   ArrowUp,
   Clock,
   Compass,
-  Info,
   Loader2,
   MapPin,
   Pencil,
+  Play,
   Plus,
   Route,
   Settings,
@@ -42,7 +43,7 @@ import {
   X,
 } from "lucide-react";
 
-type SubTab = "catalogue" | "package_config" | "travel_matrix";
+type SubTab = "catalogue" | "package_config" | "travel_matrix" | "simulator";
 
 interface LocalTourAttractionsManagerProps {
   selectedPackageId: number | null;
@@ -349,8 +350,8 @@ export default function LocalTourAttractionsManager({
             Attractions, Policies &amp; Travel Matrix
           </h1>
           <p className="text-xs text-[#CED0CE]/75 mt-1">
-            Phase LT-C1: Manage reusable destination attractions, package
-            policies, and directional zone travel times.
+            Phase LT-C2: Manage reusable destination attractions, package
+            policies, travel-time matrices, and run feasibility simulations.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -358,6 +359,7 @@ export default function LocalTourAttractionsManager({
             { id: "catalogue" as const, label: "Attraction Catalogue", icon: Compass },
             { id: "package_config" as const, label: "Package & Policies", icon: Settings },
             { id: "travel_matrix" as const, label: "Travel-Time Matrix", icon: Route },
+            { id: "simulator" as const, label: "Feasibility Simulator", icon: Play },
           ].map((tab) => {
             const Icon = tab.icon;
             const active = subTab === tab.id;
@@ -380,14 +382,15 @@ export default function LocalTourAttractionsManager({
         </div>
       </div>
 
-      {/* LT-C2 Simulator Placeholder Notice */}
-      <div className="flex items-start gap-2.5 p-3.5 rounded-xl bg-blue-500/10 border border-blue-400/25 text-xs text-blue-200">
-        <Info className="w-4 h-4 text-blue-300 shrink-0 mt-0.5" />
-        <span>
-          Feasibility Simulator &amp; automatic multi-day scheduling will activate
-          in Phase LT-C2 once the deterministic scheduling engine is wired.
-        </span>
-      </div>
+      {/* =================================================================== */}
+      {/* SUB-TAB 4: PHASE LT-C2 DETERMINISTIC FEASIBILITY SIMULATOR          */}
+      {/* =================================================================== */}
+      {subTab === "simulator" && (
+        <LocalTourFeasibilitySimulator
+          selectedPackageId={selectedPackageId}
+          onSelectPackageId={onSelectPackageId}
+        />
+      )}
 
       {/* =================================================================== */}
       {/* SUB-TAB 1: DESTINATION-LEVEL ATTRACTION CATALOGUE                   */}
