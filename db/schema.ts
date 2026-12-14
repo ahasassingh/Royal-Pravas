@@ -890,6 +890,10 @@ export const localTourEnquiries = pgTable(
     idempotencyPayloadHash: varchar("idempotency_payload_hash", {
       length: 64,
     }),
+    notificationStatus: varchar("notification_status", { length: 20 })
+      .notNull()
+      .default("pending"),
+    notificationError: text("notification_error"),
     confirmedItineraryRevision: varchar("confirmed_itinerary_revision", {
       length: 64,
     }),
@@ -1445,6 +1449,9 @@ export const localTourAttractions = pgTable(
     recommendedVisitTime: varchar("recommended_visit_time", { length: 20 })
       .notNull()
       .default("anytime"),
+    transportMode: varchar("transport_mode", { length: 30 })
+      .notNull()
+      .default("road"),
     isActive: boolean("is_active").notNull().default(true),
     createdAt: timestamp("created_at").defaultNow().notNull(),
     updatedAt: timestamp("updated_at")

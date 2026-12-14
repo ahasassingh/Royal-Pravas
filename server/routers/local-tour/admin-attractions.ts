@@ -912,6 +912,9 @@ export const adminAttractionProcedures = {
             | "moderate"
             | "high",
           indicativeEntryFeePaise: attraction.indicativeEntryFeePaise ?? null,
+          transportMode:
+            (attraction.transportMode as "road" | "ferry_or_non_road") ??
+            "road",
           isActive: attraction.isActive,
           revisionToken: attraction.updatedAt.toISOString(),
         })),

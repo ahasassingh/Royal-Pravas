@@ -395,6 +395,14 @@ export const adminEnquiryAndBookingProcedures = {
             });
           }
 
+          if (enquiry.isCustomized) {
+            throw new TRPCError({
+              code: "BAD_REQUEST",
+              message:
+                "Customized Local Tour enquiries cannot be converted using the legacy fixed-package booking workflow.",
+            });
+          }
+
           if (enquiry.status === "converted") {
             throw new TRPCError({
               code: "CONFLICT",

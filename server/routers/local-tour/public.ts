@@ -940,6 +940,8 @@ export const localTourPublicProcedures = {
           | "moderate"
           | "high",
         indicativeEntryFeePaise: attraction.indicativeEntryFeePaise ?? null,
+        transportMode:
+          (attraction.transportMode as "road" | "ferry_or_non_road") ?? "road",
         isActive: attraction.isActive,
         revisionToken: attraction.updatedAt.toISOString(),
       }));
@@ -1445,8 +1447,23 @@ export const localTourPublicProcedures = {
           pickupLocation: `${input.pickupCity.trim()} — ${input.pickupLocation.trim()}`,
           indicativePricePaise: pricing.knownSubtotalPaise,
         });
+        await db
+          .update(schema.localTourEnquiries)
+          .set({ notificationStatus: "sent", notificationError: null })
+          .where(eq(schema.localTourEnquiries.id, created.id))
+          .catch(() => undefined);
       } catch (notifyErr) {
+        const errMsg =
+          notifyErr instanceof Error ? notifyErr.message : String(notifyErr);
         console.error("Customized enquiry notification failed safely:", notifyErr);
+        await db
+          .update(schema.localTourEnquiries)
+          .set({
+            notificationStatus: "failed",
+            notificationError: errMsg.slice(0, 500),
+          })
+          .where(eq(schema.localTourEnquiries.id, created.id))
+          .catch(() => undefined);
       }
 
       return {
@@ -1704,6 +1721,8 @@ async function evaluateAndPriceCustomPackage(
         | "moderate"
         | "high",
       indicativeEntryFeePaise: attraction.indicativeEntryFeePaise ?? null,
+      transportMode:
+        (attraction.transportMode as "road" | "ferry_or_non_road") ?? "road",
       isActive: attraction.isActive,
       revisionToken: attraction.updatedAt.toISOString(),
     })),

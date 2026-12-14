@@ -99,6 +99,13 @@
       "when": 1797280585435,
       "tag": "0013_local_tours_customizer_c4",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1797282368663,
+      "tag": "0014_local_tours_c5_hardening",
+      "breakpoints": true
     }
   ]
 }

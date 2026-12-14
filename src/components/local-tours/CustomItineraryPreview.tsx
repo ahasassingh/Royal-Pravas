@@ -8,7 +8,6 @@ import {
   ChevronUp,
   Clock,
   Hotel,
-  Info,
   ShieldAlert,
   Sparkles,
 } from "lucide-react";
@@ -365,11 +364,6 @@ export default function CustomItineraryPreview({
           <p className="text-[#CED0CE]">
             Your customized itinerary is ready. Final pricing will depend on your
             selected vehicle, tour duration and accommodation requirements.
-          </p>
-          <p className="text-[10px] text-[#CED0CE]/70 inline-flex items-center gap-1 pt-0.5">
-            <Info className="w-3 h-3" />
-            Custom enquiry &amp; multi-day quotation submission will be enabled in
-            Phase LT-C4.
           </p>
         </div>
       </div>

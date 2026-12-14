@@ -1,0 +1,343 @@
+import "dotenv/config";
+import path from "node:path";
+import { mkdirSync } from "node:fs";
+import { expect, test } from "@playwright/test";
+import { eq, inArray } from "drizzle-orm";
+import * as schema from "../db/schema.js";
+import { getDb } from "../server/queries/connection.js";
+
+const SCREENSHOT_DIR = path.resolve(
+  "C:/Users/Admin/.gemini/antigravity/brain/5588eb8c-f2b6-44d5-87d6-52f3ed319a71/screenshots",
+);
+
+const hasDb = Boolean(process.env.DATABASE_URL?.trim());
+
+test.describe("Phase LT-C5 Local Tours Customizer E2E", () => {
+  test.skip(!hasDb, "DATABASE_URL required for E2E browser tests");
+
+  const suffix = `${Date.now()}-${Math.floor(Math.random() * 10000)}`;
+  const pkgSlug = `e2e-mumbai-pilot-${suffix}`;
+  const destName = `E2EDest-${suffix}`;
+  let pkgId = 0;
+  const attrIds: number[] = [];
+  const vehicleIds: number[] = [];
+  const hotelIds: number[] = [];
+  const zoneIds: number[] = [];
+
+  test.beforeAll(async () => {
+    mkdirSync(SCREENSHOT_DIR, { recursive: true });
+    const db = getDb();
+
+    const [pkg] = await db
+      .insert(schema.localTourPackages)
+      .values({
+        title: `E2E Mumbai Customizer ${suffix}`,
+        slug: pkgSlug,
+        departureCity: destName,
+        destination: destName,
+        destinationKey: destName.toLowerCase(),
+        shortDescription: "E2E customizable test package",
+        description: "E2E full description",
+        durationDays: 1,
+        durationNights: 0,
+        totalDistanceKm: 180,
+        isCustomizable: true,
+        maxDurationDays: 5,
+        isActive: true,
+      })
+      .returning();
+    pkgId = pkg.id;
+
+    // 6 attractions (120 mins each) so 2 fit in 1 day, 5+ trigger 2 days
+    for (let i = 1; i <= 6; i++) {
+      const [attr] = await db
+        .insert(schema.localTourAttractions)
+        .values({
+          destination: destName,
+          destinationKey: destName.toLowerCase(),
+          name: `E2E Spot ${i}`,
+          shortDescription: `Scenic E2E attraction ${i} in South Zone.`,
+          images: [],
+          zone: "South Zone",
+          zoneKey: "south-zone",
+          estimatedVisitMinutes: 120,
+          openingHoursMode: "open_24_hours",
+          weeklyClosureDays: [],
+          category: "heritage",
+          walkingIntensity: "low",
+          recommendedVisitTime: "anytime",
+          isActive: true,
+        })
+        .returning();
+      attrIds.push(attr.id);
+
+      await db.insert(schema.localTourPackageAttractions).values({
+        packageId: pkgId,
+        attractionId: attr.id,
+        displayOrder: i,
+        isDefaultSelected: i <= 2,
+        selectionRules: i === 1 ? { mustIncludeByDefault: true } : null,
+      });
+    }
+
+    const [sedan] = await db
+      .insert(schema.localTourVehicles)
+      .values({
+        name: `E2E Sedan ${suffix}`,
+        category: "Sedan",
+        passengerCapacity: 4,
+        luggageCapacity: 2,
+        vehicleFeatures: ["AC"],
+        isActive: true,
+      })
+      .returning();
+    vehicleIds.push(sedan.id);
+
+    const [innova] = await db
+      .insert(schema.localTourVehicles)
+      .values({
+        name: `E2E Innova ${suffix}`,
+        category: "SUV",
+        passengerCapacity: 7,
+        luggageCapacity: 4,
+        vehicleFeatures: ["AC", "Spacious"],
+        isActive: true,
+      })
+      .returning();
+    vehicleIds.push(innova.id);
+
+    await db.insert(schema.localTourVehiclePricing).values([
+      {
+        packageId: pkgId,
+        vehicleId: sedan.id,
+        basePricePaise: 320000,
+        pricingModel: "per_day",
+        driverAllowancePaise: 40000,
+        overnightVehicleChargePaise: 25000,
+        driverOvernightAllowancePaise: 15000,
+        isActive: true,
+      },
+      {
+        packageId: pkgId,
+        vehicleId: innova.id,
+        basePricePaise: 480000,
+        pricingModel: "per_day",
+        driverAllowancePaise: 50000,
+        overnightVehicleChargePaise: 35000,
+        driverOvernightAllowancePaise: 20000,
+        isActive: true,
+      },
+    ]);
+
+    const [hotel] = await db
+      .insert(schema.localTourHotels)
+      .values({
+        name: `E2E Bayview Hotel ${suffix}`,
+        location: "South Zone",
+        hotelCategory: "4-Star Hotel",
+        isActive: true,
+      })
+      .returning();
+    hotelIds.push(hotel.id);
+
+    await db.insert(schema.localTourPackageHotels).values({
+      packageId: pkgId,
+      hotelId: hotel.id,
+      roomCategory: "Deluxe",
+      perRoomPerNightPaise: 350000,
+      maxOccupancyPerRoom: 2,
+      pricingAvailabilityStatus: "configured",
+    });
+
+    for (const [f, t] of [
+      ["South Zone", "South Zone"],
+      [destName, "South Zone"],
+      ["South Zone", destName],
+    ]) {
+      const [z] = await db
+        .insert(schema.localTourZoneTravelTimes)
+        .values({
+          destination: destName,
+          destinationKey: destName.toLowerCase(),
+          fromZone: f!,
+          fromZoneKey: f!.toLowerCase().replace(/[^a-z0-9]+/g, "-"),
+          toZone: t!,
+          toZoneKey: t!.toLowerCase().replace(/[^a-z0-9]+/g, "-"),
+          estimatedMinutes: 15,
+          estimateSource: "admin_configured",
+          verificationStatus: "agency_verified",
+        })
+        .returning();
+      zoneIds.push(z.id);
+    }
+  });
+
+  test.afterAll(async () => {
+    const db = getDb();
+    if (pkgId) {
+      await db
+        .delete(schema.localTourEnquiries)
+        .where(eq(schema.localTourEnquiries.packageId, pkgId));
+      await db
+        .delete(schema.localTourPackageAttractions)
+        .where(eq(schema.localTourPackageAttractions.packageId, pkgId));
+      await db
+        .delete(schema.localTourPackageHotels)
+        .where(eq(schema.localTourPackageHotels.packageId, pkgId));
+      await db
+        .delete(schema.localTourVehiclePricing)
+        .where(eq(schema.localTourVehiclePricing.packageId, pkgId));
+      await db
+        .delete(schema.localTourPackages)
+        .where(eq(schema.localTourPackages.id, pkgId));
+    }
+    if (attrIds.length > 0) {
+      await db
+        .delete(schema.localTourAttractions)
+        .where(inArray(schema.localTourAttractions.id, attrIds));
+    }
+    if (vehicleIds.length > 0) {
+      await db
+        .delete(schema.localTourVehicles)
+        .where(inArray(schema.localTourVehicles.id, vehicleIds));
+    }
+    if (hotelIds.length > 0) {
+      await db
+        .delete(schema.localTourHotels)
+        .where(inArray(schema.localTourHotels.id, hotelIds));
+    }
+    if (zoneIds.length > 0) {
+      await db
+        .delete(schema.localTourZoneTravelTimes)
+        .where(inArray(schema.localTourZoneTravelTimes.id, zoneIds));
+    }
+  });
+
+  test("complete desktop/mobile customization, multi-day conversion, pricing, enquiry submission & error recovery", async ({
+    page,
+  }, testInfo) => {
+    const isMobile = testInfo.project.name === "mobile";
+    await page.goto(`/local-tours/${pkgSlug}/configure`, {
+      waitUntil: "networkidle",
+    });
+
+    await expect(
+      page.getByRole("heading", { name: new RegExp(`Customize E2E Mumbai Customizer`) }),
+    ).toBeVisible();
+
+    // Verify no horizontal overflow
+    const hasOverflow = await page.evaluate(
+      () =>
+        document.documentElement.scrollWidth >
+        document.documentElement.clientWidth,
+    );
+    expect(hasOverflow).toBe(false);
+
+    // Wait for initial 1-day feasibility result (2 default attractions @ 120m = 1 day)
+    await expect(page.getByText("1 Day(s) • 0 Night(s)")).toBeVisible();
+
+    if (!isMobile) {
+      await page.screenshot({
+        path: path.join(SCREENSHOT_DIR, "01-attraction-selection.png"),
+        fullPage: false,
+      });
+    } else {
+      await page.screenshot({
+        path: path.join(SCREENSHOT_DIR, "09-mobile-customization.png"),
+        fullPage: true,
+      });
+      return; // Mobile layout & overflow verified
+    }
+
+    // Select E2E Spot 3 & 4 to trigger automatic 2-day conversion
+    for (const label of ["E2E Spot 3", "E2E Spot 4"]) {
+      const card = page
+        .locator("div", { hasText: label })
+        .filter({
+          has: page.locator('input[type="checkbox"]'),
+        })
+        .last();
+      await card.locator('input[type="checkbox"]').check();
+    }
+
+    await expect(page.getByText(/2 Day\(s\) • 1 Night\(s\)/i)).toBeVisible();
+    await page.screenshot({
+      path: path.join(SCREENSHOT_DIR, "03-two-day-conversion.png"),
+      fullPage: false,
+    });
+
+    // Confirm 2-day duration
+    await page.getByRole("button", { name: /Continue with 2-Day Tour/i }).click();
+    await expect(
+      page.getByRole("button", { name: /Extended Tour Confirmed/i }),
+    ).toBeVisible();
+
+    // Accommodation section is visible for 2-day tour
+    await expect(page.getByText(/5\. Accommodation Preference/i)).toBeVisible();
+    await page.screenshot({
+      path: path.join(SCREENSHOT_DIR, "06-accommodation-preferences.png"),
+      fullPage: false,
+    });
+
+    // Verify pricing breakdown is rendered
+    await expect(page.getByText("Indicative Price Breakdown")).toBeVisible();
+    await page.screenshot({
+      path: path.join(SCREENSHOT_DIR, "07-indicative-pricing.png"),
+      fullPage: false,
+    });
+
+    // Test immediate confirmation invalidation on pace change
+    await page.getByRole("button", { name: "relaxed" }).click();
+    await expect(
+      page.getByRole("button", { name: /Continue with \d+-Day Tour/i }),
+    ).toBeVisible();
+    await page
+      .getByRole("button", { name: /Continue with \d+-Day Tour/i })
+      .click();
+
+    // Fill customer details and submit tour enquiry
+    await page.getByPlaceholder("Full Name *").fill("E2E Pilot Tester");
+    await page.getByPlaceholder("Phone / WhatsApp Number *").fill("9876543210");
+    await page.getByRole("button", { name: "Submit Tour Enquiry" }).click();
+
+    await expect(
+      page.getByRole("heading", { name: "Customized Tour Enquiry Received" }),
+    ).toBeVisible();
+    await page.screenshot({
+      path: path.join(SCREENSHOT_DIR, "08-enquiry-confirmation.png"),
+      fullPage: false,
+    });
+
+    // Verify exactly 1 enquiry persisted in PostgreSQL
+    const db = getDb();
+    const rows = await db
+      .select()
+      .from(schema.localTourEnquiries)
+      .where(eq(schema.localTourEnquiries.packageId, pkgId));
+    expect(rows.length).toBe(1);
+    expect(rows[0]?.isCustomized).toBe(true);
+  });
+
+  test("preserves selections and shows recovery UI on evaluation error", async ({
+    page,
+  }, testInfo) => {
+    test.skip(testInfo.project.name === "mobile", "Run error recovery on desktop");
+
+    await page.route("**/api/trpc/localTour.evaluateCustomItinerary*", (route) =>
+      route.fulfill({
+        status: 500,
+        contentType: "application/json",
+        body: JSON.stringify({ error: { message: "Simulated server error" } }),
+      }),
+    );
+
+    await page.goto(`/local-tours/${pkgSlug}/configure`, {
+      waitUntil: "networkidle",
+    });
+
+    await expect(page.getByText("Could not update itinerary")).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "Retry Evaluation" }),
+    ).toBeVisible();
+  });
+});

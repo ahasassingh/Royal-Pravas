@@ -274,10 +274,22 @@ function buildDaySchedule(params: {
         lowConfidenceCount++;
       }
       const mins = leg.estimatedMinutes ?? 0;
+      const isNonRoadLeg =
+        prev.transportMode === "ferry_or_non_road" ||
+        attr.transportMode === "ferry_or_non_road";
+      if (isNonRoadLeg) {
+        lowConfidenceCount++;
+        warnings.push(
+          `Includes non-road/ferry transfer for ${attr.name}; driver waits at port and ferry tickets/timings require agency verification.`,
+        );
+      }
       if (mins > 0 || leg.isMissing) {
+        const driveMins = isNonRoadLeg ? 0 : mins;
         pushBlock({
           category: "local_travel",
-          title: `Travel: ${prev.zone} (${prev.name}) -> ${attr.zone} (${attr.name})`,
+          title: isNonRoadLeg
+            ? `Ferry / Non-Road Transfer: ${prev.zone} (${prev.name}) -> ${attr.zone} (${attr.name})`
+            : `Travel: ${prev.zone} (${prev.name}) -> ${attr.zone} (${attr.name})`,
           startMinute: cursor,
           endMinute: cursor + mins,
           durationMinutes: mins,
@@ -286,13 +298,13 @@ function buildDaySchedule(params: {
           toZone: attr.zone,
           travelEstimateSource: leg.source,
           travelEstimateMissing: leg.isMissing,
-          driverDrivingMinutes: mins,
+          driverDrivingMinutes: driveMins,
           driverDutyMinutes: mins,
           isQualifyingDriverRest: false,
           notes: leg.note,
         });
         cursor += mins;
-        continuousDrivingSinceRest += mins;
+        continuousDrivingSinceRest += driveMins;
       }
     }
 

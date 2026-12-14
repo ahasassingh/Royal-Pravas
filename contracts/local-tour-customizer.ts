@@ -544,6 +544,7 @@ export const feasibilityAttractionInputSchema = z.object({
   recommendedVisitTime: z.enum(RECOMMENDED_VISIT_TIMES).default("anytime"),
   walkingIntensity: z.enum(WALKING_INTENSITIES).default("moderate"),
   indicativeEntryFeePaise: z.number().int().min(0).nullable().optional(),
+  transportMode: z.enum(["road", "ferry_or_non_road"]).default("road"),
   isActive: z.boolean().default(true),
   revisionToken: z.string().trim().max(128).optional(),
 });

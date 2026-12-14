@@ -34,6 +34,7 @@ function makeAttraction(
     recommendedVisitTime: "anytime",
     walkingIntensity: "low",
     indicativeEntryFeePaise: 0,
+    transportMode: "road",
     isActive: true,
     revisionToken: "v1",
     ...overrides,
