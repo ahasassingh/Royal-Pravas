@@ -298,6 +298,43 @@ export default function LocalTourAttractionsManager({
       onError: (err) => toast.error(err.message),
     });
 
+  // Intercity corridor travel times (e.g. Pune -> Mumbai)
+  const [icOriginCity, setIcOriginCity] = useState("Pune");
+  const [icDestination, setIcDestination] = useState("Mumbai");
+  const [icEntryZone, setIcEntryZone] = useState("");
+  const [icMinutes, setIcMinutes] = useState("180");
+  const [icDistanceKm, setIcDistanceKm] = useState("150");
+  const [icSource, setIcSource] =
+    useState<TravelEstimateSource>("admin_configured");
+  const [icVerification, setIcVerification] =
+    useState<TravelVerificationStatus>("unverified");
+  const [icNotes, setIcNotes] = useState("");
+
+  const intercityTravelTimesQuery =
+    trpc.localTour.admin.listIntercityTravelTimes.useQuery({
+      destination: matrixDestFilter.trim() || undefined,
+    });
+
+  const upsertIntercityMutation =
+    trpc.localTour.admin.upsertIntercityTravelTime.useMutation({
+      onSuccess: async () => {
+        await utils.localTour.admin.listIntercityTravelTimes.invalidate();
+        toast.success("Intercity travel-time estimate saved.");
+        setIcEntryZone("");
+        setIcNotes("");
+      },
+      onError: (err) => toast.error(err.message),
+    });
+
+  const deleteIntercityMutation =
+    trpc.localTour.admin.deleteIntercityTravelTime.useMutation({
+      onSuccess: async () => {
+        await utils.localTour.admin.listIntercityTravelTimes.invalidate();
+        toast.success("Intercity travel-time entry deleted.");
+      },
+      onError: (err) => toast.error(err.message),
+    });
+
   const sameDestAttractions = (attractionsQuery.data ?? []).filter((a) =>
     pkgConfigQuery.data
       ? a.destinationKey === pkgConfigQuery.data.destinationKey
@@ -1392,6 +1429,156 @@ export default function LocalTourAttractionsManager({
                   type="button"
                   onClick={() =>
                     deleteTravelTimeMutation.mutate({ id: row.id })
+                  }
+                  className="p-1.5 rounded-lg bg-red-500/10 text-red-300"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            ))}
+          </div>
+
+          {/* INTERCITY CORRIDOR TRAVEL TIMES */}
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              upsertIntercityMutation.mutate({
+                originCity: icOriginCity,
+                destination: icDestination,
+                destinationEntryZone: icEntryZone.trim() || null,
+                estimatedMinutes: Number(icMinutes) || 180,
+                estimatedDistanceKm: icDistanceKm.trim()
+                  ? Number(icDistanceKm)
+                  : null,
+                estimateSource: icSource,
+                verificationStatus: icVerification,
+                notes: icNotes.trim() || null,
+              });
+            }}
+            className="bg-[#2B2D42]/40 border border-white/10 rounded-2xl p-5 space-y-4 mt-6"
+          >
+            <div>
+              <h3 className="text-sm font-bold text-white">
+                Intercity Corridor Travel Times (Origin City → Destination)
+              </h3>
+              <p className="text-xs text-gray-300 mt-0.5">
+                Configure outbound/return corridor travel times (e.g. Pune → Mumbai, or Pune → Mumbai entry zone) separately from intra-destination zone travel.
+              </p>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+              <input
+                type="text"
+                required
+                value={icOriginCity}
+                onChange={(e) => setIcOriginCity(e.target.value)}
+                placeholder="Origin city (e.g. Pune)"
+                className="bg-[#001233] border border-white/15 rounded-xl px-3 py-2 text-xs text-white"
+              />
+              <input
+                type="text"
+                required
+                value={icDestination}
+                onChange={(e) => setIcDestination(e.target.value)}
+                placeholder="Destination (e.g. Mumbai)"
+                className="bg-[#001233] border border-white/15 rounded-xl px-3 py-2 text-xs text-white"
+              />
+              <input
+                type="text"
+                value={icEntryZone}
+                onChange={(e) => setIcEntryZone(e.target.value)}
+                placeholder="Entry zone (optional, blank = city default)"
+                className="bg-[#001233] border border-white/15 rounded-xl px-3 py-2 text-xs text-white"
+              />
+              <input
+                type="number"
+                min={1}
+                max={2880}
+                required
+                value={icMinutes}
+                onChange={(e) => setIcMinutes(e.target.value)}
+                placeholder="Minutes"
+                className="bg-[#001233] border border-white/15 rounded-xl px-3 py-2 text-xs text-white"
+              />
+              <input
+                type="number"
+                min={0}
+                step="0.5"
+                value={icDistanceKm}
+                onChange={(e) => setIcDistanceKm(e.target.value)}
+                placeholder="Distance km (optional)"
+                className="bg-[#001233] border border-white/15 rounded-xl px-3 py-2 text-xs text-white"
+              />
+              <select
+                value={icSource}
+                onChange={(e) =>
+                  setIcSource(e.target.value as TravelEstimateSource)
+                }
+                className="bg-[#001233] border border-white/15 rounded-xl px-3 py-2 text-xs text-white"
+              >
+                {TRAVEL_ESTIMATE_SOURCES.map((s) => (
+                  <option key={s} value={s}>
+                    {s}
+                  </option>
+                ))}
+              </select>
+              <select
+                value={icVerification}
+                onChange={(e) =>
+                  setIcVerification(e.target.value as TravelVerificationStatus)
+                }
+                className="bg-[#001233] border border-white/15 rounded-xl px-3 py-2 text-xs text-white"
+              >
+                {TRAVEL_VERIFICATION_STATUSES.map((s) => (
+                  <option key={s} value={s}>
+                    {s}
+                  </option>
+                ))}
+              </select>
+              <input
+                type="text"
+                value={icNotes}
+                onChange={(e) => setIcNotes(e.target.value)}
+                placeholder="Corridor notes (e.g. Expressway toll route)"
+                className="md:col-span-2 bg-[#001233] border border-white/15 rounded-xl px-3 py-2 text-xs text-white"
+              />
+            </div>
+            <div className="flex justify-end">
+              <button
+                type="submit"
+                disabled={upsertIntercityMutation.isPending}
+                className="px-4 py-2 rounded-xl bg-[#FFD60A] text-[#001233] text-xs font-bold"
+              >
+                Save Intercity Travel Time
+              </button>
+            </div>
+          </form>
+
+          <div className="space-y-2">
+            {(intercityTravelTimesQuery.data ?? []).map((row) => (
+              <div
+                key={row.id}
+                className="flex flex-wrap items-center justify-between gap-2 bg-[#2B2D42]/30 border border-white/10 rounded-xl p-3.5 text-xs"
+              >
+                <div className="space-y-0.5">
+                  <p className="text-white font-semibold">
+                    <MapPin className="w-3 h-3 inline text-[#FFD60A] mr-1" />
+                    {row.originCity} → {row.destination}
+                    {row.destinationEntryZone
+                      ? ` (${row.destinationEntryZone})`
+                      : " (City Default)"}
+                  </p>
+                  <p className="text-gray-300">
+                    {row.estimatedMinutes} mins
+                    {row.estimatedDistanceKm
+                      ? ` • ~${row.estimatedDistanceKm} km`
+                      : ""}{" "}
+                    • {row.estimateSource} ({row.verificationStatus})
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    deleteIntercityMutation.mutate({ id: row.id })
                   }
                   className="p-1.5 rounded-lg bg-red-500/10 text-red-300"
                 >

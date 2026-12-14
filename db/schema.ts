@@ -1517,3 +1517,63 @@ export type LocalTourZoneTravelTime =
   typeof localTourZoneTravelTimes.$inferSelect;
 export type InsertLocalTourZoneTravelTime =
   typeof localTourZoneTravelTimes.$inferInsert;
+
+// Intercity corridor travel times (e.g., Pune -> Mumbai, optional destination entry zone)
+export const localTourIntercityTravelTimes = pgTable(
+  "local_tour_intercity_travel_times",
+  {
+    id: serial("id").primaryKey(),
+    originCity: varchar("origin_city", { length: 150 }).notNull(),
+    originCityKey: varchar("origin_city_key", { length: 120 }).notNull(),
+    destination: varchar("destination", { length: 150 }).notNull(),
+    destinationKey: varchar("destination_key", { length: 120 }).notNull(),
+    destinationEntryZone: varchar("destination_entry_zone", { length: 120 }),
+    destinationEntryZoneKey: varchar("destination_entry_zone_key", {
+      length: 120,
+    })
+      .notNull()
+      .default(""),
+    estimatedMinutes: integer("estimated_minutes").notNull(),
+    estimatedDistanceKm: numeric("estimated_distance_km", {
+      precision: 8,
+      scale: 2,
+    }),
+    estimateSource: varchar("estimate_source", { length: 40 })
+      .notNull()
+      .default("admin_configured"),
+    verificationStatus: varchar("verification_status", { length: 30 })
+      .notNull()
+      .default("unverified"),
+    lastVerifiedAt: date("last_verified_at"),
+    notes: text("notes"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at")
+      .defaultNow()
+      .notNull()
+      .$onUpdate(() => new Date()),
+  },
+  (table) => [
+    unique("uq_lt_intercity_travel_times_route").on(
+      table.originCityKey,
+      table.destinationKey,
+      table.destinationEntryZoneKey,
+    ),
+    index("idx_lt_intercity_travel_times_od").on(
+      table.originCityKey,
+      table.destinationKey,
+    ),
+    check(
+      "chk_lt_intercity_travel_times_mins",
+      sql`${table.estimatedMinutes} > 0 AND ${table.estimatedMinutes} <= 2880`,
+    ),
+    check(
+      "chk_lt_intercity_travel_times_dist",
+      sql`${table.estimatedDistanceKm} IS NULL OR ${table.estimatedDistanceKm} >= 0`,
+    ),
+  ],
+);
+
+export type LocalTourIntercityTravelTime =
+  typeof localTourIntercityTravelTimes.$inferSelect;
+export type InsertLocalTourIntercityTravelTime =
+  typeof localTourIntercityTravelTimes.$inferInsert;

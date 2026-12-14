@@ -133,6 +133,8 @@ export const driverConstraintsSchema = z
 
 export type DriverConstraints = z.infer<typeof driverConstraintsSchema>;
 
+export const DEFAULT_MAX_DURATION_DAYS = 5;
+
 export const localTourPlanningPolicySchema = z
   .object({
     comfortableDailyMinutes: z.number().int().min(120).max(840).default(480),
@@ -142,7 +144,6 @@ export const localTourPlanningPolicySchema = z
     lunchBreakMinutes: z.number().int().min(0).max(180).default(60),
     otherRestMinutes: z.number().int().min(0).max(180).default(30),
     trafficBufferPercent: z.number().int().min(0).max(100).default(20),
-    maxSupportedDurationDays: z.number().int().min(1).max(14).default(5),
     defaultTravelPace: z.enum(TRAVEL_PACES).default("balanced"),
     requireOvernightHotel: z.boolean().default(true),
     driverConstraints: driverConstraintsSchema.default({
@@ -447,4 +448,35 @@ export const updatePackagePlanningConfigSchema = z.object({
   isCustomizable: z.boolean(),
   maxDurationDays: z.number().int().min(1).max(14),
   planningPolicy: localTourPlanningPolicySchema,
+});
+
+export const upsertIntercityTravelTimeSchema = z.object({
+  originCity: z.string().trim().min(1, "Origin city is required").max(150),
+  destination: z.string().trim().min(1, "Destination is required").max(150),
+  destinationEntryZone: z.string().trim().max(120).nullable().optional(),
+  estimatedMinutes: z
+    .number()
+    .int()
+    .min(1, "Intercity travel minutes must be positive")
+    .max(2880),
+  estimatedDistanceKm: z
+    .number()
+    .min(0, "Estimated distance cannot be negative")
+    .max(5000)
+    .nullable()
+    .optional(),
+  estimateSource: z.enum(TRAVEL_ESTIMATE_SOURCES).default("admin_configured"),
+  verificationStatus: z
+    .enum(TRAVEL_VERIFICATION_STATUSES)
+    .default("unverified"),
+  lastVerifiedAt: z
+    .string()
+    .regex(ISO_DATE_RE, "Last verified date must be YYYY-MM-DD")
+    .nullable()
+    .optional(),
+  notes: z.string().trim().max(1000).nullable().optional(),
+});
+
+export const deleteIntercityTravelTimeSchema = z.object({
+  id: z.number().int().positive(),
 });

@@ -7,6 +7,7 @@ import { getDb } from "../../queries/connection.js";
 import {
   assignAttractionToPackageSchema,
   createAttractionSchema,
+  deleteIntercityTravelTimeSchema,
   mergeWithDefaultPlanningPolicy,
   normalizeDestinationKey,
   normalizeZoneKey,
@@ -14,6 +15,7 @@ import {
   updateAttractionSchema,
   updatePackageAttractionSchema,
   updatePackagePlanningConfigSchema,
+  upsertIntercityTravelTimeSchema,
   upsertZoneTravelTimeSchema,
 } from "../../../contracts/local-tour-customizer.js";
 
@@ -139,7 +141,10 @@ export const adminAttractionProcedures = {
     .mutation(async ({ input }) => {
       const db = getDb();
       const [existing] = await db
-        .select({ id: schema.localTourAttractions.id })
+        .select({
+          id: schema.localTourAttractions.id,
+          destinationKey: schema.localTourAttractions.destinationKey,
+        })
         .from(schema.localTourAttractions)
         .where(eq(schema.localTourAttractions.id, input.id))
         .limit(1);
@@ -153,6 +158,39 @@ export const adminAttractionProcedures = {
 
       const destinationKey = normalizeDestinationKey(input.destination);
       const zoneKey = normalizeZoneKey(input.zone);
+
+      if (destinationKey !== existing.destinationKey) {
+        const mappedPackages = await db
+          .select({
+            id: schema.localTourPackageAttractions.id,
+            packageTitle: schema.localTourPackages.title,
+            packageDestination: schema.localTourPackages.destination,
+            packageDestinationKey: schema.localTourPackages.destinationKey,
+          })
+          .from(schema.localTourPackageAttractions)
+          .innerJoin(
+            schema.localTourPackages,
+            eq(
+              schema.localTourPackageAttractions.packageId,
+              schema.localTourPackages.id,
+            ),
+          )
+          .where(eq(schema.localTourPackageAttractions.attractionId, input.id));
+
+        const conflict = mappedPackages.find((row) => {
+          const pkgDestKey =
+            row.packageDestinationKey ??
+            normalizeDestinationKey(row.packageDestination);
+          return pkgDestKey !== destinationKey;
+        });
+
+        if (conflict) {
+          throw new TRPCError({
+            code: "CONFLICT",
+            message: `Cannot change attraction destination to "${input.destination}" while it is mapped to package "${conflict.packageTitle}" (${conflict.packageDestination}). Unassign it from that package first.`,
+          });
+        }
+      }
 
       try {
         const [updated] = await db
@@ -636,6 +674,122 @@ export const adminAttractionProcedures = {
         throw new TRPCError({
           code: "NOT_FOUND",
           message: "Travel-time record not found.",
+        });
+      }
+      return { success: true };
+    }),
+
+  // =========================================================================
+  // INTERCITY CORRIDOR TRAVEL TIMES (E.G. PUNE -> MUMBAI)
+  // =========================================================================
+
+  listIntercityTravelTimes: localToursAdminQuery
+    .input(
+      z
+        .object({
+          originCity: z.string().trim().optional(),
+          destination: z.string().trim().optional(),
+        })
+        .optional(),
+    )
+    .query(async ({ input }) => {
+      const db = getDb();
+      const conditions = [];
+      if (input?.originCity) {
+        conditions.push(
+          eq(
+            schema.localTourIntercityTravelTimes.originCityKey,
+            normalizeDestinationKey(input.originCity),
+          ),
+        );
+      }
+      if (input?.destination) {
+        conditions.push(
+          eq(
+            schema.localTourIntercityTravelTimes.destinationKey,
+            normalizeDestinationKey(input.destination),
+          ),
+        );
+      }
+      return db
+        .select()
+        .from(schema.localTourIntercityTravelTimes)
+        .where(conditions.length > 0 ? and(...conditions) : undefined)
+        .orderBy(
+          asc(schema.localTourIntercityTravelTimes.originCity),
+          asc(schema.localTourIntercityTravelTimes.destination),
+          asc(schema.localTourIntercityTravelTimes.destinationEntryZoneKey),
+        );
+    }),
+
+  upsertIntercityTravelTime: localToursAdminQuery
+    .input(upsertIntercityTravelTimeSchema)
+    .mutation(async ({ input }) => {
+      const db = getDb();
+      const originCityKey = normalizeDestinationKey(input.originCity);
+      const destinationKey = normalizeDestinationKey(input.destination);
+      const cleanEntryZone = input.destinationEntryZone?.trim() || null;
+      const destinationEntryZoneKey = cleanEntryZone
+        ? normalizeZoneKey(cleanEntryZone)
+        : "";
+
+      const [saved] = await db
+        .insert(schema.localTourIntercityTravelTimes)
+        .values({
+          originCity: input.originCity,
+          originCityKey,
+          destination: input.destination,
+          destinationKey,
+          destinationEntryZone: cleanEntryZone,
+          destinationEntryZoneKey,
+          estimatedMinutes: input.estimatedMinutes,
+          estimatedDistanceKm:
+            input.estimatedDistanceKm != null
+              ? input.estimatedDistanceKm.toFixed(2)
+              : null,
+          estimateSource: input.estimateSource,
+          verificationStatus: input.verificationStatus,
+          lastVerifiedAt: input.lastVerifiedAt ?? null,
+          notes: input.notes ?? null,
+        })
+        .onConflictDoUpdate({
+          target: [
+            schema.localTourIntercityTravelTimes.originCityKey,
+            schema.localTourIntercityTravelTimes.destinationKey,
+            schema.localTourIntercityTravelTimes.destinationEntryZoneKey,
+          ],
+          set: {
+            originCity: input.originCity,
+            destination: input.destination,
+            destinationEntryZone: cleanEntryZone,
+            estimatedMinutes: input.estimatedMinutes,
+            estimatedDistanceKm:
+              input.estimatedDistanceKm != null
+                ? input.estimatedDistanceKm.toFixed(2)
+                : null,
+            estimateSource: input.estimateSource,
+            verificationStatus: input.verificationStatus,
+            lastVerifiedAt: input.lastVerifiedAt ?? null,
+            notes: input.notes ?? null,
+          },
+        })
+        .returning();
+
+      return saved!;
+    }),
+
+  deleteIntercityTravelTime: localToursAdminQuery
+    .input(deleteIntercityTravelTimeSchema)
+    .mutation(async ({ input }) => {
+      const db = getDb();
+      const deleted = await db
+        .delete(schema.localTourIntercityTravelTimes)
+        .where(eq(schema.localTourIntercityTravelTimes.id, input.id))
+        .returning({ id: schema.localTourIntercityTravelTimes.id });
+      if (!deleted[0]) {
+        throw new TRPCError({
+          code: "NOT_FOUND",
+          message: "Intercity travel-time record not found.",
         });
       }
       return { success: true };

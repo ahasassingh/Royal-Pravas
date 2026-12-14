@@ -249,6 +249,7 @@ describe.skipIf(!hasDatabaseUrl)(
     const createdPackageIds: number[] = [];
     const createdAttractionIds: number[] = [];
     const createdTravelTimeIds: number[] = [];
+    const createdIntercityIds: number[] = [];
     const suffix = `${Date.now()}-${Math.floor(Math.random() * 10000)}`;
 
     afterAll(async () => {
@@ -267,6 +268,11 @@ describe.skipIf(!hasDatabaseUrl)(
         await db
           .delete(schema.localTourZoneTravelTimes)
           .where(inArray(schema.localTourZoneTravelTimes.id, createdTravelTimeIds));
+      }
+      if (createdIntercityIds.length > 0) {
+        await db
+          .delete(schema.localTourIntercityTravelTimes)
+          .where(inArray(schema.localTourIntercityTravelTimes.id, createdIntercityIds));
       }
       if (createdPackageIds.length > 0) {
         await db
@@ -506,7 +512,65 @@ describe.skipIf(!hasDatabaseUrl)(
       expect(reverseRow?.estimatedMinutes).toBe(60);
       expect(missingRow).toBeUndefined();
 
-      // 10. Confirm fixed packages remain intact & non-customizable
+      // 10. Destination consistency after updates (Item B)
+      await expect(
+        adminCaller.admin.updateAttraction({
+          id: gateway.id,
+          name: gateway.name,
+          shortDescription: gateway.shortDescription,
+          images: gateway.images ?? [],
+          destination: "Pune",
+          zone: gateway.zone,
+          estimatedVisitMinutes: gateway.estimatedVisitMinutes,
+          openingHoursMode: "open_24_hours",
+          weeklyClosureDays: [],
+          category: "heritage",
+          walkingIntensity: "low",
+          recommendedVisitTime: "morning",
+          isActive: true,
+        }),
+      ).rejects.toThrow(/mapped to package/i);
+
+      await expect(
+        adminCaller.admin.updatePackage({
+          id: pkgMumbaiA.id,
+          destination: "Pune",
+        }),
+      ).rejects.toThrow(/mapped to this package/i);
+
+      // 11. Single authoritative maxDurationDays (Item C)
+      expect(
+        "maxSupportedDurationDays" in DEFAULT_LOCAL_TOUR_PLANNING_POLICY,
+      ).toBe(false);
+
+      // 12. Intercity corridor travel times (Item D)
+      const icDefault = await adminCaller.admin.upsertIntercityTravelTime({
+        originCity: `Pune ${suffix}`,
+        destination: "Mumbai",
+        destinationEntryZone: null,
+        estimatedMinutes: 185,
+        estimatedDistanceKm: 150,
+      });
+      createdIntercityIds.push(icDefault.id);
+
+      const icPanvel = await adminCaller.admin.upsertIntercityTravelTime({
+        originCity: `Pune ${suffix}`,
+        destination: "Mumbai",
+        destinationEntryZone: "Panvel",
+        estimatedMinutes: 135,
+        estimatedDistanceKm: 112,
+      });
+      createdIntercityIds.push(icPanvel.id);
+
+      const icRows = await adminCaller.admin.listIntercityTravelTimes({
+        originCity: `Pune ${suffix}`,
+        destination: "Mumbai",
+      });
+      expect(icRows.length).toBe(2);
+      expect(icRows.find((r) => r.destinationEntryZoneKey === "")?.estimatedMinutes).toBe(185);
+      expect(icRows.find((r) => r.destinationEntryZoneKey === "panvel")?.estimatedMinutes).toBe(135);
+
+      // 13. Confirm fixed packages remain intact & non-customizable
       const existingFixed = await db
         .select({
           id: schema.localTourPackages.id,
@@ -516,7 +580,7 @@ describe.skipIf(!hasDatabaseUrl)(
         .where(eq(schema.localTourPackages.id, pkgPuneFixed.id));
       expect(existingFixed[0]?.isCustomizable).toBe(false);
       },
-      30000,
+      45000,
     );
   },
 );

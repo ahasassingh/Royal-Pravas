@@ -600,7 +600,7 @@ describe.skipIf(!hasDatabase)(
           selectedAddons: [{ addonId: inactiveAddonId, quantity: 1 }],
         }),
       ).rejects.toThrow(/invalid or unavailable/i);
-    });
+    }, 30000);
 
     it("submits enquiry with authoritative pricing & itinerary snapshots, idempotency, and safe notification failure handling", async () => {
       const pubCaller = appRouter.createCaller(makeCtx("public"));

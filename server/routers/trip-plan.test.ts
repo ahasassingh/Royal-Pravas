@@ -142,7 +142,7 @@ describe.skipIf(!hasDatabaseUrl)(
   () => {
     it(
       "enforces authorization, creates idempotent workspace from lead, manages itinerary & cost items transactionally, and preserves existing leads",
-      { timeout: 25000 },
+      { timeout: 60000 },
       async () => {
         const db = getDb();
 

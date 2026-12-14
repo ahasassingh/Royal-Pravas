@@ -1,6 +1,7 @@
 import { TRPCError } from "@trpc/server";
 import { and, asc, desc, eq, ilike, inArray, ne, or } from "drizzle-orm";
 import * as schema from "../../../db/schema.js";
+import { normalizeDestinationKey } from "../../../contracts/local-tour-customizer.js";
 import { localToursAdminQuery } from "../../middleware.js";
 import { getDb } from "../../queries/connection.js";
 import {
@@ -235,6 +236,7 @@ export const adminPackageProcedures = {
             slug: input.slug,
             departureCity: input.departureCity,
             destination: input.destination,
+            destinationKey: normalizeDestinationKey(input.destination),
             shortDescription: input.shortDescription ?? null,
             description: input.description ?? null,
             durationDays: input.durationDays,
@@ -290,9 +292,50 @@ export const adminPackageProcedures = {
           }
         }
 
+        let nextDestinationKey: string | undefined;
+        if (fields.destination !== undefined) {
+          nextDestinationKey = normalizeDestinationKey(fields.destination);
+          const conflictingMappings = await db
+            .select({
+              id: schema.localTourPackageAttractions.id,
+              attractionName: schema.localTourAttractions.name,
+              attractionDestination: schema.localTourAttractions.destination,
+            })
+            .from(schema.localTourPackageAttractions)
+            .innerJoin(
+              schema.localTourAttractions,
+              eq(
+                schema.localTourPackageAttractions.attractionId,
+                schema.localTourAttractions.id,
+              ),
+            )
+            .where(
+              and(
+                eq(schema.localTourPackageAttractions.packageId, id),
+                ne(
+                  schema.localTourAttractions.destinationKey,
+                  nextDestinationKey,
+                ),
+              ),
+            )
+            .limit(1);
+
+          if (conflictingMappings[0]) {
+            throw new TRPCError({
+              code: "CONFLICT",
+              message: `Cannot change package destination to "${fields.destination}" while attraction "${conflictingMappings[0].attractionName}" (${conflictingMappings[0].attractionDestination}) is mapped to this package. Remove mismatched attraction mappings first.`,
+            });
+          }
+        }
+
         const updated = await db
           .update(schema.localTourPackages)
-          .set(fields)
+          .set({
+            ...fields,
+            ...(nextDestinationKey !== undefined
+              ? { destinationKey: nextDestinationKey }
+              : {}),
+          })
           .where(eq(schema.localTourPackages.id, id))
           .returning();
 
