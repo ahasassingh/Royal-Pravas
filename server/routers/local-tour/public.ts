@@ -142,6 +142,16 @@ async function requireActivePackage(
   }
 }
 
+function assertCustomizerEnabled() {
+  if (process.env.LOCAL_TOUR_CUSTOMIZER_DISABLED === "true") {
+    throw new TRPCError({
+      code: "PRECONDITION_FAILED",
+      message:
+        "Customized local tour planning is temporarily unavailable. Please enquire using our standard fixed packages.",
+    });
+  }
+}
+
 export const localTourPublicProcedures = {
   list: publicQuery
     .input(listPublicPackagesInput)
@@ -753,6 +763,7 @@ export const localTourPublicProcedures = {
   evaluateCustomItinerary: publicQuery
     .input(evaluateCustomItineraryInputSchema)
     .query(async ({ input, ctx }): Promise<PublicFeasibilityResult> => {
+      assertCustomizerEnabled();
       const totalStartedAt = performance.now();
       const rl = await checkPublicRateLimit({
         namespace: "lt_eval",
@@ -1167,6 +1178,7 @@ export const localTourPublicProcedures = {
   calculateCustomPrice: publicQuery
     .input(calculateCustomPriceInputSchema)
     .query(async ({ input, ctx }): Promise<CustomPricingResult> => {
+      assertCustomizerEnabled();
       const rl = await checkPublicRateLimit({
         namespace: "lt_eval",
         req: ctx.req,
@@ -1186,6 +1198,7 @@ export const localTourPublicProcedures = {
   submitCustomEnquiry: publicQuery
     .input(submitCustomEnquiryInputSchema)
     .mutation(async ({ input, ctx }) => {
+      assertCustomizerEnabled();
       const rl = await checkPublicRateLimit({
         namespace: "lt_submit",
         req: ctx.req,
@@ -1374,6 +1387,8 @@ export const localTourPublicProcedures = {
               >,
               idempotencyKey: input.idempotencyKey,
               idempotencyPayloadHash: payloadHash,
+              notificationStatus: "pending",
+              notificationError: null,
               message: input.message?.trim() || null,
               status: "new",
             })
@@ -1395,6 +1410,16 @@ export const localTourPublicProcedures = {
             )
             .limit(1);
           if (raceRow) {
+            if (
+              raceRow.idempotencyPayloadHash &&
+              raceRow.idempotencyPayloadHash !== payloadHash
+            ) {
+              throw new TRPCError({
+                code: "CONFLICT",
+                message:
+                  "This submission reference was already used with different trip details. Please refresh and submit again.",
+              });
+            }
             return {
               enquiryId: raceRow.id,
               status: raceRow.status,

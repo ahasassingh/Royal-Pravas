@@ -1,10 +1,12 @@
 import { TRPCError } from "@trpc/server";
-import { and, desc, eq, ilike, or, sql } from "drizzle-orm";
+import { and, desc, eq, ilike, inArray, or, sql } from "drizzle-orm";
+import { z } from "zod";
 import * as schema from "../../../db/schema.js";
 import type {
   LocalTourItinerarySnapshot,
   LocalTourPricingSnapshot,
 } from "../../../db/schema.js";
+import { notifier } from "../../lib/notifier.js";
 import { localToursAdminQuery } from "../../middleware.js";
 import { getDb } from "../../queries/connection.js";
 import { escapeIlikePattern, handleLocalTourDbError } from "./errors.js";
@@ -723,5 +725,186 @@ export const adminEnquiryAndBookingProcedures = {
       } catch (err) {
         handleLocalTourDbError(err, "Failed to update booking request.");
       }
+    }),
+
+  retryCustomEnquiryNotification: localToursAdminQuery
+    .input(enquiryIdInput)
+    .mutation(async ({ input }) => {
+      const db = getDb();
+
+      // Atomic conditional claim prevents concurrent retry races from sending duplicates
+      const claimed = await db
+        .update(schema.localTourEnquiries)
+        .set({
+          notificationStatus: "sending",
+          notificationError: null,
+          updatedAt: new Date(),
+        })
+        .where(
+          and(
+            eq(schema.localTourEnquiries.id, input.id),
+            inArray(schema.localTourEnquiries.notificationStatus, [
+              "pending",
+              "failed",
+            ]),
+          ),
+        )
+        .returning();
+
+      const enquiry = claimed[0];
+      if (!enquiry) {
+        const [existing] = await db
+          .select({
+            id: schema.localTourEnquiries.id,
+            notificationStatus: schema.localTourEnquiries.notificationStatus,
+          })
+          .from(schema.localTourEnquiries)
+          .where(eq(schema.localTourEnquiries.id, input.id))
+          .limit(1);
+
+        if (!existing) {
+          throw new TRPCError({
+            code: "NOT_FOUND",
+            message: "Local tour enquiry not found.",
+          });
+        }
+        if (existing.notificationStatus === "sent") {
+          return {
+            status: "already_sent" as const,
+            enquiryId: existing.id,
+            notificationStatus: "sent" as const,
+          };
+        }
+        throw new TRPCError({
+          code: "CONFLICT",
+          message:
+            "Notification dispatch is already in progress for this enquiry.",
+        });
+      }
+
+      const [pkg] = await db
+        .select({ title: schema.localTourPackages.title })
+        .from(schema.localTourPackages)
+        .where(eq(schema.localTourPackages.id, enquiry.packageId))
+        .limit(1);
+
+      let vehicleName = "To be confirmed";
+      if (enquiry.selectedVehicleId) {
+        const [veh] = await db
+          .select({ name: schema.localTourVehicles.name })
+          .from(schema.localTourVehicles)
+          .where(eq(schema.localTourVehicles.id, enquiry.selectedVehicleId))
+          .limit(1);
+        if (veh) vehicleName = veh.name;
+      }
+
+      try {
+        await notifier.notifyAdminLocalTourEnquiry({
+          enquiryId: enquiry.id,
+          customerName: enquiry.customerName,
+          phone: enquiry.phone,
+          email: enquiry.email,
+          packageTitle: pkg?.title
+            ? enquiry.isCustomized
+              ? `${pkg.title} (Customized ${enquiry.recommendedDays ?? 1}D/${enquiry.recommendedNights ?? 0}N)`
+              : pkg.title
+            : `Local Tour #${enquiry.packageId}`,
+          vehicleName,
+          travelDate: enquiry.travelDate ?? "TBD",
+          returnDate: enquiry.returnDate ?? enquiry.travelDate ?? "TBD",
+          passengerCount:
+            enquiry.passengerCount ??
+            (enquiry.adults ?? 0) + (enquiry.children ?? 0),
+          pickupLocation: enquiry.pickupLocation ?? "TBD",
+          indicativePricePaise: enquiry.indicativePricePaise ?? 0,
+        });
+
+        await db
+          .update(schema.localTourEnquiries)
+          .set({
+            notificationStatus: "sent",
+            notificationError: null,
+            updatedAt: new Date(),
+          })
+          .where(eq(schema.localTourEnquiries.id, enquiry.id));
+
+        return {
+          status: "sent" as const,
+          enquiryId: enquiry.id,
+          notificationStatus: "sent" as const,
+        };
+      } catch (notifyErr) {
+        const errMsg =
+          notifyErr instanceof Error ? notifyErr.message : String(notifyErr);
+        await db
+          .update(schema.localTourEnquiries)
+          .set({
+            notificationStatus: "failed",
+            notificationError: errMsg.slice(0, 1000),
+            updatedAt: new Date(),
+          })
+          .where(eq(schema.localTourEnquiries.id, enquiry.id));
+
+        throw new TRPCError({
+          code: "INTERNAL_SERVER_ERROR",
+          message: `Notification retry failed: ${errMsg}`,
+        });
+      }
+    }),
+
+  saveAgencyCustomRevision: localToursAdminQuery
+    .input(
+      z.object({
+        id: z.number().int().positive(),
+        agencyRevisionNotes: z.string().trim().max(4000).nullable().optional(),
+        agencyRevisedItinerarySnapshot: z
+          .record(z.string(), z.unknown())
+          .nullable()
+          .optional(),
+      }),
+    )
+    .mutation(async ({ input }) => {
+      const db = getDb();
+      const [existing] = await db
+        .select({
+          id: schema.localTourEnquiries.id,
+          isCustomized: schema.localTourEnquiries.isCustomized,
+        })
+        .from(schema.localTourEnquiries)
+        .where(eq(schema.localTourEnquiries.id, input.id))
+        .limit(1);
+
+      if (!existing) {
+        throw new TRPCError({
+          code: "NOT_FOUND",
+          message: "Local tour enquiry not found.",
+        });
+      }
+      if (!existing.isCustomized) {
+        throw new TRPCError({
+          code: "BAD_REQUEST",
+          message:
+            "Agency custom itinerary revisions only apply to customized enquiries.",
+        });
+      }
+
+      const updates: Partial<typeof schema.localTourEnquiries.$inferInsert> = {
+        updatedAt: new Date(),
+      };
+      if (input.agencyRevisionNotes !== undefined) {
+        updates.agencyRevisionNotes = input.agencyRevisionNotes;
+      }
+      if (input.agencyRevisedItinerarySnapshot !== undefined) {
+        updates.agencyRevisedItinerarySnapshot =
+          input.agencyRevisedItinerarySnapshot;
+      }
+
+      const updated = await db
+        .update(schema.localTourEnquiries)
+        .set(updates)
+        .where(eq(schema.localTourEnquiries.id, input.id))
+        .returning();
+
+      return updated[0];
     }),
 };

@@ -53,6 +53,8 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+let lastAiRateLimitCleanupMs = 0;
+
 export async function checkAiRateLimit(
   adminKey: string,
   options?: {
@@ -95,9 +97,12 @@ export async function checkAiRateLimit(
         elapsedMs: sql<number>`GREATEST(0, FLOOR(EXTRACT(EPOCH FROM (${nowIso}::timestamp - ${schema.aiRateLimits.windowStart})) * 1000))::int`,
       });
 
-    await db
-      .delete(schema.aiRateLimits)
-      .where(sql`${schema.aiRateLimits.windowStart} < ${retentionCutoff.toISOString()}::timestamp`);
+    if (nowMs - lastAiRateLimitCleanupMs >= 60_000) {
+      lastAiRateLimitCleanupMs = nowMs;
+      await db
+        .delete(schema.aiRateLimits)
+        .where(sql`${schema.aiRateLimits.windowStart} < ${retentionCutoff.toISOString()}::timestamp`);
+    }
 
     const record = rows[0];
     if (!record) {
@@ -122,9 +127,13 @@ export async function checkAiRateLimit(
     if (err instanceof TRPCError) {
       throw err;
     }
+    const causeMsg =
+      err instanceof Error && "cause" in err && err.cause instanceof Error
+        ? ` | cause=${err.cause.message}`
+        : "";
     console.error(
       "[AI RATE LIMIT] Database check failed:",
-      err instanceof Error ? err.message : "unknown error",
+      (err instanceof Error ? err.message : "unknown error") + causeMsg,
     );
     throw new TRPCError({
       code: "INTERNAL_SERVER_ERROR",

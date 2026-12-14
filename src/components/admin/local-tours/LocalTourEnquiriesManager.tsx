@@ -63,6 +63,7 @@ export default function LocalTourEnquiriesManager({
     useState<AcceptanceMethod>("whatsapp");
   const [rejectionReason, setRejectionReason] = useState("");
   const [adminNotes, setAdminNotes] = useState("");
+  const [agencyRevisionNotes, setAgencyRevisionNotes] = useState("");
   const [bookingIdempotencyKey, setBookingIdempotencyKey] = useState("");
 
   const { data: enquiryPage, isLoading } =
@@ -119,6 +120,30 @@ export default function LocalTourEnquiriesManager({
       onError: (err) => toast.error(err.message),
     });
 
+  const retryNotification =
+    trpc.localTour.admin.retryCustomEnquiryNotification.useMutation({
+      onSuccess: async (res) => {
+        toast.success(
+          res.status === "already_sent"
+            ? "Notification was already sent."
+            : "Enquiry notification sent.",
+        );
+        await invalidateEnquiries();
+      },
+      onError: (err) => toast.error(err.message),
+    });
+
+  const saveAgencyRevision =
+    trpc.localTour.admin.saveAgencyCustomRevision.useMutation({
+      onSuccess: async () => {
+        toast.success(
+          "Agency revision saved separately (customer snapshot preserved).",
+        );
+        await invalidateEnquiries();
+      },
+      onError: (err) => toast.error(err.message),
+    });
+
   const openDetail = (item: NonNullable<typeof enquiryPage>["items"][number]) => {
     setSelectedId(item.id);
     setEditStatus(
@@ -137,6 +162,10 @@ export default function LocalTourEnquiriesManager({
     setAcceptanceMethod(item.quoteAcceptanceMethod ?? "whatsapp");
     setRejectionReason(item.quoteRejectionReason ?? "");
     setAdminNotes(item.adminNotes ?? "");
+    setAgencyRevisionNotes(
+      (item as { agencyRevisionNotes?: string | null }).agencyRevisionNotes ??
+        "",
+    );
     setBookingIdempotencyKey(`convert-enq-${item.id}`);
   };
 
@@ -519,6 +548,63 @@ export default function LocalTourEnquiriesManager({
                           </div>
                         </div>
                       )}
+                    <div className="pt-2 border-t border-white/10 flex flex-wrap items-center justify-between gap-2">
+                      <div className="text-[#CED0CE]">
+                        Notification Status:{" "}
+                        <strong className="text-[#F7FFF7] uppercase">
+                          {selectedEnquiry.notificationStatus ?? "pending"}
+                        </strong>
+                        {selectedEnquiry.notificationError && (
+                          <span className="ml-2 text-rose-300">
+                            ({selectedEnquiry.notificationError})
+                          </span>
+                        )}
+                      </div>
+                      {(selectedEnquiry.notificationStatus === "pending" ||
+                        selectedEnquiry.notificationStatus === "failed" ||
+                        !selectedEnquiry.notificationStatus) && (
+                        <button
+                          type="button"
+                          disabled={retryNotification.isPending}
+                          onClick={() =>
+                            retryNotification.mutate({ id: selectedEnquiry.id })
+                          }
+                          className="px-3 py-1 rounded-lg bg-[#FFD60A]/15 border border-[#FFD60A]/40 text-[#FFD60A] hover:bg-[#FFD60A]/25 disabled:opacity-50"
+                        >
+                          {retryNotification.isPending
+                            ? "Retrying..."
+                            : "Retry Notification"}
+                        </button>
+                      )}
+                    </div>
+                    <div className="pt-2 border-t border-white/10 space-y-2">
+                      <label className="block text-[#F7FFF7] font-semibold">
+                        Agency Revision Notes (stored separately; customer snapshot stays immutable)
+                      </label>
+                      <textarea
+                        rows={2}
+                        value={agencyRevisionNotes}
+                        onChange={(e) => setAgencyRevisionNotes(e.target.value)}
+                        placeholder="Record internal agency adjustments to day sequence, timings, or supplier notes..."
+                        className="w-full rounded-lg bg-[#001233]/80 border border-white/15 px-3 py-2 text-xs text-[#F7FFF7]"
+                      />
+                      <button
+                        type="button"
+                        disabled={saveAgencyRevision.isPending}
+                        onClick={() =>
+                          saveAgencyRevision.mutate({
+                            id: selectedEnquiry.id,
+                            agencyRevisionNotes:
+                              agencyRevisionNotes.trim() || null,
+                          })
+                        }
+                        className="px-3 py-1 rounded-lg bg-white/10 border border-white/20 text-[#F7FFF7] hover:bg-white/20 disabled:opacity-50"
+                      >
+                        {saveAgencyRevision.isPending
+                          ? "Saving Revision..."
+                          : "Save Agency Revision"}
+                      </button>
+                    </div>
                   </div>
                 )}
 

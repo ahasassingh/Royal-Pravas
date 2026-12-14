@@ -246,7 +246,6 @@ test.describe("Phase LT-C5 Local Tours Customizer E2E", () => {
         path: path.join(SCREENSHOT_DIR, "09-mobile-customization.png"),
         fullPage: true,
       });
-      return; // Mobile layout & overflow verified
     }
 
     // Select E2E Spot 3 & 4 to trigger automatic 2-day conversion
@@ -261,10 +260,12 @@ test.describe("Phase LT-C5 Local Tours Customizer E2E", () => {
     }
 
     await expect(page.getByText(/2 Day\(s\) • 1 Night\(s\)/i)).toBeVisible();
-    await page.screenshot({
-      path: path.join(SCREENSHOT_DIR, "03-two-day-conversion.png"),
-      fullPage: false,
-    });
+    if (!isMobile) {
+      await page.screenshot({
+        path: path.join(SCREENSHOT_DIR, "03-two-day-conversion.png"),
+        fullPage: false,
+      });
+    }
 
     // Confirm 2-day duration
     await page.getByRole("button", { name: /Continue with 2-Day Tour/i }).click();
@@ -274,29 +275,44 @@ test.describe("Phase LT-C5 Local Tours Customizer E2E", () => {
 
     // Accommodation section is visible for 2-day tour
     await expect(page.getByText(/5\. Accommodation Preference/i)).toBeVisible();
-    await page.screenshot({
-      path: path.join(SCREENSHOT_DIR, "06-accommodation-preferences.png"),
-      fullPage: false,
-    });
+    if (!isMobile) {
+      await page.screenshot({
+        path: path.join(SCREENSHOT_DIR, "06-accommodation-preferences.png"),
+        fullPage: false,
+      });
+    }
 
     // Verify pricing breakdown is rendered
     await expect(page.getByText("Indicative Price Breakdown")).toBeVisible();
-    await page.screenshot({
-      path: path.join(SCREENSHOT_DIR, "07-indicative-pricing.png"),
-      fullPage: false,
-    });
+    if (!isMobile) {
+      await page.screenshot({
+        path: path.join(SCREENSHOT_DIR, "07-indicative-pricing.png"),
+        fullPage: false,
+      });
+    }
 
     // Test immediate confirmation invalidation on pace change
-    await page.getByRole("button", { name: "relaxed" }).click();
+    await Promise.all([
+      page.waitForResponse(
+        (res) =>
+          res.url().includes("localTour.evaluateCustomItinerary") &&
+          res.status() === 200,
+      ),
+      page.getByRole("button", { name: "relaxed" }).click(),
+    ]);
     await expect(
       page.getByRole("button", { name: /Continue with \d+-Day Tour/i }),
     ).toBeVisible();
     await page
       .getByRole("button", { name: /Continue with \d+-Day Tour/i })
       .click();
+    await expect(
+      page.getByRole("button", { name: /Extended Tour Confirmed/i }),
+    ).toBeVisible();
 
     // Fill customer details and submit tour enquiry
-    await page.getByPlaceholder("Full Name *").fill("E2E Pilot Tester");
+    const customerName = isMobile ? "E2E Mobile Tester" : "E2E Pilot Tester";
+    await page.getByPlaceholder("Full Name *").fill(customerName);
     await page.getByPlaceholder("Phone / WhatsApp Number *").fill("9876543210");
     await page.getByRole("button", { name: "Submit Tour Enquiry" }).click();
 
@@ -304,18 +320,24 @@ test.describe("Phase LT-C5 Local Tours Customizer E2E", () => {
       page.getByRole("heading", { name: "Customized Tour Enquiry Received" }),
     ).toBeVisible();
     await page.screenshot({
-      path: path.join(SCREENSHOT_DIR, "08-enquiry-confirmation.png"),
+      path: path.join(
+        SCREENSHOT_DIR,
+        isMobile
+          ? "10-mobile-enquiry-confirmation.png"
+          : "08-enquiry-confirmation.png",
+      ),
       fullPage: false,
     });
 
-    // Verify exactly 1 enquiry persisted in PostgreSQL
+    // Verify enquiry persisted in PostgreSQL
     const db = getDb();
     const rows = await db
       .select()
       .from(schema.localTourEnquiries)
       .where(eq(schema.localTourEnquiries.packageId, pkgId));
-    expect(rows.length).toBe(1);
-    expect(rows[0]?.isCustomized).toBe(true);
+    const matching = rows.filter((r) => r.customerName === customerName);
+    expect(matching.length).toBe(1);
+    expect(matching[0]?.isCustomized).toBe(true);
   });
 
   test("preserves selections and shows recovery UI on evaluation error", async ({
