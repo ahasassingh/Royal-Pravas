@@ -7,6 +7,7 @@ export type AdminTabId =
   | "lt_packages"
   | "lt_vehicles"
   | "lt_itineraries"
+  | "lt_attractions"
   | "lt_hotels"
   | "lt_addons"
   | "lt_pricing"
@@ -20,6 +21,7 @@ export type LocalToursTabId =
   | "lt_packages"
   | "lt_vehicles"
   | "lt_itineraries"
+  | "lt_attractions"
   | "lt_hotels"
   | "lt_addons"
   | "lt_pricing"
@@ -61,6 +63,7 @@ export function getVisibleAdminTabIds(user?: AdminUserLike | null): AdminTabId[]
       "lt_packages",
       "lt_vehicles",
       "lt_itineraries",
+      "lt_attractions",
       "lt_hotels",
       "lt_addons",
       "lt_pricing",

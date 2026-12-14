@@ -1,0 +1,643 @@
+import { z } from "zod";
+import { and, asc, eq, ilike, or } from "drizzle-orm";
+import { TRPCError } from "@trpc/server";
+import * as schema from "../../../db/schema.js";
+import { localToursAdminQuery } from "../../middleware.js";
+import { getDb } from "../../queries/connection.js";
+import {
+  assignAttractionToPackageSchema,
+  createAttractionSchema,
+  mergeWithDefaultPlanningPolicy,
+  normalizeDestinationKey,
+  normalizeZoneKey,
+  reorderPackageAttractionsSchema,
+  updateAttractionSchema,
+  updatePackageAttractionSchema,
+  updatePackagePlanningConfigSchema,
+  upsertZoneTravelTimeSchema,
+} from "../../../contracts/local-tour-customizer.js";
+
+function isUniqueConstraintError(err: unknown): boolean {
+  if (!err || typeof err !== "object") return false;
+  const candidate = err as { code?: unknown; cause?: { code?: unknown } };
+  return candidate.code === "23505" || candidate.cause?.code === "23505";
+}
+
+function isForeignKeyConstraintError(err: unknown): boolean {
+  if (!err || typeof err !== "object") return false;
+  const candidate = err as { code?: unknown; cause?: { code?: unknown } };
+  return candidate.code === "23503" || candidate.cause?.code === "23503";
+}
+
+export const adminAttractionProcedures = {
+  // =========================================================================
+  // DESTINATION-LEVEL ATTRACTION CATALOGUE
+  // =========================================================================
+
+  listAttractions: localToursAdminQuery
+    .input(
+      z
+        .object({
+          destination: z.string().trim().optional(),
+          search: z.string().trim().optional(),
+          includeInactive: z.boolean().default(true),
+        })
+        .optional(),
+    )
+    .query(async ({ input }) => {
+      const db = getDb();
+      const conditions = [];
+
+      if (input?.destination) {
+        conditions.push(
+          eq(
+            schema.localTourAttractions.destinationKey,
+            normalizeDestinationKey(input.destination),
+          ),
+        );
+      }
+      if (input && !input.includeInactive) {
+        conditions.push(eq(schema.localTourAttractions.isActive, true));
+      }
+      if (input?.search && input.search.trim().length > 0) {
+        const term = `%${input.search.trim()}%`;
+        conditions.push(
+          or(
+            ilike(schema.localTourAttractions.name, term),
+            ilike(schema.localTourAttractions.zone, term),
+            ilike(schema.localTourAttractions.destination, term),
+          ),
+        );
+      }
+
+      return db
+        .select()
+        .from(schema.localTourAttractions)
+        .where(conditions.length > 0 ? and(...conditions) : undefined)
+        .orderBy(
+          asc(schema.localTourAttractions.destination),
+          asc(schema.localTourAttractions.zone),
+          asc(schema.localTourAttractions.name),
+        );
+    }),
+
+  createAttraction: localToursAdminQuery
+    .input(createAttractionSchema)
+    .mutation(async ({ input }) => {
+      const db = getDb();
+      const destinationKey = normalizeDestinationKey(input.destination);
+      const zoneKey = normalizeZoneKey(input.zone);
+
+      try {
+        const [created] = await db
+          .insert(schema.localTourAttractions)
+          .values({
+            destination: input.destination,
+            destinationKey,
+            name: input.name,
+            shortDescription: input.shortDescription,
+            images: input.images,
+            zone: input.zone,
+            zoneKey,
+            latitude:
+              input.latitude != null ? input.latitude.toFixed(6) : null,
+            longitude:
+              input.longitude != null ? input.longitude.toFixed(6) : null,
+            estimatedVisitMinutes: input.estimatedVisitMinutes,
+            openingHoursMode: input.openingHoursMode,
+            openingTime:
+              input.openingHoursMode === "fixed_hours"
+                ? (input.openingTime ?? null)
+                : null,
+            closingTime:
+              input.openingHoursMode === "fixed_hours"
+                ? (input.closingTime ?? null)
+                : null,
+            weeklyClosureDays: input.weeklyClosureDays,
+            indicativeEntryFeePaise: input.indicativeEntryFeePaise ?? null,
+            category: input.category,
+            accessibilityInfo: input.accessibilityInfo ?? null,
+            walkingIntensity: input.walkingIntensity,
+            recommendedVisitTime: input.recommendedVisitTime,
+            isActive: input.isActive,
+          })
+          .returning();
+        return created!;
+      } catch (err) {
+        if (isUniqueConstraintError(err)) {
+          throw new TRPCError({
+            code: "CONFLICT",
+            message: `An attraction named "${input.name}" already exists for ${input.destination}.`,
+          });
+        }
+        throw err;
+      }
+    }),
+
+  updateAttraction: localToursAdminQuery
+    .input(updateAttractionSchema)
+    .mutation(async ({ input }) => {
+      const db = getDb();
+      const [existing] = await db
+        .select({ id: schema.localTourAttractions.id })
+        .from(schema.localTourAttractions)
+        .where(eq(schema.localTourAttractions.id, input.id))
+        .limit(1);
+
+      if (!existing) {
+        throw new TRPCError({
+          code: "NOT_FOUND",
+          message: "Attraction not found.",
+        });
+      }
+
+      const destinationKey = normalizeDestinationKey(input.destination);
+      const zoneKey = normalizeZoneKey(input.zone);
+
+      try {
+        const [updated] = await db
+          .update(schema.localTourAttractions)
+          .set({
+            destination: input.destination,
+            destinationKey,
+            name: input.name,
+            shortDescription: input.shortDescription,
+            images: input.images,
+            zone: input.zone,
+            zoneKey,
+            latitude:
+              input.latitude != null ? input.latitude.toFixed(6) : null,
+            longitude:
+              input.longitude != null ? input.longitude.toFixed(6) : null,
+            estimatedVisitMinutes: input.estimatedVisitMinutes,
+            openingHoursMode: input.openingHoursMode,
+            openingTime:
+              input.openingHoursMode === "fixed_hours"
+                ? (input.openingTime ?? null)
+                : null,
+            closingTime:
+              input.openingHoursMode === "fixed_hours"
+                ? (input.closingTime ?? null)
+                : null,
+            weeklyClosureDays: input.weeklyClosureDays,
+            indicativeEntryFeePaise: input.indicativeEntryFeePaise ?? null,
+            category: input.category,
+            accessibilityInfo: input.accessibilityInfo ?? null,
+            walkingIntensity: input.walkingIntensity,
+            recommendedVisitTime: input.recommendedVisitTime,
+            isActive: input.isActive,
+          })
+          .where(eq(schema.localTourAttractions.id, input.id))
+          .returning();
+        return updated!;
+      } catch (err) {
+        if (isUniqueConstraintError(err)) {
+          throw new TRPCError({
+            code: "CONFLICT",
+            message: `Another attraction named "${input.name}" already exists for ${input.destination}.`,
+          });
+        }
+        throw err;
+      }
+    }),
+
+  setAttractionActive: localToursAdminQuery
+    .input(z.object({ id: z.number().int().positive(), isActive: z.boolean() }))
+    .mutation(async ({ input }) => {
+      const db = getDb();
+      const [updated] = await db
+        .update(schema.localTourAttractions)
+        .set({ isActive: input.isActive })
+        .where(eq(schema.localTourAttractions.id, input.id))
+        .returning();
+
+      if (!updated) {
+        throw new TRPCError({
+          code: "NOT_FOUND",
+          message: "Attraction not found.",
+        });
+      }
+      return updated;
+    }),
+
+  deleteAttraction: localToursAdminQuery
+    .input(z.object({ id: z.number().int().positive() }))
+    .mutation(async ({ input }) => {
+      const db = getDb();
+      const [linked] = await db
+        .select({ id: schema.localTourPackageAttractions.id })
+        .from(schema.localTourPackageAttractions)
+        .where(eq(schema.localTourPackageAttractions.attractionId, input.id))
+        .limit(1);
+
+      if (linked) {
+        throw new TRPCError({
+          code: "CONFLICT",
+          message:
+            "Attraction is referenced by one or more packages. Deactivate it instead of deleting.",
+        });
+      }
+
+      try {
+        const deleted = await db
+          .delete(schema.localTourAttractions)
+          .where(eq(schema.localTourAttractions.id, input.id))
+          .returning({ id: schema.localTourAttractions.id });
+        if (!deleted[0]) {
+          throw new TRPCError({
+            code: "NOT_FOUND",
+            message: "Attraction not found.",
+          });
+        }
+        return { success: true };
+      } catch (err) {
+        if (isForeignKeyConstraintError(err)) {
+          throw new TRPCError({
+            code: "CONFLICT",
+            message:
+              "Attraction is referenced by existing records. Deactivate it instead.",
+          });
+        }
+        throw err;
+      }
+    }),
+
+  // =========================================================================
+  // PACKAGE ATTRACTION MAPPINGS & PLANNING POLICY
+  // =========================================================================
+
+  getPackagePlanningConfig: localToursAdminQuery
+    .input(z.object({ packageId: z.number().int().positive() }))
+    .query(async ({ input }) => {
+      const db = getDb();
+      const [pkg] = await db
+        .select()
+        .from(schema.localTourPackages)
+        .where(eq(schema.localTourPackages.id, input.packageId))
+        .limit(1);
+
+      if (!pkg) {
+        throw new TRPCError({
+          code: "NOT_FOUND",
+          message: "Local tour package not found.",
+        });
+      }
+
+      const destinationKey =
+        pkg.destinationKey || normalizeDestinationKey(pkg.destination);
+
+      const mappings = await db
+        .select({
+          mapping: schema.localTourPackageAttractions,
+          attraction: schema.localTourAttractions,
+        })
+        .from(schema.localTourPackageAttractions)
+        .innerJoin(
+          schema.localTourAttractions,
+          eq(
+            schema.localTourPackageAttractions.attractionId,
+            schema.localTourAttractions.id,
+          ),
+        )
+        .where(eq(schema.localTourPackageAttractions.packageId, pkg.id))
+        .orderBy(
+          asc(schema.localTourPackageAttractions.displayOrder),
+          asc(schema.localTourPackageAttractions.id),
+        );
+
+      return {
+        packageId: pkg.id,
+        title: pkg.title,
+        destination: pkg.destination,
+        destinationKey,
+        isCustomizable: pkg.isCustomizable,
+        maxDurationDays: pkg.maxDurationDays,
+        planningPolicy: mergeWithDefaultPlanningPolicy(pkg.planningPolicy),
+        attractions: mappings.map((m) => ({
+          ...m.mapping,
+          attraction: m.attraction,
+        })),
+      };
+    }),
+
+  updatePackagePlanningConfig: localToursAdminQuery
+    .input(updatePackagePlanningConfigSchema)
+    .mutation(async ({ input }) => {
+      const db = getDb();
+      const [pkg] = await db
+        .select()
+        .from(schema.localTourPackages)
+        .where(eq(schema.localTourPackages.id, input.packageId))
+        .limit(1);
+
+      if (!pkg) {
+        throw new TRPCError({
+          code: "NOT_FOUND",
+          message: "Local tour package not found.",
+        });
+      }
+
+      const destinationKey =
+        pkg.destinationKey || normalizeDestinationKey(pkg.destination);
+
+      const [updated] = await db
+        .update(schema.localTourPackages)
+        .set({
+          destinationKey,
+          isCustomizable: input.isCustomizable,
+          maxDurationDays: input.maxDurationDays,
+          planningPolicy: input.planningPolicy,
+        })
+        .where(eq(schema.localTourPackages.id, pkg.id))
+        .returning();
+
+      return {
+        packageId: updated!.id,
+        destinationKey,
+        isCustomizable: updated!.isCustomizable,
+        maxDurationDays: updated!.maxDurationDays,
+        planningPolicy: mergeWithDefaultPlanningPolicy(updated!.planningPolicy),
+      };
+    }),
+
+  assignAttractionToPackage: localToursAdminQuery
+    .input(assignAttractionToPackageSchema)
+    .mutation(async ({ input }) => {
+      const db = getDb();
+      return db.transaction(async (tx) => {
+        const [pkg] = await tx
+          .select()
+          .from(schema.localTourPackages)
+          .where(eq(schema.localTourPackages.id, input.packageId))
+          .limit(1);
+
+        if (!pkg) {
+          throw new TRPCError({
+            code: "NOT_FOUND",
+            message: "Local tour package not found.",
+          });
+        }
+
+        const [attraction] = await tx
+          .select()
+          .from(schema.localTourAttractions)
+          .where(eq(schema.localTourAttractions.id, input.attractionId))
+          .limit(1);
+
+        if (!attraction) {
+          throw new TRPCError({
+            code: "NOT_FOUND",
+            message: "Attraction not found.",
+          });
+        }
+
+        const pkgDestKey =
+          pkg.destinationKey || normalizeDestinationKey(pkg.destination);
+        if (pkgDestKey !== attraction.destinationKey) {
+          throw new TRPCError({
+            code: "BAD_REQUEST",
+            message: `Cross-destination mapping rejected: "${attraction.name}" belongs to "${attraction.destination}", while package destination is "${pkg.destination}".`,
+          });
+        }
+
+        const [duplicate] = await tx
+          .select({ id: schema.localTourPackageAttractions.id })
+          .from(schema.localTourPackageAttractions)
+          .where(
+            and(
+              eq(schema.localTourPackageAttractions.packageId, pkg.id),
+              eq(
+                schema.localTourPackageAttractions.attractionId,
+                attraction.id,
+              ),
+            ),
+          )
+          .limit(1);
+
+        if (duplicate) {
+          throw new TRPCError({
+            code: "CONFLICT",
+            message: `"${attraction.name}" is already assigned to this package.`,
+          });
+        }
+
+        let displayOrder = input.displayOrder;
+        if (displayOrder === undefined) {
+          const existing = await tx
+            .select({
+              displayOrder: schema.localTourPackageAttractions.displayOrder,
+            })
+            .from(schema.localTourPackageAttractions)
+            .where(eq(schema.localTourPackageAttractions.packageId, pkg.id));
+          displayOrder =
+            existing.reduce((max, row) => Math.max(max, row.displayOrder), -1) +
+            1;
+        }
+
+        const [created] = await tx
+          .insert(schema.localTourPackageAttractions)
+          .values({
+            packageId: pkg.id,
+            attractionId: attraction.id,
+            displayOrder,
+            isDefaultSelected: input.isDefaultSelected,
+            visitDurationOverrideMinutes:
+              input.visitDurationOverrideMinutes ?? null,
+            selectionRules: input.selectionRules ?? null,
+          })
+          .returning();
+
+        return created!;
+      });
+    }),
+
+  updatePackageAttraction: localToursAdminQuery
+    .input(updatePackageAttractionSchema)
+    .mutation(async ({ input }) => {
+      const db = getDb();
+      const [existing] = await db
+        .select()
+        .from(schema.localTourPackageAttractions)
+        .where(eq(schema.localTourPackageAttractions.id, input.id))
+        .limit(1);
+
+      if (!existing) {
+        throw new TRPCError({
+          code: "NOT_FOUND",
+          message: "Package attraction mapping not found.",
+        });
+      }
+
+      const [updated] = await db
+        .update(schema.localTourPackageAttractions)
+        .set({
+          isDefaultSelected:
+            input.isDefaultSelected !== undefined
+              ? input.isDefaultSelected
+              : existing.isDefaultSelected,
+          visitDurationOverrideMinutes:
+            input.visitDurationOverrideMinutes !== undefined
+              ? input.visitDurationOverrideMinutes
+              : existing.visitDurationOverrideMinutes,
+          selectionRules:
+            input.selectionRules !== undefined
+              ? input.selectionRules
+              : existing.selectionRules,
+        })
+        .where(eq(schema.localTourPackageAttractions.id, input.id))
+        .returning();
+
+      return updated!;
+    }),
+
+  removeAttractionFromPackage: localToursAdminQuery
+    .input(z.object({ id: z.number().int().positive() }))
+    .mutation(async ({ input }) => {
+      const db = getDb();
+      const deleted = await db
+        .delete(schema.localTourPackageAttractions)
+        .where(eq(schema.localTourPackageAttractions.id, input.id))
+        .returning({ id: schema.localTourPackageAttractions.id });
+
+      if (!deleted[0]) {
+        throw new TRPCError({
+          code: "NOT_FOUND",
+          message: "Package attraction mapping not found.",
+        });
+      }
+      return { success: true };
+    }),
+
+  reorderPackageAttractions: localToursAdminQuery
+    .input(reorderPackageAttractionsSchema)
+    .mutation(async ({ input }) => {
+      const db = getDb();
+      return db.transaction(async (tx) => {
+        const existing = await tx
+          .select({ id: schema.localTourPackageAttractions.id })
+          .from(schema.localTourPackageAttractions)
+          .where(
+            eq(schema.localTourPackageAttractions.packageId, input.packageId),
+          );
+
+        const existingIds = new Set(existing.map((r) => r.id));
+        const inputSet = new Set(input.mappingIds);
+        if (
+          inputSet.size !== existingIds.size ||
+          input.mappingIds.length !== existingIds.size ||
+          input.mappingIds.some((id) => !existingIds.has(id))
+        ) {
+          throw new TRPCError({
+            code: "BAD_REQUEST",
+            message:
+              "mappingIds must include every attraction mapped to this package exactly once.",
+          });
+        }
+
+        for (let i = 0; i < input.mappingIds.length; i++) {
+          await tx
+            .update(schema.localTourPackageAttractions)
+            .set({ displayOrder: i })
+            .where(eq(schema.localTourPackageAttractions.id, input.mappingIds[i]!));
+        }
+
+        return { success: true };
+      });
+    }),
+
+  // =========================================================================
+  // DIRECTIONAL ZONE-TO-ZONE TRAVEL-TIME MATRIX
+  // =========================================================================
+
+  listZoneTravelTimes: localToursAdminQuery
+    .input(z.object({ destination: z.string().trim().optional() }).optional())
+    .query(async ({ input }) => {
+      const db = getDb();
+      const whereClause = input?.destination
+        ? eq(
+            schema.localTourZoneTravelTimes.destinationKey,
+            normalizeDestinationKey(input.destination),
+          )
+        : undefined;
+
+      return db
+        .select()
+        .from(schema.localTourZoneTravelTimes)
+        .where(whereClause)
+        .orderBy(
+          asc(schema.localTourZoneTravelTimes.destination),
+          asc(schema.localTourZoneTravelTimes.fromZone),
+          asc(schema.localTourZoneTravelTimes.toZone),
+        );
+    }),
+
+  upsertZoneTravelTime: localToursAdminQuery
+    .input(upsertZoneTravelTimeSchema)
+    .mutation(async ({ input }) => {
+      const db = getDb();
+      const destinationKey = normalizeDestinationKey(input.destination);
+      const fromZoneKey = normalizeZoneKey(input.fromZone);
+      const toZoneKey = normalizeZoneKey(input.toZone);
+
+      const [saved] = await db
+        .insert(schema.localTourZoneTravelTimes)
+        .values({
+          destination: input.destination,
+          destinationKey,
+          fromZone: input.fromZone,
+          fromZoneKey,
+          toZone: input.toZone,
+          toZoneKey,
+          estimatedMinutes: input.estimatedMinutes,
+          estimatedDistanceKm:
+            input.estimatedDistanceKm != null
+              ? input.estimatedDistanceKm.toFixed(2)
+              : null,
+          estimateSource: input.estimateSource,
+          verificationStatus: input.verificationStatus,
+          lastVerifiedAt: input.lastVerifiedAt ?? null,
+          notes: input.notes ?? null,
+        })
+        .onConflictDoUpdate({
+          target: [
+            schema.localTourZoneTravelTimes.destinationKey,
+            schema.localTourZoneTravelTimes.fromZoneKey,
+            schema.localTourZoneTravelTimes.toZoneKey,
+          ],
+          set: {
+            destination: input.destination,
+            fromZone: input.fromZone,
+            toZone: input.toZone,
+            estimatedMinutes: input.estimatedMinutes,
+            estimatedDistanceKm:
+              input.estimatedDistanceKm != null
+                ? input.estimatedDistanceKm.toFixed(2)
+                : null,
+            estimateSource: input.estimateSource,
+            verificationStatus: input.verificationStatus,
+            lastVerifiedAt: input.lastVerifiedAt ?? null,
+            notes: input.notes ?? null,
+          },
+        })
+        .returning();
+
+      return saved!;
+    }),
+
+  deleteZoneTravelTime: localToursAdminQuery
+    .input(z.object({ id: z.number().int().positive() }))
+    .mutation(async ({ input }) => {
+      const db = getDb();
+      const deleted = await db
+        .delete(schema.localTourZoneTravelTimes)
+        .where(eq(schema.localTourZoneTravelTimes.id, input.id))
+        .returning({ id: schema.localTourZoneTravelTimes.id });
+      if (!deleted[0]) {
+        throw new TRPCError({
+          code: "NOT_FOUND",
+          message: "Travel-time record not found.",
+        });
+      }
+      return { success: true };
+    }),
+};

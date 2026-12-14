@@ -1,0 +1,450 @@
+import { z } from "zod";
+
+export const WALKING_INTENSITIES = ["low", "moderate", "high"] as const;
+export type WalkingIntensity = (typeof WALKING_INTENSITIES)[number];
+
+export const RECOMMENDED_VISIT_TIMES = [
+  "morning",
+  "afternoon",
+  "evening",
+  "anytime",
+] as const;
+export type RecommendedVisitTime = (typeof RECOMMENDED_VISIT_TIMES)[number];
+
+export const WEEKLY_CLOSURE_DAYS = [
+  "monday",
+  "tuesday",
+  "wednesday",
+  "thursday",
+  "friday",
+  "saturday",
+  "sunday",
+] as const;
+export type WeeklyClosureDay = (typeof WEEKLY_CLOSURE_DAYS)[number];
+
+export const ATTRACTION_CATEGORIES = [
+  "heritage",
+  "spiritual",
+  "nature",
+  "beach",
+  "hill_station",
+  "museum",
+  "shopping",
+  "food_culture",
+  "adventure",
+  "family",
+  "other",
+] as const;
+export type AttractionCategory = (typeof ATTRACTION_CATEGORIES)[number];
+
+export const OPENING_HOURS_MODES = [
+  "fixed_hours",
+  "open_24_hours",
+  "unknown",
+] as const;
+export type OpeningHoursMode = (typeof OPENING_HOURS_MODES)[number];
+
+export const TRAVEL_PACES = ["relaxed", "balanced", "fast_paced"] as const;
+export type TravelPace = (typeof TRAVEL_PACES)[number];
+
+export const TRAVEL_ESTIMATE_SOURCES = [
+  "admin_configured",
+  "cached_route",
+  "coordinate_estimate",
+  "manual_survey",
+] as const;
+export type TravelEstimateSource = (typeof TRAVEL_ESTIMATE_SOURCES)[number];
+
+export const TRAVEL_VERIFICATION_STATUSES = [
+  "unverified",
+  "agency_verified",
+  "approximate",
+] as const;
+export type TravelVerificationStatus =
+  (typeof TRAVEL_VERIFICATION_STATUSES)[number];
+
+export const FEASIBILITY_STATUSES = [
+  "comfortable",
+  "overloaded_requires_extension",
+  "infeasible",
+  "requires_agency_verification",
+] as const;
+export type FeasibilityStatus = (typeof FEASIBILITY_STATUSES)[number];
+
+export const ESTIMATION_CONFIDENCE_LEVELS = ["high", "medium", "low"] as const;
+export type EstimationConfidence =
+  (typeof ESTIMATION_CONFIDENCE_LEVELS)[number];
+
+export function normalizeDestinationKey(destination: string): string {
+  return destination
+    .toLowerCase()
+    .trim()
+    .replace(/&/g, "and")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 120);
+}
+
+export function normalizeZoneKey(zone: string): string {
+  return zone
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 120);
+}
+
+const TIME_24H_RE = /^([01]\d|2[0-3]):([0-5]\d)$/;
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+export function isValid24HourTime(value: string): boolean {
+  return TIME_24H_RE.test(value.trim());
+}
+
+export const driverConstraintsSchema = z
+  .object({
+    maxDriverDutyMinutes: z.number().int().min(120).max(960).default(660),
+    maxDrivingMinutes: z.number().int().min(60).max(720).default(480),
+    continuousDrivingLimitMinutes: z.number().int().min(60).max(480).default(240),
+    requiredDriverRestMinutes: z.number().int().min(15).max(180).default(45),
+    minOvernightRestMinutes: z.number().int().min(360).max(720).default(480),
+    additionalDriverThresholdMinutes: z.number().int().min(240).max(960).default(600),
+    requireAdditionalDriverOnExceed: z.boolean().default(true),
+  })
+  .strict()
+  .superRefine((data, ctx) => {
+    if (data.maxDrivingMinutes > data.maxDriverDutyMinutes) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["maxDrivingMinutes"],
+        message:
+          "Maximum driving duration cannot exceed maximum driver duty duration.",
+      });
+    }
+    if (data.continuousDrivingLimitMinutes > data.maxDrivingMinutes) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["continuousDrivingLimitMinutes"],
+        message:
+          "Continuous driving limit cannot exceed maximum daily driving duration.",
+      });
+    }
+  });
+
+export type DriverConstraints = z.infer<typeof driverConstraintsSchema>;
+
+export const localTourPlanningPolicySchema = z
+  .object({
+    comfortableDailyMinutes: z.number().int().min(120).max(840).default(480),
+    maxDailyMinutes: z.number().int().min(180).max(960).default(600),
+    recommendedAttractionsPerDay: z.number().int().min(1).max(12).default(5),
+    maxAttractionsPerDay: z.number().int().min(1).max(15).default(6),
+    lunchBreakMinutes: z.number().int().min(0).max(180).default(60),
+    otherRestMinutes: z.number().int().min(0).max(180).default(30),
+    trafficBufferPercent: z.number().int().min(0).max(100).default(20),
+    maxSupportedDurationDays: z.number().int().min(1).max(14).default(5),
+    defaultTravelPace: z.enum(TRAVEL_PACES).default("balanced"),
+    requireOvernightHotel: z.boolean().default(true),
+    driverConstraints: driverConstraintsSchema.default({
+      maxDriverDutyMinutes: 660,
+      maxDrivingMinutes: 480,
+      continuousDrivingLimitMinutes: 240,
+      requiredDriverRestMinutes: 45,
+      minOvernightRestMinutes: 480,
+      additionalDriverThresholdMinutes: 600,
+      requireAdditionalDriverOnExceed: true,
+    }),
+  })
+  .strict()
+  .superRefine((data, ctx) => {
+    if (data.comfortableDailyMinutes > data.maxDailyMinutes) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["comfortableDailyMinutes"],
+        message:
+          "Comfortable daily duration cannot exceed maximum daily duration.",
+      });
+    }
+    if (data.recommendedAttractionsPerDay > data.maxAttractionsPerDay) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["recommendedAttractionsPerDay"],
+        message:
+          "Recommended attractions per day cannot exceed maximum attractions per day.",
+      });
+    }
+  });
+
+export type LocalTourPlanningPolicy = z.infer<
+  typeof localTourPlanningPolicySchema
+>;
+
+export const DEFAULT_LOCAL_TOUR_PLANNING_POLICY: LocalTourPlanningPolicy =
+  localTourPlanningPolicySchema.parse({});
+
+export function mergeWithDefaultPlanningPolicy(
+  partial?: Partial<LocalTourPlanningPolicy> | null,
+): LocalTourPlanningPolicy {
+  if (!partial) return DEFAULT_LOCAL_TOUR_PLANNING_POLICY;
+  return localTourPlanningPolicySchema.parse({
+    ...DEFAULT_LOCAL_TOUR_PLANNING_POLICY,
+    ...partial,
+    driverConstraints: {
+      ...DEFAULT_LOCAL_TOUR_PLANNING_POLICY.driverConstraints,
+      ...(partial.driverConstraints ?? {}),
+    },
+  });
+}
+
+// Pickup & intercity travel foundations (used in LT-C2..LT-C4)
+export const localTourPickupDropSpecSchema = z.object({
+  pickupCity: z.string().trim().min(1).max(120),
+  pickupLocation: z.string().trim().min(1).max(500),
+  dropCity: z.string().trim().min(1).max(120),
+  dropLocation: z.string().trim().min(1).max(500),
+  isIntercityPickup: z.boolean(),
+  outboundJourneyMinutes: z.number().int().min(0).nullable(),
+  returnJourneyMinutes: z.number().int().min(0).nullable(),
+  overnightHotelZone: z.string().trim().max(120).nullable().optional(),
+});
+export type LocalTourPickupDropSpec = z.infer<
+  typeof localTourPickupDropSpecSchema
+>;
+
+// Enquiry confirmation & snapshot foundations (Sections 5 & 6)
+export interface LocalTourAttractionSnapshotItem {
+  attractionId: number;
+  name: string;
+  destination: string;
+  zone: string;
+  estimatedVisitMinutes: number;
+  isMustVisit: boolean;
+  indicativeEntryFeePaise: number | null;
+}
+
+export interface LocalTourFeasibilitySnapshot {
+  feasibilityStatus: FeasibilityStatus;
+  recommendedDays: number;
+  overnightNights: number;
+  totalVisitMinutes: number;
+  totalTravelMinutes: number;
+  totalBreakMinutes: number;
+  estimationConfidence: EstimationConfidence;
+  agencyVerificationRequired: boolean;
+  warnings: string[];
+  reasonsForAdditionalDays: string[];
+  pickupDrop: LocalTourPickupDropSpec;
+  confirmedItineraryRevision: string;
+  customerDurationConfirmed: boolean;
+  customerConfirmedAt: string | null;
+}
+
+export function computeCustomItineraryFingerprint(input: {
+  packageId: number;
+  selectedAttractionIds: number[];
+  mustVisitAttractionIds: number[];
+  travelDate?: string | null;
+  pickupLocation?: string | null;
+  dropLocation?: string | null;
+  adults: number;
+  children: number;
+  travelPace: TravelPace;
+  recommendedDays: number;
+}): string {
+  const canonical = JSON.stringify({
+    p: input.packageId,
+    a: [...input.selectedAttractionIds].sort((x, y) => x - y),
+    m: [...input.mustVisitAttractionIds].sort((x, y) => x - y),
+    d: input.travelDate ?? "",
+    pu: (input.pickupLocation ?? "").trim().toLowerCase(),
+    dr: (input.dropLocation ?? "").trim().toLowerCase(),
+    ad: input.adults,
+    ch: input.children,
+    tp: input.travelPace,
+    rd: input.recommendedDays,
+  });
+  let hash = 2166136261;
+  for (let i = 0; i < canonical.length; i++) {
+    hash ^= canonical.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return `rev_${(hash >>> 0).toString(16).padStart(8, "0")}`;
+}
+
+// =============================================================================
+// ADMIN CRUD ZOD SCHEMAS (LT-C1)
+// =============================================================================
+
+const attractionBaseSchema = z.object({
+  destination: z.string().trim().min(1, "Destination is required").max(150),
+  name: z.string().trim().min(1, "Attraction name is required").max(255),
+  shortDescription: z
+    .string()
+    .trim()
+    .min(1, "Short description is required")
+    .max(2000),
+  images: z.array(z.string().trim().min(1).max(500)).max(10).default([]),
+  zone: z.string().trim().min(1, "Geographical zone is required").max(120),
+  latitude: z
+    .number()
+    .min(-90, "Latitude must be >= -90")
+    .max(90, "Latitude must be <= 90")
+    .nullable()
+    .optional(),
+  longitude: z
+    .number()
+    .min(-180, "Longitude must be >= -180")
+    .max(180, "Longitude must be <= 180")
+    .nullable()
+    .optional(),
+  estimatedVisitMinutes: z
+    .number()
+    .int()
+    .min(5, "Estimated visit duration must be at least 5 minutes")
+    .max(1440, "Estimated visit duration cannot exceed 1440 minutes"),
+  openingHoursMode: z.enum(OPENING_HOURS_MODES).default("unknown"),
+  openingTime: z
+    .string()
+    .trim()
+    .regex(TIME_24H_RE, "Opening time must be HH:MM (24-hour)")
+    .nullable()
+    .optional(),
+  closingTime: z
+    .string()
+    .trim()
+    .regex(TIME_24H_RE, "Closing time must be HH:MM (24-hour)")
+    .nullable()
+    .optional(),
+  weeklyClosureDays: z.array(z.enum(WEEKLY_CLOSURE_DAYS)).max(7).default([]),
+  indicativeEntryFeePaise: z
+    .number()
+    .int()
+    .min(0, "Entry fee cannot be negative")
+    .nullable()
+    .optional(),
+  category: z.enum(ATTRACTION_CATEGORIES).default("other"),
+  accessibilityInfo: z.string().trim().max(1000).nullable().optional(),
+  walkingIntensity: z.enum(WALKING_INTENSITIES).default("moderate"),
+  recommendedVisitTime: z.enum(RECOMMENDED_VISIT_TIMES).default("anytime"),
+  isActive: z.boolean().default(true),
+});
+
+function validateAttractionTiming(
+  data: z.infer<typeof attractionBaseSchema>,
+  ctx: z.RefinementCtx,
+) {
+  if (
+    (data.latitude != null && data.longitude == null) ||
+    (data.latitude == null && data.longitude != null)
+  ) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ["latitude"],
+      message: "Provide both latitude and longitude, or leave both empty.",
+    });
+  }
+
+  if (data.openingHoursMode === "fixed_hours") {
+    if (!data.openingTime || !data.closingTime) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["openingTime"],
+        message:
+          "Opening and closing times are required when mode is fixed_hours.",
+      });
+    } else if (data.closingTime <= data.openingTime) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["closingTime"],
+        message: "Closing time must be after opening time.",
+      });
+    }
+  }
+}
+
+export const createAttractionSchema = attractionBaseSchema.superRefine(
+  validateAttractionTiming,
+);
+
+export const updateAttractionSchema = attractionBaseSchema
+  .extend({
+    id: z.number().int().positive(),
+  })
+  .superRefine(validateAttractionTiming);
+
+export const packageAttractionSelectionRulesSchema = z
+  .object({
+    mustIncludeByDefault: z.boolean().optional(),
+    maxPerDayGroupHint: z.string().trim().max(100).optional(),
+    notes: z.string().trim().max(500).optional(),
+  })
+  .strict()
+  .nullable()
+  .optional();
+
+export const assignAttractionToPackageSchema = z.object({
+  packageId: z.number().int().positive(),
+  attractionId: z.number().int().positive(),
+  displayOrder: z.number().int().min(0).optional(),
+  isDefaultSelected: z.boolean().default(false),
+  visitDurationOverrideMinutes: z
+    .number()
+    .int()
+    .min(5)
+    .max(1440)
+    .nullable()
+    .optional(),
+  selectionRules: packageAttractionSelectionRulesSchema,
+});
+
+export const updatePackageAttractionSchema = z.object({
+  id: z.number().int().positive(),
+  isDefaultSelected: z.boolean().optional(),
+  visitDurationOverrideMinutes: z
+    .number()
+    .int()
+    .min(5)
+    .max(1440)
+    .nullable()
+    .optional(),
+  selectionRules: packageAttractionSelectionRulesSchema,
+});
+
+export const reorderPackageAttractionsSchema = z.object({
+  packageId: z.number().int().positive(),
+  mappingIds: z.array(z.number().int().positive()).min(1),
+});
+
+export const upsertZoneTravelTimeSchema = z.object({
+  destination: z.string().trim().min(1, "Destination is required").max(150),
+  fromZone: z.string().trim().min(1, "Origin zone is required").max(120),
+  toZone: z.string().trim().min(1, "Destination zone is required").max(120),
+  estimatedMinutes: z
+    .number()
+    .int()
+    .min(0, "Estimated travel minutes cannot be negative")
+    .max(1440),
+  estimatedDistanceKm: z
+    .number()
+    .min(0, "Estimated distance cannot be negative")
+    .max(2000)
+    .nullable()
+    .optional(),
+  estimateSource: z.enum(TRAVEL_ESTIMATE_SOURCES).default("admin_configured"),
+  verificationStatus: z
+    .enum(TRAVEL_VERIFICATION_STATUSES)
+    .default("unverified"),
+  lastVerifiedAt: z
+    .string()
+    .regex(ISO_DATE_RE, "Last verified date must be YYYY-MM-DD")
+    .nullable()
+    .optional(),
+  notes: z.string().trim().max(1000).nullable().optional(),
+});
+
+export const updatePackagePlanningConfigSchema = z.object({
+  packageId: z.number().int().positive(),
+  isCustomizable: z.boolean(),
+  maxDurationDays: z.number().int().min(1).max(14),
+  planningPolicy: localTourPlanningPolicySchema,
+});

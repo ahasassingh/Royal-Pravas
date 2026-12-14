@@ -151,6 +151,7 @@ describe("local-tours admin utils", () => {
       "lt_packages",
       "lt_vehicles",
       "lt_itineraries",
+      "lt_attractions",
       "lt_hotels",
       "lt_addons",
       "lt_pricing",

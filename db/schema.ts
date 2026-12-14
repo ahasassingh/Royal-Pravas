@@ -19,6 +19,11 @@ import {
   foreignKey,
   customType,
 } from "drizzle-orm/pg-core";
+import type {
+  LocalTourAttractionSnapshotItem,
+  LocalTourFeasibilitySnapshot,
+  LocalTourPlanningPolicy,
+} from "../contracts/local-tour-customizer.js";
 
 const bytea = customType<{ data: Buffer; driverData: Buffer }>({
   dataType() {
@@ -326,6 +331,7 @@ export const localTourPackages = pgTable(
       .notNull()
       .default("Pune"),
     destination: varchar("destination", { length: 255 }).notNull(),
+    destinationKey: varchar("destination_key", { length: 120 }),
     shortDescription: varchar("short_description", { length: 500 }),
     description: text("description"),
     durationDays: integer("duration_days").notNull(),
@@ -340,6 +346,9 @@ export const localTourPackages = pgTable(
     exclusions: jsonb("exclusions").$type<string[]>().notNull().default([]),
     importantInformation: text("important_information"),
     cancellationPolicy: text("cancellation_policy"),
+    isCustomizable: boolean("is_customizable").notNull().default(false),
+    maxDurationDays: integer("max_duration_days").notNull().default(5),
+    planningPolicy: jsonb("planning_policy").$type<LocalTourPlanningPolicy>(),
     isActive: boolean("is_active").notNull().default(true),
     createdAt: timestamp("created_at").defaultNow().notNull(),
     updatedAt: timestamp("updated_at")
@@ -798,6 +807,30 @@ export const localTourEnquiries = pgTable(
     pricingSnapshot: jsonb(
       "pricing_snapshot",
     ).$type<LocalTourPricingSnapshot>(),
+    dropLocation: varchar("drop_location", { length: 500 }),
+    travelPace: varchar("travel_pace", { length: 30 }),
+    selectedAttractionIds: jsonb("selected_attraction_ids").$type<number[]>(),
+    mustVisitAttractionIds: jsonb("must_visit_attraction_ids").$type<number[]>(),
+    attractionSnapshots: jsonb(
+      "attraction_snapshots",
+    ).$type<LocalTourAttractionSnapshotItem[]>(),
+    planningPolicySnapshot: jsonb(
+      "planning_policy_snapshot",
+    ).$type<LocalTourPlanningPolicy>(),
+    feasibilitySnapshot: jsonb(
+      "feasibility_snapshot",
+    ).$type<LocalTourFeasibilitySnapshot>(),
+    recommendedDays: integer("recommended_days"),
+    recommendedNights: integer("recommended_nights"),
+    preferredHotelCategory: varchar("preferred_hotel_category", { length: 100 }),
+    roomsRequested: integer("rooms_requested"),
+    confirmedItineraryRevision: varchar("confirmed_itinerary_revision", {
+      length: 64,
+    }),
+    customerDurationConfirmed: boolean("customer_duration_confirmed"),
+    customerConfirmedAt: timestamp("customer_confirmed_at"),
+    estimationConfidence: varchar("estimation_confidence", { length: 20 }),
+    agencyVerificationRequired: boolean("agency_verification_required"),
     idempotencyKey: varchar("idempotency_key", { length: 128 }).unique(
       "uq_local_tour_enquiries_idempotency_key",
     ),
@@ -1302,3 +1335,185 @@ export const aiRateLimits = pgTable(
 
 export type AiRateLimit = typeof aiRateLimits.$inferSelect;
 export type InsertAiRateLimit = typeof aiRateLimits.$inferInsert;
+
+// =============================================================================
+// PHASE LT-C1: SMART CUSTOMIZABLE LOCAL TOURS FOUNDATIONS
+// =============================================================================
+
+export interface PackageAttractionSelectionRules {
+  mustIncludeByDefault?: boolean;
+  maxPerDayGroupHint?: string;
+  notes?: string;
+}
+
+// Destination-level reusable attraction catalogue
+export const localTourAttractions = pgTable(
+  "local_tour_attractions",
+  {
+    id: serial("id").primaryKey(),
+    destination: varchar("destination", { length: 150 }).notNull(),
+    destinationKey: varchar("destination_key", { length: 120 }).notNull(),
+    name: varchar("name", { length: 255 }).notNull(),
+    shortDescription: text("short_description").notNull(),
+    images: jsonb("images").$type<string[]>().notNull().default([]),
+    zone: varchar("zone", { length: 120 }).notNull(),
+    zoneKey: varchar("zone_key", { length: 120 }).notNull(),
+    latitude: numeric("latitude", { precision: 9, scale: 6 }),
+    longitude: numeric("longitude", { precision: 9, scale: 6 }),
+    estimatedVisitMinutes: integer("estimated_visit_minutes").notNull(),
+    openingHoursMode: varchar("opening_hours_mode", { length: 30 })
+      .notNull()
+      .default("unknown"),
+    openingTime: varchar("opening_time", { length: 10 }),
+    closingTime: varchar("closing_time", { length: 10 }),
+    weeklyClosureDays: jsonb("weekly_closure_days")
+      .$type<string[]>()
+      .notNull()
+      .default([]),
+    indicativeEntryFeePaise: integer("indicative_entry_fee_paise"),
+    category: varchar("category", { length: 50 }).notNull().default("other"),
+    accessibilityInfo: text("accessibility_info"),
+    walkingIntensity: varchar("walking_intensity", { length: 20 })
+      .notNull()
+      .default("moderate"),
+    recommendedVisitTime: varchar("recommended_visit_time", { length: 20 })
+      .notNull()
+      .default("anytime"),
+    isActive: boolean("is_active").notNull().default(true),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at")
+      .defaultNow()
+      .notNull()
+      .$onUpdate(() => new Date()),
+  },
+  (table) => [
+    unique("uq_local_tour_attractions_dest_name").on(
+      table.destinationKey,
+      table.name,
+    ),
+    index("idx_lt_attractions_dest_active").on(
+      table.destinationKey,
+      table.isActive,
+    ),
+    index("idx_lt_attractions_zone_key").on(table.destinationKey, table.zoneKey),
+    check(
+      "chk_lt_attractions_lat",
+      sql`${table.latitude} IS NULL OR (${table.latitude} >= -90 AND ${table.latitude} <= 90)`,
+    ),
+    check(
+      "chk_lt_attractions_lng",
+      sql`${table.longitude} IS NULL OR (${table.longitude} >= -180 AND ${table.longitude} <= 180)`,
+    ),
+    check(
+      "chk_lt_attractions_visit_mins",
+      sql`${table.estimatedVisitMinutes} > 0 AND ${table.estimatedVisitMinutes} <= 1440`,
+    ),
+    check(
+      "chk_lt_attractions_entry_fee",
+      sql`${table.indicativeEntryFeePaise} IS NULL OR ${table.indicativeEntryFeePaise} >= 0`,
+    ),
+  ],
+);
+
+export type LocalTourAttraction = typeof localTourAttractions.$inferSelect;
+export type InsertLocalTourAttraction = typeof localTourAttractions.$inferInsert;
+
+// Junction table linking packages to reusable destination-level attractions
+export const localTourPackageAttractions = pgTable(
+  "local_tour_package_attractions",
+  {
+    id: serial("id").primaryKey(),
+    packageId: integer("package_id")
+      .notNull()
+      .references(() => localTourPackages.id, { onDelete: "cascade" }),
+    attractionId: integer("attraction_id")
+      .notNull()
+      .references(() => localTourAttractions.id, { onDelete: "restrict" }),
+    displayOrder: integer("display_order").notNull().default(0),
+    isDefaultSelected: boolean("is_default_selected").notNull().default(false),
+    visitDurationOverrideMinutes: integer("visit_duration_override_minutes"),
+    selectionRules: jsonb("selection_rules").$type<PackageAttractionSelectionRules>(),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at")
+      .defaultNow()
+      .notNull()
+      .$onUpdate(() => new Date()),
+  },
+  (table) => [
+    unique("uq_lt_package_attractions_pkg_attr").on(
+      table.packageId,
+      table.attractionId,
+    ),
+    index("idx_lt_package_attractions_pkg_order").on(
+      table.packageId,
+      table.displayOrder,
+    ),
+    index("idx_lt_package_attractions_attr_id").on(table.attractionId),
+    check(
+      "chk_lt_package_attractions_order",
+      sql`${table.displayOrder} >= 0`,
+    ),
+    check(
+      "chk_lt_package_attractions_override_mins",
+      sql`${table.visitDurationOverrideMinutes} IS NULL OR (${table.visitDurationOverrideMinutes} > 0 AND ${table.visitDurationOverrideMinutes} <= 1440)`,
+    ),
+  ],
+);
+
+export type LocalTourPackageAttraction =
+  typeof localTourPackageAttractions.$inferSelect;
+export type InsertLocalTourPackageAttraction =
+  typeof localTourPackageAttractions.$inferInsert;
+
+// Directional zone-to-zone travel-time matrix (supports same-zone & asymmetric directions)
+export const localTourZoneTravelTimes = pgTable(
+  "local_tour_zone_travel_times",
+  {
+    id: serial("id").primaryKey(),
+    destination: varchar("destination", { length: 150 }).notNull(),
+    destinationKey: varchar("destination_key", { length: 120 }).notNull(),
+    fromZone: varchar("from_zone", { length: 120 }).notNull(),
+    fromZoneKey: varchar("from_zone_key", { length: 120 }).notNull(),
+    toZone: varchar("to_zone", { length: 120 }).notNull(),
+    toZoneKey: varchar("to_zone_key", { length: 120 }).notNull(),
+    estimatedMinutes: integer("estimated_minutes").notNull(),
+    estimatedDistanceKm: numeric("estimated_distance_km", {
+      precision: 8,
+      scale: 2,
+    }),
+    estimateSource: varchar("estimate_source", { length: 40 })
+      .notNull()
+      .default("admin_configured"),
+    verificationStatus: varchar("verification_status", { length: 30 })
+      .notNull()
+      .default("unverified"),
+    lastVerifiedAt: date("last_verified_at"),
+    notes: text("notes"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at")
+      .defaultNow()
+      .notNull()
+      .$onUpdate(() => new Date()),
+  },
+  (table) => [
+    unique("uq_lt_zone_travel_times_dir").on(
+      table.destinationKey,
+      table.fromZoneKey,
+      table.toZoneKey,
+    ),
+    index("idx_lt_zone_travel_times_dest").on(table.destinationKey),
+    check(
+      "chk_lt_zone_travel_times_mins",
+      sql`${table.estimatedMinutes} >= 0 AND ${table.estimatedMinutes} <= 1440`,
+    ),
+    check(
+      "chk_lt_zone_travel_times_dist",
+      sql`${table.estimatedDistanceKm} IS NULL OR ${table.estimatedDistanceKm} >= 0`,
+    ),
+  ],
+);
+
+export type LocalTourZoneTravelTime =
+  typeof localTourZoneTravelTimes.$inferSelect;
+export type InsertLocalTourZoneTravelTime =
+  typeof localTourZoneTravelTimes.$inferInsert;

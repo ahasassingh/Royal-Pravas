@@ -78,6 +78,13 @@
       "when": 1797152914222,
       "tag": "0010_ai_rate_limits",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1797263687324,
+      "tag": "0011_local_tours_customizer_c1",
+      "breakpoints": true
     }
   ]
 }

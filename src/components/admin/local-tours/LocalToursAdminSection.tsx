@@ -3,6 +3,7 @@ import LocalToursOverview from "./LocalToursOverview";
 import LocalTourPackagesManager from "./LocalTourPackagesManager";
 import LocalTourVehiclesManager from "./LocalTourVehiclesManager";
 import LocalTourItineraryBuilder from "./LocalTourItineraryBuilder";
+import LocalTourAttractionsManager from "./LocalTourAttractionsManager";
 import LocalTourHotelsManager from "./LocalTourHotelsManager";
 import LocalTourAddonsManager from "./LocalTourAddonsManager";
 import LocalTourSeasonalPricingManager from "./LocalTourSeasonalPricingManager";
@@ -60,6 +61,13 @@ export default function LocalToursAdminSection({
     case "lt_itineraries":
       return (
         <LocalTourItineraryBuilder
+          selectedPackageId={selectedPackageId}
+          onSelectPackageId={setSelectedPackageId}
+        />
+      );
+    case "lt_attractions":
+      return (
+        <LocalTourAttractionsManager
           selectedPackageId={selectedPackageId}
           onSelectPackageId={setSelectedPackageId}
         />

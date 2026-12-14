@@ -461,6 +461,7 @@ export default function AdminDashboard() {
         { id: 'lt_packages', label: 'Tour Packages', icon: Map },
         { id: 'lt_vehicles', label: 'Vehicles', icon: Car },
         { id: 'lt_itineraries', label: 'Itineraries', icon: Calendar },
+        { id: 'lt_attractions', label: 'Attractions & Feasibility', icon: MapPin },
         { id: 'lt_hotels', label: 'Hotels', icon: Hotel },
         { id: 'lt_addons', label: 'Add-ons', icon: Sparkles },
         { id: 'lt_pricing', label: 'Seasonal Pricing', icon: Percent },

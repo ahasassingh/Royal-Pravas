@@ -1,0 +1,1407 @@
+import { useState, type FormEvent } from "react";
+import { toast } from "sonner";
+import { trpc } from "@/providers/trpc";
+import ImageUrlField from "./ImageUrlField";
+import {
+  formatInrFromPaise,
+  paiseToRupeesInput,
+  rupeesToPaise,
+} from "./utils";
+import {
+  ATTRACTION_CATEGORIES,
+  DEFAULT_LOCAL_TOUR_PLANNING_POLICY,
+  RECOMMENDED_VISIT_TIMES,
+  TRAVEL_ESTIMATE_SOURCES,
+  TRAVEL_PACES,
+  TRAVEL_VERIFICATION_STATUSES,
+  WALKING_INTENSITIES,
+  WEEKLY_CLOSURE_DAYS,
+  type AttractionCategory,
+  type LocalTourPlanningPolicy,
+  type OpeningHoursMode,
+  type RecommendedVisitTime,
+  type TravelEstimateSource,
+  type TravelPace,
+  type TravelVerificationStatus,
+  type WalkingIntensity,
+  type WeeklyClosureDay,
+} from "../../../../contracts/local-tour-customizer";
+import {
+  ArrowDown,
+  ArrowUp,
+  Clock,
+  Compass,
+  Info,
+  Loader2,
+  MapPin,
+  Pencil,
+  Plus,
+  Route,
+  Settings,
+  Trash2,
+  X,
+} from "lucide-react";
+
+type SubTab = "catalogue" | "package_config" | "travel_matrix";
+
+interface LocalTourAttractionsManagerProps {
+  selectedPackageId: number | null;
+  onSelectPackageId: (id: number | null) => void;
+}
+
+export default function LocalTourAttractionsManager({
+  selectedPackageId,
+  onSelectPackageId,
+}: LocalTourAttractionsManagerProps) {
+  const [subTab, setSubTab] = useState<SubTab>("catalogue");
+  const utils = trpc.useUtils();
+
+  // =========================================================================
+  // SUB-TAB 1: DESTINATION-LEVEL ATTRACTION CATALOGUE
+  // =========================================================================
+  const [destFilter, setDestFilter] = useState("");
+  const [searchTerm, setSearchTerm] = useState("");
+  const [editingAttrId, setEditingAttrId] = useState<number | null>(null);
+  const [attrDest, setAttrDest] = useState("Mumbai");
+  const [attrName, setAttrName] = useState("");
+  const [attrShortDesc, setAttrShortDesc] = useState("");
+  const [attrImage, setAttrImage] = useState("");
+  const [attrZone, setAttrZone] = useState("");
+  const [attrLat, setAttrLat] = useState("");
+  const [attrLng, setAttrLng] = useState("");
+  const [attrDurationMins, setAttrDurationMins] = useState("60");
+  const [attrHoursMode, setAttrHoursMode] =
+    useState<OpeningHoursMode>("unknown");
+  const [attrOpenTime, setAttrOpenTime] = useState("09:00");
+  const [attrCloseTime, setAttrCloseTime] = useState("18:00");
+  const [attrClosures, setAttrClosures] = useState<WeeklyClosureDay[]>([]);
+  const [attrFeeInr, setAttrFeeInr] = useState("");
+  const [attrCategory, setAttrCategory] =
+    useState<AttractionCategory>("heritage");
+  const [attrAccessibility, setAttrAccessibility] = useState("");
+  const [attrWalking, setAttrWalking] = useState<WalkingIntensity>("moderate");
+  const [attrBestTime, setAttrBestTime] =
+    useState<RecommendedVisitTime>("anytime");
+  const [attrActive, setAttrActive] = useState(true);
+
+  const attractionsQuery = trpc.localTour.admin.listAttractions.useQuery({
+    destination: destFilter.trim() || undefined,
+    search: searchTerm.trim() || undefined,
+    includeInactive: true,
+  });
+
+  const createAttrMutation = trpc.localTour.admin.createAttraction.useMutation({
+    onSuccess: async () => {
+      await utils.localTour.admin.listAttractions.invalidate();
+      toast.success("Attraction created in destination catalogue.");
+      resetAttrForm();
+    },
+    onError: (err) => toast.error(err.message),
+  });
+
+  const updateAttrMutation = trpc.localTour.admin.updateAttraction.useMutation({
+    onSuccess: async () => {
+      await utils.localTour.admin.listAttractions.invalidate();
+      await utils.localTour.admin.getPackagePlanningConfig.invalidate();
+      toast.success("Attraction updated.");
+      resetAttrForm();
+    },
+    onError: (err) => toast.error(err.message),
+  });
+
+  const toggleAttrActiveMutation =
+    trpc.localTour.admin.setAttractionActive.useMutation({
+      onSuccess: async () => {
+        await utils.localTour.admin.listAttractions.invalidate();
+        toast.success("Attraction status updated.");
+      },
+      onError: (err) => toast.error(err.message),
+    });
+
+  function resetAttrForm() {
+    setEditingAttrId(null);
+    setAttrName("");
+    setAttrShortDesc("");
+    setAttrImage("");
+    setAttrZone("");
+    setAttrLat("");
+    setAttrLng("");
+    setAttrDurationMins("60");
+    setAttrHoursMode("unknown");
+    setAttrOpenTime("09:00");
+    setAttrCloseTime("18:00");
+    setAttrClosures([]);
+    setAttrFeeInr("");
+    setAttrCategory("heritage");
+    setAttrAccessibility("");
+    setAttrWalking("moderate");
+    setAttrBestTime("anytime");
+    setAttrActive(true);
+  }
+
+  function handleSaveAttraction(e: FormEvent) {
+    e.preventDefault();
+    try {
+      const feePaise = attrFeeInr.trim()
+        ? rupeesToPaise(attrFeeInr.trim())
+        : null;
+      const lat = attrLat.trim() ? Number(attrLat) : null;
+      const lng = attrLng.trim() ? Number(attrLng) : null;
+
+      const payload = {
+        destination: attrDest.trim(),
+        name: attrName.trim(),
+        shortDescription: attrShortDesc.trim(),
+        images: attrImage.trim() ? [attrImage.trim()] : [],
+        zone: attrZone.trim(),
+        latitude: lat,
+        longitude: lng,
+        estimatedVisitMinutes: Number(attrDurationMins) || 60,
+        openingHoursMode: attrHoursMode,
+        openingTime: attrHoursMode === "fixed_hours" ? attrOpenTime : null,
+        closingTime: attrHoursMode === "fixed_hours" ? attrCloseTime : null,
+        weeklyClosureDays: attrClosures,
+        indicativeEntryFeePaise: feePaise,
+        category: attrCategory,
+        accessibilityInfo: attrAccessibility.trim() || null,
+        walkingIntensity: attrWalking,
+        recommendedVisitTime: attrBestTime,
+        isActive: attrActive,
+      };
+
+      if (editingAttrId !== null) {
+        updateAttrMutation.mutate({ id: editingAttrId, ...payload });
+      } else {
+        createAttrMutation.mutate(payload);
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Invalid attraction.");
+    }
+  }
+
+  // =========================================================================
+  // SUB-TAB 2: PACKAGE ATTRACTIONS & PLANNING POLICY
+  // =========================================================================
+  const packagesQuery = trpc.localTour.admin.listPackages.useQuery();
+  const activePkgId =
+    selectedPackageId ?? packagesQuery.data?.[0]?.id ?? null;
+
+  const pkgConfigQuery =
+    trpc.localTour.admin.getPackagePlanningConfig.useQuery(
+      { packageId: activePkgId ?? 0 },
+      { enabled: Boolean(activePkgId) },
+    );
+
+  const [policyDraft, setPolicyDraft] = useState<LocalTourPlanningPolicy>(
+    DEFAULT_LOCAL_TOUR_PLANNING_POLICY,
+  );
+  const [isCustomizableDraft, setIsCustomizableDraft] = useState(false);
+  const [maxDaysDraft, setMaxDaysDraft] = useState(5);
+  const [loadedPkgId, setLoadedPkgId] = useState<number | null>(null);
+
+  if (pkgConfigQuery.data && pkgConfigQuery.data.packageId !== loadedPkgId) {
+    setLoadedPkgId(pkgConfigQuery.data.packageId);
+    setPolicyDraft(pkgConfigQuery.data.planningPolicy);
+    setIsCustomizableDraft(pkgConfigQuery.data.isCustomizable);
+    setMaxDaysDraft(pkgConfigQuery.data.maxDurationDays);
+  }
+
+  const [assignAttrId, setAssignAttrId] = useState<string>("");
+  const [assignDefaultSelected, setAssignDefaultSelected] = useState(false);
+  const [assignOverrideMins, setAssignOverrideMins] = useState("");
+
+  const updatePolicyMutation =
+    trpc.localTour.admin.updatePackagePlanningConfig.useMutation({
+      onSuccess: async () => {
+        await utils.localTour.admin.getPackagePlanningConfig.invalidate();
+        toast.success("Package planning policy saved.");
+      },
+      onError: (err) => toast.error(err.message),
+    });
+
+  const assignAttrMutation =
+    trpc.localTour.admin.assignAttractionToPackage.useMutation({
+      onSuccess: async () => {
+        await utils.localTour.admin.getPackagePlanningConfig.invalidate();
+        toast.success("Attraction assigned to package.");
+        setAssignAttrId("");
+        setAssignOverrideMins("");
+        setAssignDefaultSelected(false);
+      },
+      onError: (err) => toast.error(err.message),
+    });
+
+  const updatePkgAttrMutation =
+    trpc.localTour.admin.updatePackageAttraction.useMutation({
+      onSuccess: async () => {
+        await utils.localTour.admin.getPackagePlanningConfig.invalidate();
+        toast.success("Package attraction setting updated.");
+      },
+      onError: (err) => toast.error(err.message),
+    });
+
+  const removePkgAttrMutation =
+    trpc.localTour.admin.removeAttractionFromPackage.useMutation({
+      onSuccess: async () => {
+        await utils.localTour.admin.getPackagePlanningConfig.invalidate();
+        toast.success("Removed attraction from package (master record kept).");
+      },
+      onError: (err) => toast.error(err.message),
+    });
+
+  const reorderPkgAttrsMutation =
+    trpc.localTour.admin.reorderPackageAttractions.useMutation({
+      onSuccess: async () => {
+        await utils.localTour.admin.getPackagePlanningConfig.invalidate();
+      },
+      onError: (err) => toast.error(err.message),
+    });
+
+  // =========================================================================
+  // SUB-TAB 3: DIRECTIONAL ZONE-TO-ZONE TRAVEL-TIME MATRIX
+  // =========================================================================
+  const [matrixDestFilter, setMatrixDestFilter] = useState("");
+  const [ttDest, setTtDest] = useState("Mumbai");
+  const [ttFromZone, setTtFromZone] = useState("");
+  const [ttToZone, setTtToZone] = useState("");
+  const [ttMinutes, setTtMinutes] = useState("30");
+  const [ttDistanceKm, setTtDistanceKm] = useState("");
+  const [ttSource, setTtSource] =
+    useState<TravelEstimateSource>("admin_configured");
+  const [ttVerification, setTtVerification] =
+    useState<TravelVerificationStatus>("unverified");
+  const [ttNotes, setTtNotes] = useState("");
+
+  const travelTimesQuery = trpc.localTour.admin.listZoneTravelTimes.useQuery({
+    destination: matrixDestFilter.trim() || undefined,
+  });
+
+  const upsertTravelTimeMutation =
+    trpc.localTour.admin.upsertZoneTravelTime.useMutation({
+      onSuccess: async () => {
+        await utils.localTour.admin.listZoneTravelTimes.invalidate();
+        toast.success("Zone travel-time estimate saved.");
+        setTtFromZone("");
+        setTtToZone("");
+        setTtDistanceKm("");
+        setTtNotes("");
+      },
+      onError: (err) => toast.error(err.message),
+    });
+
+  const deleteTravelTimeMutation =
+    trpc.localTour.admin.deleteZoneTravelTime.useMutation({
+      onSuccess: async () => {
+        await utils.localTour.admin.listZoneTravelTimes.invalidate();
+        toast.success("Travel-time entry deleted.");
+      },
+      onError: (err) => toast.error(err.message),
+    });
+
+  const sameDestAttractions = (attractionsQuery.data ?? []).filter((a) =>
+    pkgConfigQuery.data
+      ? a.destinationKey === pkgConfigQuery.data.destinationKey
+      : true,
+  );
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h1 className="font-display font-bold text-[#F7FFF7] text-2xl">
+            Attractions, Policies &amp; Travel Matrix
+          </h1>
+          <p className="text-xs text-[#CED0CE]/75 mt-1">
+            Phase LT-C1: Manage reusable destination attractions, package
+            policies, and directional zone travel times.
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {[
+            { id: "catalogue" as const, label: "Attraction Catalogue", icon: Compass },
+            { id: "package_config" as const, label: "Package & Policies", icon: Settings },
+            { id: "travel_matrix" as const, label: "Travel-Time Matrix", icon: Route },
+          ].map((tab) => {
+            const Icon = tab.icon;
+            const active = subTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setSubTab(tab.id)}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold border transition-colors ${
+                  active
+                    ? "bg-[#FFD60A] text-[#001233] border-[#FFD60A]"
+                    : "bg-[#2B2D42]/40 text-[#CED0CE] border-white/10 hover:text-white"
+                }`}
+              >
+                <Icon className="w-3.5 h-3.5" />
+                {tab.label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* LT-C2 Simulator Placeholder Notice */}
+      <div className="flex items-start gap-2.5 p-3.5 rounded-xl bg-blue-500/10 border border-blue-400/25 text-xs text-blue-200">
+        <Info className="w-4 h-4 text-blue-300 shrink-0 mt-0.5" />
+        <span>
+          Feasibility Simulator &amp; automatic multi-day scheduling will activate
+          in Phase LT-C2 once the deterministic scheduling engine is wired.
+        </span>
+      </div>
+
+      {/* =================================================================== */}
+      {/* SUB-TAB 1: DESTINATION-LEVEL ATTRACTION CATALOGUE                   */}
+      {/* =================================================================== */}
+      {subTab === "catalogue" && (
+        <div className="space-y-6">
+          <form
+            onSubmit={handleSaveAttraction}
+            className="bg-[#2B2D42]/30 border border-white/10 rounded-2xl p-5 space-y-4"
+          >
+            <div className="flex items-center justify-between">
+              <h2 className="text-sm font-bold text-[#FFD60A]">
+                {editingAttrId !== null
+                  ? "Edit Destination Attraction"
+                  : "Add Destination Attraction"}
+              </h2>
+              {editingAttrId !== null && (
+                <button
+                  type="button"
+                  onClick={resetAttrForm}
+                  className="text-xs text-gray-300 hover:text-white inline-flex items-center gap-1"
+                >
+                  <X className="w-3.5 h-3.5" /> Cancel Edit
+                </button>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              <div>
+                <label className="block text-xs text-gray-300 mb-1">
+                  Destination *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={attrDest}
+                  onChange={(e) => setAttrDest(e.target.value)}
+                  placeholder="e.g. Mumbai, Mahabaleshwar"
+                  className="w-full bg-[#001233] border border-white/15 rounded-xl px-3 py-2 text-xs text-white"
+                />
+              </div>
+              <div>
+                <label className="block text-xs text-gray-300 mb-1">
+                  Attraction Name *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={attrName}
+                  onChange={(e) => setAttrName(e.target.value)}
+                  placeholder="e.g. Gateway of India"
+                  className="w-full bg-[#001233] border border-white/15 rounded-xl px-3 py-2 text-xs text-white"
+                />
+              </div>
+              <div>
+                <label className="block text-xs text-gray-300 mb-1">
+                  Geographical Zone *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={attrZone}
+                  onChange={(e) => setAttrZone(e.target.value)}
+                  placeholder="e.g. Colaba / South Mumbai"
+                  className="w-full bg-[#001233] border border-white/15 rounded-xl px-3 py-2 text-xs text-white"
+                />
+              </div>
+              <div>
+                <label className="block text-xs text-gray-300 mb-1">
+                  Visit Duration (mins) *
+                </label>
+                <input
+                  type="number"
+                  min={5}
+                  max={1440}
+                  required
+                  value={attrDurationMins}
+                  onChange={(e) => setAttrDurationMins(e.target.value)}
+                  className="w-full bg-[#001233] border border-white/15 rounded-xl px-3 py-2 text-xs text-white"
+                />
+              </div>
+
+              <div className="sm:col-span-2">
+                <label className="block text-xs text-gray-300 mb-1">
+                  Short Description *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={attrShortDesc}
+                  onChange={(e) => setAttrShortDesc(e.target.value)}
+                  placeholder="Concise sightseeing summary..."
+                  className="w-full bg-[#001233] border border-white/15 rounded-xl px-3 py-2 text-xs text-white"
+                />
+              </div>
+              <div>
+                <label className="block text-xs text-gray-300 mb-1">
+                  Latitude (-90..90)
+                </label>
+                <input
+                  type="number"
+                  step="any"
+                  value={attrLat}
+                  onChange={(e) => setAttrLat(e.target.value)}
+                  placeholder="18.9220"
+                  className="w-full bg-[#001233] border border-white/15 rounded-xl px-3 py-2 text-xs text-white"
+                />
+              </div>
+              <div>
+                <label className="block text-xs text-gray-300 mb-1">
+                  Longitude (-180..180)
+                </label>
+                <input
+                  type="number"
+                  step="any"
+                  value={attrLng}
+                  onChange={(e) => setAttrLng(e.target.value)}
+                  placeholder="72.8347"
+                  className="w-full bg-[#001233] border border-white/15 rounded-xl px-3 py-2 text-xs text-white"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs text-gray-300 mb-1">
+                  Category
+                </label>
+                <select
+                  value={attrCategory}
+                  onChange={(e) =>
+                    setAttrCategory(e.target.value as AttractionCategory)
+                  }
+                  className="w-full bg-[#001233] border border-white/15 rounded-xl px-3 py-2 text-xs text-white"
+                >
+                  {ATTRACTION_CATEGORIES.map((c) => (
+                    <option key={c} value={c}>
+                      {c.replace("_", " ")}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs text-gray-300 mb-1">
+                  Walking Intensity
+                </label>
+                <select
+                  value={attrWalking}
+                  onChange={(e) =>
+                    setAttrWalking(e.target.value as WalkingIntensity)
+                  }
+                  className="w-full bg-[#001233] border border-white/15 rounded-xl px-3 py-2 text-xs text-white"
+                >
+                  {WALKING_INTENSITIES.map((w) => (
+                    <option key={w} value={w}>
+                      {w}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs text-gray-300 mb-1">
+                  Recommended Visit Time
+                </label>
+                <select
+                  value={attrBestTime}
+                  onChange={(e) =>
+                    setAttrBestTime(e.target.value as RecommendedVisitTime)
+                  }
+                  className="w-full bg-[#001233] border border-white/15 rounded-xl px-3 py-2 text-xs text-white"
+                >
+                  {RECOMMENDED_VISIT_TIMES.map((t) => (
+                    <option key={t} value={t}>
+                      {t}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs text-gray-300 mb-1">
+                  Indicative Entry Fee (INR)
+                </label>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  value={attrFeeInr}
+                  onChange={(e) => setAttrFeeInr(e.target.value)}
+                  placeholder="Optional"
+                  className="w-full bg-[#001233] border border-white/15 rounded-xl px-3 py-2 text-xs text-white"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs text-gray-300 mb-1">
+                  Opening Hours Mode
+                </label>
+                <select
+                  value={attrHoursMode}
+                  onChange={(e) =>
+                    setAttrHoursMode(e.target.value as OpeningHoursMode)
+                  }
+                  className="w-full bg-[#001233] border border-white/15 rounded-xl px-3 py-2 text-xs text-white"
+                >
+                  <option value="unknown">Unknown / Verify Locally</option>
+                  <option value="open_24_hours">Open 24 Hours</option>
+                  <option value="fixed_hours">Fixed Opening Hours</option>
+                </select>
+              </div>
+
+              {attrHoursMode === "fixed_hours" && (
+                <>
+                  <div>
+                    <label className="block text-xs text-gray-300 mb-1">
+                      Opening Time (HH:MM)
+                    </label>
+                    <input
+                      type="time"
+                      value={attrOpenTime}
+                      onChange={(e) => setAttrOpenTime(e.target.value)}
+                      className="w-full bg-[#001233] border border-white/15 rounded-xl px-3 py-2 text-xs text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs text-gray-300 mb-1">
+                      Closing Time (HH:MM)
+                    </label>
+                    <input
+                      type="time"
+                      value={attrCloseTime}
+                      onChange={(e) => setAttrCloseTime(e.target.value)}
+                      className="w-full bg-[#001233] border border-white/15 rounded-xl px-3 py-2 text-xs text-white"
+                    />
+                  </div>
+                </>
+              )}
+
+              <div className="sm:col-span-2">
+                <label className="block text-xs text-gray-300 mb-1">
+                  Accessibility Information
+                </label>
+                <input
+                  type="text"
+                  value={attrAccessibility}
+                  onChange={(e) => setAttrAccessibility(e.target.value)}
+                  placeholder="Wheelchair ramp, steps, senior-friendly..."
+                  className="w-full bg-[#001233] border border-white/15 rounded-xl px-3 py-2 text-xs text-white"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs text-gray-300 mb-1.5">
+                Weekly Closure Days
+              </label>
+              <div className="flex flex-wrap gap-1.5">
+                {WEEKLY_CLOSURE_DAYS.map((day) => {
+                  const selected = attrClosures.includes(day);
+                  return (
+                    <button
+                      key={day}
+                      type="button"
+                      onClick={() =>
+                        setAttrClosures((prev) =>
+                          prev.includes(day)
+                            ? prev.filter((d) => d !== day)
+                            : [...prev, day],
+                        )
+                      }
+                      className={`px-2.5 py-1 rounded-lg text-[11px] border capitalize ${
+                        selected
+                          ? "bg-red-500/20 border-red-400 text-red-200"
+                          : "bg-[#001233] border-white/15 text-gray-300"
+                      }`}
+                    >
+                      {day}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <ImageUrlField
+              label="Attraction Image"
+              value={attrImage}
+              onChange={setAttrImage}
+              showPresets
+            />
+
+            <div className="flex justify-end">
+              <button
+                type="submit"
+                disabled={
+                  createAttrMutation.isPending || updateAttrMutation.isPending
+                }
+                className="inline-flex items-center gap-1.5 bg-[#FFD60A] text-[#001233] font-bold text-xs px-5 py-2.5 rounded-xl hover:bg-[#e5c009]"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                {editingAttrId !== null
+                  ? "Update Attraction"
+                  : "Save Attraction"}
+              </button>
+            </div>
+          </form>
+
+          {/* Filter & Catalogue List */}
+          <div className="flex flex-wrap gap-3">
+            <input
+              type="text"
+              value={destFilter}
+              onChange={(e) => setDestFilter(e.target.value)}
+              placeholder="Filter by destination..."
+              className="bg-[#001233] border border-white/15 rounded-xl px-3.5 py-2 text-xs text-white w-52"
+            />
+            <input
+              type="text"
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              placeholder="Search attraction or zone..."
+              className="bg-[#001233] border border-white/15 rounded-xl px-3.5 py-2 text-xs text-white flex-1 min-w-[200px]"
+            />
+          </div>
+
+          {attractionsQuery.isLoading ? (
+            <div className="py-8 flex justify-center">
+              <Loader2 className="w-6 h-6 text-[#FFD60A] animate-spin" />
+            </div>
+          ) : (attractionsQuery.data ?? []).length === 0 ? (
+            <div className="bg-[#2B2D42]/20 border border-white/10 rounded-2xl p-8 text-center text-xs text-gray-400">
+              No attractions in catalogue yet. Add reusable attractions above.
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {(attractionsQuery.data ?? []).map((attr) => (
+                <div
+                  key={attr.id}
+                  className="bg-[#2B2D42]/30 border border-white/10 rounded-2xl p-4 space-y-2"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="text-[11px] px-2 py-0.5 rounded-full bg-[#FFD60A]/15 text-[#FFD60A] font-semibold">
+                          {attr.destination}
+                        </span>
+                        <span className="text-[11px] px-2 py-0.5 rounded-full bg-white/10 text-gray-300">
+                          {attr.zone}
+                        </span>
+                        <span
+                          className={`text-[10px] px-2 py-0.5 rounded-full ${
+                            attr.isActive
+                              ? "bg-emerald-500/20 text-emerald-300"
+                              : "bg-gray-500/20 text-gray-400"
+                          }`}
+                        >
+                          {attr.isActive ? "Active" : "Inactive"}
+                        </span>
+                      </div>
+                      <h3 className="text-sm font-bold text-white mt-1.5">
+                        {attr.name}
+                      </h3>
+                      <p className="text-xs text-gray-300">
+                        {attr.shortDescription}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingAttrId(attr.id);
+                          setAttrDest(attr.destination);
+                          setAttrName(attr.name);
+                          setAttrShortDesc(attr.shortDescription);
+                          setAttrImage(attr.images[0] ?? "");
+                          setAttrZone(attr.zone);
+                          setAttrLat(attr.latitude ?? "");
+                          setAttrLng(attr.longitude ?? "");
+                          setAttrDurationMins(
+                            String(attr.estimatedVisitMinutes),
+                          );
+                          setAttrHoursMode(
+                            attr.openingHoursMode as OpeningHoursMode,
+                          );
+                          setAttrOpenTime(attr.openingTime ?? "09:00");
+                          setAttrCloseTime(attr.closingTime ?? "18:00");
+                          setAttrClosures(
+                            (attr.weeklyClosureDays as WeeklyClosureDay[]) ??
+                              [],
+                          );
+                          setAttrFeeInr(
+                            paiseToRupeesInput(attr.indicativeEntryFeePaise),
+                          );
+                          setAttrCategory(attr.category as AttractionCategory);
+                          setAttrAccessibility(attr.accessibilityInfo ?? "");
+                          setAttrWalking(
+                            attr.walkingIntensity as WalkingIntensity,
+                          );
+                          setAttrBestTime(
+                            attr.recommendedVisitTime as RecommendedVisitTime,
+                          );
+                          setAttrActive(attr.isActive);
+                        }}
+                        className="p-1.5 rounded-lg bg-white/5 text-gray-300 hover:text-[#FFD60A]"
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          toggleAttrActiveMutation.mutate({
+                            id: attr.id,
+                            isActive: !attr.isActive,
+                          })
+                        }
+                        className="text-[11px] px-2.5 py-1 rounded-lg bg-white/10 text-gray-200 hover:bg-white/20"
+                      >
+                        {attr.isActive ? "Deactivate" : "Activate"}
+                      </button>
+                    </div>
+                  </div>
+                  <div className="text-[11px] text-gray-400 flex flex-wrap gap-3 pt-1 border-t border-white/10">
+                    <span className="inline-flex items-center gap-1">
+                      <Clock className="w-3 h-3 text-[#FFD60A]" />
+                      {attr.estimatedVisitMinutes} mins
+                    </span>
+                    <span>Walking: {attr.walkingIntensity}</span>
+                    <span>
+                      Hours:{" "}
+                      {attr.openingHoursMode === "fixed_hours"
+                        ? `${attr.openingTime}–${attr.closingTime}`
+                        : attr.openingHoursMode}
+                    </span>
+                    {attr.indicativeEntryFeePaise != null && (
+                      <span className="text-[#FFD60A]">
+                        Entry: {formatInrFromPaise(attr.indicativeEntryFeePaise)}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* =================================================================== */}
+      {/* SUB-TAB 2: PACKAGE ATTRACTIONS & PLANNING POLICIES                  */}
+      {/* =================================================================== */}
+      {subTab === "package_config" && (
+        <div className="space-y-6">
+          <div className="bg-[#2B2D42]/30 border border-white/10 rounded-2xl p-4 flex flex-wrap items-center gap-3">
+            <label className="text-xs font-semibold text-gray-300">
+              Select Package:
+            </label>
+            <select
+              value={activePkgId ?? ""}
+              onChange={(e) => {
+                const nextId = Number(e.target.value) || null;
+                setLoadedPkgId(null);
+                onSelectPackageId(nextId);
+              }}
+              className="bg-[#001233] border border-white/15 rounded-xl px-3 py-2 text-xs text-white flex-1 max-w-md"
+            >
+              {(packagesQuery.data ?? []).map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.title} ({p.destination})
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {pkgConfigQuery.data && (
+            <>
+              {/* Planning Policy & Driver Constraints Form */}
+              <div className="bg-[#2B2D42]/30 border border-white/10 rounded-2xl p-5 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="text-sm font-bold text-[#FFD60A]">
+                    Customizable Mode &amp; Planning Policy (
+                    {pkgConfigQuery.data.destination})
+                  </h2>
+                  <label className="inline-flex items-center gap-2 text-xs text-white cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={isCustomizableDraft}
+                      onChange={(e) =>
+                        setIsCustomizableDraft(e.target.checked)
+                      }
+                      className="accent-[#FFD60A]"
+                    />
+                    Enable Customizable Attraction Selection
+                  </label>
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+                  <div>
+                    <label className="block text-gray-300 mb-1">
+                      Comfortable Daily (mins)
+                    </label>
+                    <input
+                      type="number"
+                      value={policyDraft.comfortableDailyMinutes}
+                      onChange={(e) =>
+                        setPolicyDraft((p) => ({
+                          ...p,
+                          comfortableDailyMinutes: Number(e.target.value) || 0,
+                        }))
+                      }
+                      className="w-full bg-[#001233] border border-white/15 rounded-xl px-3 py-2 text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-gray-300 mb-1">
+                      Max Daily (mins)
+                    </label>
+                    <input
+                      type="number"
+                      value={policyDraft.maxDailyMinutes}
+                      onChange={(e) =>
+                        setPolicyDraft((p) => ({
+                          ...p,
+                          maxDailyMinutes: Number(e.target.value) || 0,
+                        }))
+                      }
+                      className="w-full bg-[#001233] border border-white/15 rounded-xl px-3 py-2 text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-gray-300 mb-1">
+                      Rec. Attractions / Day
+                    </label>
+                    <input
+                      type="number"
+                      value={policyDraft.recommendedAttractionsPerDay}
+                      onChange={(e) =>
+                        setPolicyDraft((p) => ({
+                          ...p,
+                          recommendedAttractionsPerDay:
+                            Number(e.target.value) || 1,
+                        }))
+                      }
+                      className="w-full bg-[#001233] border border-white/15 rounded-xl px-3 py-2 text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-gray-300 mb-1">
+                      Max Attractions / Day
+                    </label>
+                    <input
+                      type="number"
+                      value={policyDraft.maxAttractionsPerDay}
+                      onChange={(e) =>
+                        setPolicyDraft((p) => ({
+                          ...p,
+                          maxAttractionsPerDay: Number(e.target.value) || 1,
+                        }))
+                      }
+                      className="w-full bg-[#001233] border border-white/15 rounded-xl px-3 py-2 text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-gray-300 mb-1">
+                      Lunch Break (mins)
+                    </label>
+                    <input
+                      type="number"
+                      value={policyDraft.lunchBreakMinutes}
+                      onChange={(e) =>
+                        setPolicyDraft((p) => ({
+                          ...p,
+                          lunchBreakMinutes: Number(e.target.value) || 0,
+                        }))
+                      }
+                      className="w-full bg-[#001233] border border-white/15 rounded-xl px-3 py-2 text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-gray-300 mb-1">
+                      Other Rest (mins)
+                    </label>
+                    <input
+                      type="number"
+                      value={policyDraft.otherRestMinutes}
+                      onChange={(e) =>
+                        setPolicyDraft((p) => ({
+                          ...p,
+                          otherRestMinutes: Number(e.target.value) || 0,
+                        }))
+                      }
+                      className="w-full bg-[#001233] border border-white/15 rounded-xl px-3 py-2 text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-gray-300 mb-1">
+                      Traffic Buffer (%)
+                    </label>
+                    <input
+                      type="number"
+                      value={policyDraft.trafficBufferPercent}
+                      onChange={(e) =>
+                        setPolicyDraft((p) => ({
+                          ...p,
+                          trafficBufferPercent: Number(e.target.value) || 0,
+                        }))
+                      }
+                      className="w-full bg-[#001233] border border-white/15 rounded-xl px-3 py-2 text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-gray-300 mb-1">
+                      Max Supported Days
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={14}
+                      value={maxDaysDraft}
+                      onChange={(e) => {
+                        const d = Number(e.target.value) || 1;
+                        setMaxDaysDraft(d);
+                        setPolicyDraft((p) => ({
+                          ...p,
+                          maxSupportedDurationDays: d,
+                        }));
+                      }}
+                      className="w-full bg-[#001233] border border-white/15 rounded-xl px-3 py-2 text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-gray-300 mb-1">
+                      Default Travel Pace
+                    </label>
+                    <select
+                      value={policyDraft.defaultTravelPace}
+                      onChange={(e) =>
+                        setPolicyDraft((p) => ({
+                          ...p,
+                          defaultTravelPace: e.target.value as TravelPace,
+                        }))
+                      }
+                      className="w-full bg-[#001233] border border-white/15 rounded-xl px-3 py-2 text-white"
+                    >
+                      {TRAVEL_PACES.map((tp) => (
+                        <option key={tp} value={tp}>
+                          {tp.replace("_", " ")}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-gray-300 mb-1">
+                      Max Driver Duty (mins)
+                    </label>
+                    <input
+                      type="number"
+                      value={policyDraft.driverConstraints.maxDriverDutyMinutes}
+                      onChange={(e) =>
+                        setPolicyDraft((p) => ({
+                          ...p,
+                          driverConstraints: {
+                            ...p.driverConstraints,
+                            maxDriverDutyMinutes: Number(e.target.value) || 0,
+                          },
+                        }))
+                      }
+                      className="w-full bg-[#001233] border border-white/15 rounded-xl px-3 py-2 text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-gray-300 mb-1">
+                      Max Driving (mins)
+                    </label>
+                    <input
+                      type="number"
+                      value={policyDraft.driverConstraints.maxDrivingMinutes}
+                      onChange={(e) =>
+                        setPolicyDraft((p) => ({
+                          ...p,
+                          driverConstraints: {
+                            ...p.driverConstraints,
+                            maxDrivingMinutes: Number(e.target.value) || 0,
+                          },
+                        }))
+                      }
+                      className="w-full bg-[#001233] border border-white/15 rounded-xl px-3 py-2 text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-gray-300 mb-1">
+                      Continuous Driving Limit
+                    </label>
+                    <input
+                      type="number"
+                      value={
+                        policyDraft.driverConstraints
+                          .continuousDrivingLimitMinutes
+                      }
+                      onChange={(e) =>
+                        setPolicyDraft((p) => ({
+                          ...p,
+                          driverConstraints: {
+                            ...p.driverConstraints,
+                            continuousDrivingLimitMinutes:
+                              Number(e.target.value) || 0,
+                          },
+                        }))
+                      }
+                      className="w-full bg-[#001233] border border-white/15 rounded-xl px-3 py-2 text-white"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between pt-1">
+                  <span className="text-[11px] text-gray-400">
+                    Agency operational planning defaults (not statutory limits).
+                  </span>
+                  <button
+                    type="button"
+                    disabled={updatePolicyMutation.isPending}
+                    onClick={() =>
+                      updatePolicyMutation.mutate({
+                        packageId: pkgConfigQuery.data.packageId,
+                        isCustomizable: isCustomizableDraft,
+                        maxDurationDays: maxDaysDraft,
+                        planningPolicy: policyDraft,
+                      })
+                    }
+                    className="bg-[#FFD60A] text-[#001233] font-bold text-xs px-5 py-2 rounded-xl hover:bg-[#e5c009]"
+                  >
+                    Save Policy &amp; Settings
+                  </button>
+                </div>
+              </div>
+
+              {/* Assign Attractions to Package */}
+              <div className="bg-[#2B2D42]/30 border border-white/10 rounded-2xl p-5 space-y-4">
+                <h3 className="text-sm font-bold text-[#FFD60A]">
+                  Assigned Attractions ({pkgConfigQuery.data.attractions.length})
+                </h3>
+
+                <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 items-end">
+                  <div className="sm:col-span-2">
+                    <label className="block text-xs text-gray-300 mb-1">
+                      Assign Existing {pkgConfigQuery.data.destination}{" "}
+                      Attraction
+                    </label>
+                    <select
+                      value={assignAttrId}
+                      onChange={(e) => setAssignAttrId(e.target.value)}
+                      className="w-full bg-[#001233] border border-white/15 rounded-xl px-3 py-2 text-xs text-white"
+                    >
+                      <option value="">Select attraction...</option>
+                      {sameDestAttractions.map((a) => (
+                        <option key={a.id} value={a.id}>
+                          {a.name} ({a.zone} • {a.estimatedVisitMinutes}m)
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs text-gray-300 mb-1">
+                      Duration Override (mins)
+                    </label>
+                    <input
+                      type="number"
+                      min={5}
+                      max={1440}
+                      value={assignOverrideMins}
+                      onChange={(e) => setAssignOverrideMins(e.target.value)}
+                      placeholder="Optional"
+                      className="w-full bg-[#001233] border border-white/15 rounded-xl px-3 py-2 text-xs text-white"
+                    />
+                  </div>
+                  <div className="flex items-center gap-3">
+                    <label className="inline-flex items-center gap-1.5 text-xs text-gray-200">
+                      <input
+                        type="checkbox"
+                        checked={assignDefaultSelected}
+                        onChange={(e) =>
+                          setAssignDefaultSelected(e.target.checked)
+                        }
+                        className="accent-[#FFD60A]"
+                      />
+                      Default
+                    </label>
+                    <button
+                      type="button"
+                      disabled={!assignAttrId || assignAttrMutation.isPending}
+                      onClick={() =>
+                        assignAttrMutation.mutate({
+                          packageId: pkgConfigQuery.data.packageId,
+                          attractionId: Number(assignAttrId),
+                          isDefaultSelected: assignDefaultSelected,
+                          visitDurationOverrideMinutes:
+                            assignOverrideMins.trim()
+                              ? Number(assignOverrideMins)
+                              : null,
+                        })
+                      }
+                      className="bg-[#FFD60A] text-[#001233] font-bold text-xs px-4 py-2 rounded-xl disabled:opacity-50"
+                    >
+                      Assign
+                    </button>
+                  </div>
+                </div>
+
+                {pkgConfigQuery.data.attractions.length > 0 && (
+                  <div className="space-y-2 pt-2">
+                    {pkgConfigQuery.data.attractions.map((m, idx, arr) => (
+                      <div
+                        key={m.id}
+                        className="flex flex-wrap items-center justify-between gap-2 bg-[#001233]/80 border border-white/10 rounded-xl p-3 text-xs"
+                      >
+                        <div>
+                          <span className="font-semibold text-white">
+                            {idx + 1}. {m.attraction.name}
+                          </span>{" "}
+                          <span className="text-gray-400">
+                            ({m.attraction.zone} •{" "}
+                            {m.visitDurationOverrideMinutes ??
+                              m.attraction.estimatedVisitMinutes}{" "}
+                            mins
+                            {m.visitDurationOverrideMinutes
+                              ? " override"
+                              : ""}
+                            )
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          <label className="inline-flex items-center gap-1 text-[11px] text-gray-300 mr-2">
+                            <input
+                              type="checkbox"
+                              checked={m.isDefaultSelected}
+                              onChange={(e) =>
+                                updatePkgAttrMutation.mutate({
+                                  id: m.id,
+                                  isDefaultSelected: e.target.checked,
+                                })
+                              }
+                              className="accent-[#FFD60A]"
+                            />
+                            Default
+                          </label>
+                          <button
+                            type="button"
+                            disabled={idx === 0}
+                            onClick={() => {
+                              const ids = arr.map((x) => x.id);
+                              const [moved] = ids.splice(idx, 1);
+                              ids.splice(idx - 1, 0, moved!);
+                              reorderPkgAttrsMutation.mutate({
+                                packageId: pkgConfigQuery.data.packageId,
+                                mappingIds: ids,
+                              });
+                            }}
+                            className="p-1 rounded bg-white/5 text-gray-300 disabled:opacity-30"
+                          >
+                            <ArrowUp className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={idx === arr.length - 1}
+                            onClick={() => {
+                              const ids = arr.map((x) => x.id);
+                              const [moved] = ids.splice(idx, 1);
+                              ids.splice(idx + 1, 0, moved!);
+                              reorderPkgAttrsMutation.mutate({
+                                packageId: pkgConfigQuery.data.packageId,
+                                mappingIds: ids,
+                              });
+                            }}
+                            className="p-1 rounded bg-white/5 text-gray-300 disabled:opacity-30"
+                          >
+                            <ArrowDown className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              removePkgAttrMutation.mutate({ id: m.id })
+                            }
+                            className="p-1 rounded bg-red-500/10 text-red-300"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </>
+          )}
+        </div>
+      )}
+
+      {/* =================================================================== */}
+      {/* SUB-TAB 3: DIRECTIONAL ZONE-TO-ZONE TRAVEL-TIME MATRIX              */}
+      {/* =================================================================== */}
+      {subTab === "travel_matrix" && (
+        <div className="space-y-6">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              upsertTravelTimeMutation.mutate({
+                destination: ttDest.trim(),
+                fromZone: ttFromZone.trim(),
+                toZone: ttToZone.trim(),
+                estimatedMinutes: Number(ttMinutes) || 0,
+                estimatedDistanceKm: ttDistanceKm.trim()
+                  ? Number(ttDistanceKm)
+                  : null,
+                estimateSource: ttSource,
+                verificationStatus: ttVerification,
+                notes: ttNotes.trim() || null,
+              });
+            }}
+            className="bg-[#2B2D42]/30 border border-white/10 rounded-2xl p-5 space-y-4"
+          >
+            <h2 className="text-sm font-bold text-[#FFD60A]">
+              Add / Update Directional Zone Travel Estimate
+            </h2>
+            <p className="text-[11px] text-gray-400">
+              Supports directional asymmetry (A → B separate from B → A) and
+              same-zone intra-area transit (A → A).
+            </p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+              <input
+                type="text"
+                required
+                value={ttDest}
+                onChange={(e) => setTtDest(e.target.value)}
+                placeholder="Destination (e.g. Mumbai)"
+                className="bg-[#001233] border border-white/15 rounded-xl px-3 py-2 text-white"
+              />
+              <input
+                type="text"
+                required
+                value={ttFromZone}
+                onChange={(e) => setTtFromZone(e.target.value)}
+                placeholder="Origin Zone"
+                className="bg-[#001233] border border-white/15 rounded-xl px-3 py-2 text-white"
+              />
+              <input
+                type="text"
+                required
+                value={ttToZone}
+                onChange={(e) => setTtToZone(e.target.value)}
+                placeholder="Destination Zone"
+                className="bg-[#001233] border border-white/15 rounded-xl px-3 py-2 text-white"
+              />
+              <input
+                type="number"
+                min={0}
+                max={1440}
+                required
+                value={ttMinutes}
+                onChange={(e) => setTtMinutes(e.target.value)}
+                placeholder="Est. Minutes"
+                className="bg-[#001233] border border-white/15 rounded-xl px-3 py-2 text-white"
+              />
+              <input
+                type="number"
+                step="0.1"
+                min={0}
+                value={ttDistanceKm}
+                onChange={(e) => setTtDistanceKm(e.target.value)}
+                placeholder="Est. Distance (km, optional)"
+                className="bg-[#001233] border border-white/15 rounded-xl px-3 py-2 text-white"
+              />
+              <select
+                value={ttSource}
+                onChange={(e) =>
+                  setTtSource(e.target.value as TravelEstimateSource)
+                }
+                className="bg-[#001233] border border-white/15 rounded-xl px-3 py-2 text-white"
+              >
+                {TRAVEL_ESTIMATE_SOURCES.map((s) => (
+                  <option key={s} value={s}>
+                    {s.replace("_", " ")}
+                  </option>
+                ))}
+              </select>
+              <select
+                value={ttVerification}
+                onChange={(e) =>
+                  setTtVerification(e.target.value as TravelVerificationStatus)
+                }
+                className="bg-[#001233] border border-white/15 rounded-xl px-3 py-2 text-white"
+              >
+                {TRAVEL_VERIFICATION_STATUSES.map((v) => (
+                  <option key={v} value={v}>
+                    {v.replace("_", " ")}
+                  </option>
+                ))}
+              </select>
+              <input
+                type="text"
+                value={ttNotes}
+                onChange={(e) => setTtNotes(e.target.value)}
+                placeholder="Peak traffic notes..."
+                className="bg-[#001233] border border-white/15 rounded-xl px-3 py-2 text-white"
+              />
+            </div>
+            <div className="flex justify-end">
+              <button
+                type="submit"
+                disabled={upsertTravelTimeMutation.isPending}
+                className="bg-[#FFD60A] text-[#001233] font-bold text-xs px-5 py-2 rounded-xl"
+              >
+                Save Zone Estimate
+              </button>
+            </div>
+          </form>
+
+          <input
+            type="text"
+            value={matrixDestFilter}
+            onChange={(e) => setMatrixDestFilter(e.target.value)}
+            placeholder="Filter matrix by destination..."
+            className="bg-[#001233] border border-white/15 rounded-xl px-3.5 py-2 text-xs text-white w-60"
+          />
+
+          <div className="space-y-2">
+            {(travelTimesQuery.data ?? []).map((row) => (
+              <div
+                key={row.id}
+                className="flex flex-wrap items-center justify-between gap-2 bg-[#2B2D42]/30 border border-white/10 rounded-xl p-3.5 text-xs"
+              >
+                <div className="space-y-0.5">
+                  <p className="text-white font-semibold">
+                    <MapPin className="w-3 h-3 inline text-[#FFD60A] mr-1" />
+                    {row.destination}: {row.fromZone} → {row.toZone}
+                  </p>
+                  <p className="text-gray-300">
+                    {row.estimatedMinutes} mins
+                    {row.estimatedDistanceKm
+                      ? ` • ~${row.estimatedDistanceKm} km`
+                      : ""}{" "}
+                    • {row.estimateSource} ({row.verificationStatus})
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    deleteTravelTimeMutation.mutate({ id: row.id })
+                  }
+                  className="p-1.5 rounded-lg bg-red-500/10 text-red-300"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
