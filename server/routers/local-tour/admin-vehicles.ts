@@ -117,6 +117,23 @@ export const adminVehicleProcedures = {
             schema.localTourVehiclePricing.driverAllowancePaise,
           additionalChargesPaise:
             schema.localTourVehiclePricing.additionalChargesPaise,
+          pricingModel: schema.localTourVehiclePricing.pricingModel,
+          fixedDurationRates:
+            schema.localTourVehiclePricing.fixedDurationRates,
+          overnightVehicleChargePaise:
+            schema.localTourVehiclePricing.overnightVehicleChargePaise,
+          driverOvernightAllowancePaise:
+            schema.localTourVehiclePricing.driverOvernightAllowancePaise,
+          minimumChargePaise: schema.localTourVehiclePricing.minimumChargePaise,
+          parkingChargesPaise:
+            schema.localTourVehiclePricing.parkingChargesPaise,
+          tollChargesPaise: schema.localTourVehiclePricing.tollChargesPaise,
+          includedChargeLabels:
+            schema.localTourVehiclePricing.includedChargeLabels,
+          excludedChargeLabels:
+            schema.localTourVehiclePricing.excludedChargeLabels,
+          seasonalPricingApplicable:
+            schema.localTourVehiclePricing.seasonalPricingApplicable,
           pricingNotes: schema.localTourVehiclePricing.pricingNotes,
           isActive: schema.localTourVehiclePricing.isActive,
           createdAt: schema.localTourVehiclePricing.createdAt,
@@ -177,6 +194,16 @@ export const adminVehicleProcedures = {
             extraKmRatePaise: input.extraKmRatePaise,
             driverAllowancePaise: input.driverAllowancePaise,
             additionalChargesPaise: input.additionalChargesPaise,
+            pricingModel: input.pricingModel,
+            fixedDurationRates: input.fixedDurationRates ?? null,
+            overnightVehicleChargePaise: input.overnightVehicleChargePaise,
+            driverOvernightAllowancePaise: input.driverOvernightAllowancePaise,
+            minimumChargePaise: input.minimumChargePaise,
+            parkingChargesPaise: input.parkingChargesPaise,
+            tollChargesPaise: input.tollChargesPaise,
+            includedChargeLabels: input.includedChargeLabels,
+            excludedChargeLabels: input.excludedChargeLabels,
+            seasonalPricingApplicable: input.seasonalPricingApplicable,
             pricingNotes: input.pricingNotes ?? null,
             isActive: input.isActive,
           })

@@ -1,78 +1,156 @@
-import { createHash } from "node:crypto";
+import { createHmac } from "node:crypto";
+import { lt, sql } from "drizzle-orm";
+import * as schema from "../../db/schema.js";
+import { getDb } from "../queries/connection.js";
 
-interface RateBucket {
-  count: number;
-  windowStartMs: number;
-}
-
-const MAX_BUCKETS = 5000;
-const publicFeasibilityBuckets = new Map<string, RateBucket>();
+export type PublicRateLimitNamespace = "lt_eval" | "lt_submit";
 
 export interface PublicRateLimitResult {
   allowed: boolean;
   retryAfterSeconds: number;
+  remaining: number;
 }
 
-function hashClientKey(rawKey: string): string {
-  return createHash("sha256").update(rawKey).digest("hex").slice(0, 24);
-}
+const memoryFallbackBuckets = new Map<
+  string,
+  { count: number; windowStartMs: number }
+>();
 
-export function extractPublicClientKey(req?: Request): string {
-  if (!req || typeof req.headers?.get !== "function") {
-    return "anonymous-local";
-  }
-  const forwarded = req.headers.get("x-forwarded-for");
-  if (forwarded) {
-    const firstIp = forwarded.split(",")[0]?.trim();
-    if (firstIp) return hashClientKey(`ip:${firstIp}`);
-  }
-  const realIp = req.headers.get("x-real-ip")?.trim();
-  if (realIp) return hashClientKey(`ip:${realIp}`);
-  const ua = req.headers.get("user-agent")?.trim() || "unknown";
-  return hashClientKey(`ua:${ua.slice(0, 80)}`);
+function getRateLimitKeySecret(): string {
+  return (
+    process.env.RATE_LIMIT_HMAC_SECRET ||
+    process.env.SUPABASE_SERVICE_ROLE_KEY ||
+    "royal-pravas-public-rl-v1"
+  );
 }
 
 /**
- * Bounded sliding-window rate limiter for public feasibility evaluation.
- * Never persists raw IP addresses or customer PII.
+ * Extracts a trusted client IP from deployment-platform headers without
+ * relying on User-Agent (so rotating User-Agent cannot bypass quotas).
  */
-export function checkPublicFeasibilityRateLimit(
-  clientKey: string,
-  options?: { limit?: number; windowMs?: number; nowMs?: number },
-): PublicRateLimitResult {
-  const limit = options?.limit ?? 45;
-  const windowMs = options?.windowMs ?? 60_000;
-  const now = options?.nowMs ?? Date.now();
-
-  if (publicFeasibilityBuckets.size > MAX_BUCKETS) {
-    for (const [key, bucket] of publicFeasibilityBuckets.entries()) {
-      if (now - bucket.windowStartMs >= windowMs) {
-        publicFeasibilityBuckets.delete(key);
-      }
-    }
-    if (publicFeasibilityBuckets.size > MAX_BUCKETS) {
-      publicFeasibilityBuckets.clear();
-    }
+export function extractTrustedClientIp(req?: Request): string {
+  if (!req || typeof req.headers?.get !== "function") {
+    return "local-test-client";
   }
+  const vercelIp = req.headers.get("x-vercel-forwarded-for")?.split(",")[0]?.trim();
+  if (vercelIp) return vercelIp;
 
-  const existing = publicFeasibilityBuckets.get(clientKey);
-  if (!existing || now - existing.windowStartMs >= windowMs) {
-    publicFeasibilityBuckets.set(clientKey, { count: 1, windowStartMs: now });
-    return { allowed: true, retryAfterSeconds: 0 };
-  }
+  const cfIp = req.headers.get("cf-connecting-ip")?.trim();
+  if (cfIp) return cfIp;
 
-  if (existing.count >= limit) {
-    const remainingMs = Math.max(1000, windowMs - (now - existing.windowStartMs));
+  const realIp = req.headers.get("x-real-ip")?.trim();
+  if (realIp) return realIp;
+
+  const forwarded = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
+  if (forwarded) return forwarded;
+
+  return "anonymous-shared";
+}
+
+export function buildPublicRateLimitKey(
+  namespace: PublicRateLimitNamespace,
+  req?: Request,
+): string {
+  const ip = extractTrustedClientIp(req);
+  const digest = createHmac("sha256", getRateLimitKeySecret())
+    .update(`${namespace}:${ip}`)
+    .digest("hex")
+    .slice(0, 32);
+  return `${namespace}:${digest}`;
+}
+
+/**
+ * Atomic fixed-window PostgreSQL rate limiter.
+ * - Uses single-statement INSERT ... ON CONFLICT DO UPDATE for concurrency safety.
+ * - Cleans up expired buckets to keep storage bounded.
+ * - Falls back to in-memory ONLY when DATABASE_URL is not configured (pure unit tests).
+ */
+export async function checkPublicRateLimit(params: {
+  namespace: PublicRateLimitNamespace;
+  req?: Request;
+  limit?: number;
+  windowMs?: number;
+  overrideKey?: string;
+  nowMs?: number;
+  forceInMemory?: boolean;
+}): Promise<PublicRateLimitResult> {
+  const limit = params.limit ?? (params.namespace === "lt_submit" ? 10 : 45);
+  const windowMs = params.windowMs ?? 60_000;
+  const nowMs = params.nowMs ?? Date.now();
+  const rateKey =
+    params.overrideKey ?? buildPublicRateLimitKey(params.namespace, params.req);
+
+  if (params.forceInMemory || !process.env.DATABASE_URL?.trim()) {
+    const existing = memoryFallbackBuckets.get(rateKey);
+    if (!existing || nowMs - existing.windowStartMs >= windowMs) {
+      memoryFallbackBuckets.set(rateKey, { count: 1, windowStartMs: nowMs });
+      return { allowed: true, retryAfterSeconds: 0, remaining: limit - 1 };
+    }
+    if (existing.count >= limit) {
+      const rem = Math.max(1000, windowMs - (nowMs - existing.windowStartMs));
+      return {
+        allowed: false,
+        retryAfterSeconds: Math.ceil(rem / 1000),
+        remaining: 0,
+      };
+    }
+    existing.count += 1;
     return {
-      allowed: false,
-      retryAfterSeconds: Math.ceil(remainingMs / 1000),
+      allowed: true,
+      retryAfterSeconds: 0,
+      remaining: Math.max(0, limit - existing.count),
     };
   }
 
-  existing.count += 1;
-  return { allowed: true, retryAfterSeconds: 0 };
+  const db = getDb();
+  const windowSeconds = Math.max(1, Math.ceil(windowMs / 1000));
+
+  // Opportunistic bounded cleanup of expired records
+  if (Math.random() < 0.1) {
+    await db
+      .delete(schema.publicRateLimits)
+      .where(lt(schema.publicRateLimits.expiresAt, sql`NOW()`))
+      .catch(() => undefined);
+  }
+
+  const [row] = await db
+    .insert(schema.publicRateLimits)
+    .values({
+      rateKey,
+      namespace: params.namespace,
+      windowStart: sql`NOW()`,
+      requestCount: 1,
+      expiresAt: sql`NOW() + (${windowSeconds} * interval '1 second')`,
+    })
+    .onConflictDoUpdate({
+      target: schema.publicRateLimits.rateKey,
+      set: {
+        windowStart: sql`CASE WHEN ${schema.publicRateLimits.expiresAt} <= NOW() THEN NOW() ELSE ${schema.publicRateLimits.windowStart} END`,
+        requestCount: sql`CASE WHEN ${schema.publicRateLimits.expiresAt} <= NOW() THEN 1 ELSE ${schema.publicRateLimits.requestCount} + 1 END`,
+        expiresAt: sql`CASE WHEN ${schema.publicRateLimits.expiresAt} <= NOW() THEN NOW() + (${windowSeconds} * interval '1 second') ELSE ${schema.publicRateLimits.expiresAt} END`,
+      },
+    })
+    .returning({
+      requestCount: schema.publicRateLimits.requestCount,
+      retrySeconds: sql<number>`GREATEST(1, CEIL(EXTRACT(EPOCH FROM (${schema.publicRateLimits.expiresAt} - NOW()))))::int`,
+    });
+
+  const count = row?.requestCount ?? 1;
+  if (count > limit) {
+    return {
+      allowed: false,
+      retryAfterSeconds: Math.max(1, row?.retrySeconds ?? Math.ceil(windowMs / 1000)),
+      remaining: 0,
+    };
+  }
+
+  return {
+    allowed: true,
+    retryAfterSeconds: 0,
+    remaining: Math.max(0, limit - count),
+  };
 }
 
 export function resetPublicFeasibilityRateLimiterForTests(): void {
-  publicFeasibilityBuckets.clear();
+  memoryFallbackBuckets.clear();
 }

@@ -122,6 +122,14 @@ export const adminHotelProcedures = {
             checkInTime: input.checkInTime ?? null,
             checkOutTime: input.checkOutTime ?? null,
             roomInformation: input.roomInformation ?? null,
+            roomCategory: input.roomCategory ?? null,
+            perRoomPerNightPaise: input.perRoomPerNightPaise ?? null,
+            maxOccupancyPerRoom: input.maxOccupancyPerRoom,
+            extraBedChargePaise: input.extraBedChargePaise ?? null,
+            mealPlan: input.mealPlan ?? null,
+            mealPlanChargePerPersonPaise:
+              input.mealPlanChargePerPersonPaise ?? null,
+            pricingAvailabilityStatus: input.pricingAvailabilityStatus,
             notes: input.notes ?? null,
             displayOrder: input.displayOrder,
           })

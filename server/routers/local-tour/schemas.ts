@@ -157,6 +157,21 @@ export const createVehiclePricingInput = z.object({
   extraKmRatePaise: nonNegInt.default(0),
   driverAllowancePaise: nonNegInt.default(0),
   additionalChargesPaise: nonNegInt.default(0),
+  pricingModel: z
+    .enum(["fixed_package", "per_day", "fixed_duration", "distance_based"])
+    .default("fixed_package"),
+  fixedDurationRates: z
+    .record(z.string().regex(/^[1-9]\d?$/), nonNegInt)
+    .nullable()
+    .optional(),
+  overnightVehicleChargePaise: nonNegInt.default(0),
+  driverOvernightAllowancePaise: nonNegInt.default(0),
+  minimumChargePaise: nonNegInt.default(0),
+  parkingChargesPaise: nonNegInt.default(0),
+  tollChargesPaise: nonNegInt.default(0),
+  includedChargeLabels: z.array(z.string().trim().min(1).max(120)).default([]),
+  excludedChargeLabels: z.array(z.string().trim().min(1).max(120)).default([]),
+  seasonalPricingApplicable: z.boolean().default(true),
   pricingNotes: z.string().trim().nullable().optional(),
   isActive: z.boolean().default(true),
 });
@@ -169,6 +184,25 @@ export const updateVehiclePricingInput = z.object({
   extraKmRatePaise: nonNegInt.optional(),
   driverAllowancePaise: nonNegInt.optional(),
   additionalChargesPaise: nonNegInt.optional(),
+  pricingModel: z
+    .enum(["fixed_package", "per_day", "fixed_duration", "distance_based"])
+    .optional(),
+  fixedDurationRates: z
+    .record(z.string().regex(/^[1-9]\d?$/), nonNegInt)
+    .nullable()
+    .optional(),
+  overnightVehicleChargePaise: nonNegInt.optional(),
+  driverOvernightAllowancePaise: nonNegInt.optional(),
+  minimumChargePaise: nonNegInt.optional(),
+  parkingChargesPaise: nonNegInt.optional(),
+  tollChargesPaise: nonNegInt.optional(),
+  includedChargeLabels: z
+    .array(z.string().trim().min(1).max(120))
+    .optional(),
+  excludedChargeLabels: z
+    .array(z.string().trim().min(1).max(120))
+    .optional(),
+  seasonalPricingApplicable: z.boolean().optional(),
   pricingNotes: z.string().trim().nullable().optional(),
   isActive: z.boolean().optional(),
 });
@@ -276,6 +310,18 @@ export const assignHotelToPackageInput = z.object({
   checkInTime: z.string().trim().max(50).nullable().optional(),
   checkOutTime: z.string().trim().max(50).nullable().optional(),
   roomInformation: z.string().trim().max(255).nullable().optional(),
+  roomCategory: z.string().trim().max(100).nullable().optional(),
+  perRoomPerNightPaise: nonNegInt.nullable().optional(),
+  maxOccupancyPerRoom: positiveInt.default(2),
+  extraBedChargePaise: nonNegInt.nullable().optional(),
+  mealPlan: z
+    .enum(["room_only", "breakfast", "half_board", "full_board"])
+    .nullable()
+    .optional(),
+  mealPlanChargePerPersonPaise: nonNegInt.nullable().optional(),
+  pricingAvailabilityStatus: z
+    .enum(["configured", "pending_quotation", "unavailable"])
+    .default("pending_quotation"),
   notes: z.string().trim().nullable().optional(),
   displayOrder: nonNegInt.default(0),
 });
@@ -287,6 +333,18 @@ export const updatePackageHotelInput = z.object({
   checkInTime: z.string().trim().max(50).nullable().optional(),
   checkOutTime: z.string().trim().max(50).nullable().optional(),
   roomInformation: z.string().trim().max(255).nullable().optional(),
+  roomCategory: z.string().trim().max(100).nullable().optional(),
+  perRoomPerNightPaise: nonNegInt.nullable().optional(),
+  maxOccupancyPerRoom: positiveInt.optional(),
+  extraBedChargePaise: nonNegInt.nullable().optional(),
+  mealPlan: z
+    .enum(["room_only", "breakfast", "half_board", "full_board"])
+    .nullable()
+    .optional(),
+  mealPlanChargePerPersonPaise: nonNegInt.nullable().optional(),
+  pricingAvailabilityStatus: z
+    .enum(["configured", "pending_quotation", "unavailable"])
+    .optional(),
   notes: z.string().trim().nullable().optional(),
   displayOrder: nonNegInt.optional(),
 });

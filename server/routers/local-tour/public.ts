@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { TRPCError } from "@trpc/server";
 import { and, asc, desc, eq, ilike, inArray, or, sql } from "drizzle-orm";
 import * as schema from "../../../db/schema.js";
@@ -7,20 +8,24 @@ import {
   buildLocalTourWhatsAppUrl,
   notifier,
 } from "../../lib/notifier.js";
-import {
-  checkPublicFeasibilityRateLimit,
-  extractPublicClientKey,
-} from "../../lib/public-rate-limit.js";
+import { checkPublicRateLimit } from "../../lib/public-rate-limit.js";
 import { evaluateLocalTourFeasibility } from "../../lib/local-tour-scheduler/index.js";
 import {
+  calculateCustomPriceInputSchema,
   evaluateCustomItineraryInputSchema,
   mergeWithDefaultPlanningPolicy,
   normalizeDestinationKey,
   normalizeZoneKey,
+  submitCustomEnquiryInputSchema,
+  type CalculateCustomPriceInput,
+  type CustomPricingResult,
   type PublicFeasibilityResult,
   type PublicPackageAttractionItem,
+  type PublicPackageHotelOption,
   type PublicRemovalSuggestion,
+  type VehiclePricingModel,
 } from "../../../contracts/local-tour-customizer.js";
+import { computeCustomItineraryPricing } from "./custom-pricing-engine.js";
 import { escapeIlikePattern, handleLocalTourDbError } from "./errors.js";
 import {
   buildPackageItinerarySnapshot,
@@ -59,6 +64,19 @@ async function fetchActivePackageVehicles(
         schema.localTourVehiclePricing.driverAllowancePaise,
       additionalChargesPaise:
         schema.localTourVehiclePricing.additionalChargesPaise,
+      pricingModel: schema.localTourVehiclePricing.pricingModel,
+      fixedDurationRates: schema.localTourVehiclePricing.fixedDurationRates,
+      overnightVehicleChargePaise:
+        schema.localTourVehiclePricing.overnightVehicleChargePaise,
+      driverOvernightAllowancePaise:
+        schema.localTourVehiclePricing.driverOvernightAllowancePaise,
+      minimumChargePaise: schema.localTourVehiclePricing.minimumChargePaise,
+      parkingChargesPaise: schema.localTourVehiclePricing.parkingChargesPaise,
+      tollChargesPaise: schema.localTourVehiclePricing.tollChargesPaise,
+      includedChargeLabels: schema.localTourVehiclePricing.includedChargeLabels,
+      excludedChargeLabels: schema.localTourVehiclePricing.excludedChargeLabels,
+      seasonalPricingApplicable:
+        schema.localTourVehiclePricing.seasonalPricingApplicable,
     })
     .from(schema.localTourVehiclePricing)
     .innerJoin(
@@ -344,6 +362,7 @@ export const localTourPublicProcedures = {
       }
 
       let customizableAttractions: PublicPackageAttractionItem[] = [];
+      let customizableHotels: PublicPackageHotelOption[] = [];
       if (pkg.isCustomizable) {
         const attrRows = await db
           .select({
@@ -397,6 +416,46 @@ export const localTourPublicProcedures = {
           isDefaultSelected: mapping.isDefaultSelected,
           selectionRules: mapping.selectionRules ?? null,
         }));
+
+        const customHotelRows = await db
+          .select({
+            packageHotelId: schema.localTourPackageHotels.id,
+            hotelId: schema.localTourHotels.id,
+            name: schema.localTourHotels.name,
+            location: schema.localTourHotels.location,
+            hotelCategory: schema.localTourHotels.hotelCategory,
+            roomInformation: schema.localTourPackageHotels.roomInformation,
+            roomCategory: schema.localTourPackageHotels.roomCategory,
+            perRoomPerNightPaise:
+              schema.localTourPackageHotels.perRoomPerNightPaise,
+            maxOccupancyPerRoom:
+              schema.localTourPackageHotels.maxOccupancyPerRoom,
+            extraBedChargePaise:
+              schema.localTourPackageHotels.extraBedChargePaise,
+            mealPlan: schema.localTourPackageHotels.mealPlan,
+            mealPlanChargePerPersonPaise:
+              schema.localTourPackageHotels.mealPlanChargePerPersonPaise,
+            pricingAvailabilityStatus:
+              schema.localTourPackageHotels.pricingAvailabilityStatus,
+          })
+          .from(schema.localTourPackageHotels)
+          .innerJoin(
+            schema.localTourHotels,
+            eq(schema.localTourPackageHotels.hotelId, schema.localTourHotels.id),
+          )
+          .where(
+            and(
+              eq(schema.localTourPackageHotels.packageId, pkg.id),
+              eq(schema.localTourHotels.isActive, true),
+            ),
+          )
+          .orderBy(asc(schema.localTourPackageHotels.displayOrder));
+
+        customizableHotels = customHotelRows.map((h) => ({
+          ...h,
+          pricingAvailabilityStatus:
+            h.pricingAvailabilityStatus as PublicPackageHotelOption["pricingAvailabilityStatus"],
+        }));
       }
 
       return {
@@ -409,6 +468,7 @@ export const localTourPublicProcedures = {
         addons,
         vehicles,
         customizableAttractions,
+        customizableHotels,
       };
     }),
 
@@ -694,8 +754,10 @@ export const localTourPublicProcedures = {
     .input(evaluateCustomItineraryInputSchema)
     .query(async ({ input, ctx }): Promise<PublicFeasibilityResult> => {
       const totalStartedAt = performance.now();
-      const clientKey = extractPublicClientKey(ctx.req);
-      const rl = checkPublicFeasibilityRateLimit(clientKey);
+      const rl = await checkPublicRateLimit({
+        namespace: "lt_eval",
+        req: ctx.req,
+      });
       if (!rl.allowed) {
         throw new TRPCError({
           code: "TOO_MANY_REQUESTS",
@@ -1099,4 +1161,815 @@ export const localTourPublicProcedures = {
         },
       };
     }),
+
+  calculateCustomPrice: publicQuery
+    .input(calculateCustomPriceInputSchema)
+    .query(async ({ input, ctx }): Promise<CustomPricingResult> => {
+      const rl = await checkPublicRateLimit({
+        namespace: "lt_eval",
+        req: ctx.req,
+      });
+      if (!rl.allowed) {
+        throw new TRPCError({
+          code: "TOO_MANY_REQUESTS",
+          message: `Too many pricing requests. Please wait ${rl.retryAfterSeconds}s and try again.`,
+        });
+      }
+
+      const db = getDb();
+      const { pricing } = await evaluateAndPriceCustomPackage(db, input);
+      return pricing;
+    }),
+
+  submitCustomEnquiry: publicQuery
+    .input(submitCustomEnquiryInputSchema)
+    .mutation(async ({ input, ctx }) => {
+      const rl = await checkPublicRateLimit({
+        namespace: "lt_submit",
+        req: ctx.req,
+      });
+      if (!rl.allowed) {
+        throw new TRPCError({
+          code: "TOO_MANY_REQUESTS",
+          message: `Too many enquiry submissions. Please wait ${rl.retryAfterSeconds}s and try again.`,
+        });
+      }
+
+      const db = getDb();
+      const payloadHash = createHash("sha256")
+        .update(
+          JSON.stringify({
+            packageId: input.packageId,
+            sel: [...input.selectedAttractionIds].sort((a, b) => a - b),
+            must: [...input.mustVisitAttractionIds].sort((a, b) => a - b),
+            travelDate: input.travelDate,
+            pickupTime: input.preferredPickupTime,
+            pickupCity: input.pickupCity.trim().toLowerCase(),
+            pickupLocation: input.pickupLocation.trim().toLowerCase(),
+            dropCity: input.dropCity.trim().toLowerCase(),
+            dropLocation: input.dropLocation.trim().toLowerCase(),
+            adults: input.adults,
+            children: input.children,
+            seniorCitizens: input.seniorCitizens,
+            travelPace: input.travelPace,
+            vehicleId: input.vehicleId ?? null,
+            arr: input.accommodationArrangement,
+            hotelId: input.preferredHotelId ?? null,
+            rooms: input.roomsRequested ?? null,
+            addons: input.selectedAddons,
+            phone: input.phone.trim(),
+            name: input.customerName.trim().toLowerCase(),
+          }),
+        )
+        .digest("hex");
+
+      const existingRows = await db
+        .select()
+        .from(schema.localTourEnquiries)
+        .where(
+          eq(schema.localTourEnquiries.idempotencyKey, input.idempotencyKey),
+        )
+        .limit(1);
+
+      if (existingRows[0]) {
+        const existing = existingRows[0];
+        if (
+          existing.idempotencyPayloadHash &&
+          existing.idempotencyPayloadHash !== payloadHash
+        ) {
+          throw new TRPCError({
+            code: "CONFLICT",
+            message:
+              "Idempotency key has already been used with a different enquiry configuration.",
+          });
+        }
+        return {
+          enquiryId: existing.id,
+          status: existing.status,
+          indicativePricePaise: existing.indicativePricePaise,
+          pricingCompletenessStatus: existing.pricingCompletenessStatus,
+          itineraryFingerprint: existing.confirmedItineraryRevision,
+          pricingFingerprint: existing.acknowledgedPricingFingerprint,
+          duplicatePrevented: true,
+          confirmationMessage:
+            "Thank you for planning your trip with Royal Pravas. We have received your customized tour enquiry. Our travel team will verify your itinerary, vehicle availability and accommodation requirements before contacting you with a final quotation.",
+          whatsappUrl: buildLocalTourWhatsAppUrl({
+            enquiryId: existing.id,
+            customerName: existing.customerName,
+            packageTitle: "Customized Local Tour",
+            travelDate: existing.travelDate ?? input.travelDate,
+            indicativePricePaise: existing.indicativePricePaise ?? 0,
+          }),
+        };
+      }
+
+      const {
+        pkg,
+        feasibility,
+        pricing,
+        attractionSnapshots,
+        vehicleName,
+        totalPax,
+        returnDate,
+      } = await evaluateAndPriceCustomPackage(db, input);
+
+      if (
+        feasibility.feasibilityStatus === "infeasible" ||
+        feasibility.feasibilityStatus === "custom_planning_required"
+      ) {
+        throw new TRPCError({
+          code: "BAD_REQUEST",
+          message:
+            "This itinerary cannot be submitted as a standard customized tour. Please revise your selections or use our general Trip Planning Enquiry form.",
+        });
+      }
+
+      if (
+        input.confirmedItineraryFingerprint !== feasibility.itineraryFingerprint
+      ) {
+        throw new TRPCError({
+          code: "CONFLICT",
+          message:
+            "Your itinerary has changed since confirmation. Please review and reconfirm your tour duration.",
+        });
+      }
+
+      if (
+        input.acknowledgedPricingFingerprint &&
+        input.acknowledgedPricingFingerprint !== pricing.pricingFingerprint
+      ) {
+        throw new TRPCError({
+          code: "CONFLICT",
+          message:
+            "The indicative pricing estimate has changed. Please review the updated estimate and submit again.",
+        });
+      }
+
+      let created: typeof schema.localTourEnquiries.$inferSelect | undefined;
+      try {
+        created = await db.transaction(async (tx) => {
+          const [inserted] = await tx
+            .insert(schema.localTourEnquiries)
+            .values({
+              packageId: pkg.id,
+              customerName: input.customerName.trim(),
+              phone: input.phone.trim(),
+              email: input.email?.trim() || null,
+              travelDate: input.travelDate,
+              returnDate,
+              adults: input.adults,
+              children: input.children,
+              passengerCount: totalPax,
+              pickupLocation: `${input.pickupCity.trim()} — ${input.pickupLocation.trim()}`,
+              dropLocation: `${input.dropCity.trim()} — ${input.dropLocation.trim()}`,
+              travelPace: input.travelPace,
+              selectedVehicleId: input.vehicleId ?? null,
+              indicativePricePaise: pricing.completeIndicativeTotalPaise ?? null,
+              quotedPricePaise: null,
+              isCustomized: true,
+              accommodationArrangement:
+                feasibility.overnightNights > 0
+                  ? input.accommodationArrangement
+                  : "not_required",
+              preferredHotelId:
+                feasibility.overnightNights > 0 &&
+                input.accommodationArrangement === "agency_arranged"
+                  ? (input.preferredHotelId ?? null)
+                  : null,
+              preferredHotelCategory:
+                feasibility.overnightNights > 0
+                  ? (input.preferredHotelCategory ?? null)
+                  : null,
+              roomsRequested:
+                feasibility.overnightNights > 0 &&
+                input.accommodationArrangement === "agency_arranged"
+                  ? (input.roomsRequested ?? 1)
+                  : null,
+              extraBedsRequested:
+                feasibility.overnightNights > 0 &&
+                input.accommodationArrangement === "agency_arranged"
+                  ? (input.extraBedsRequested ?? 0)
+                  : null,
+              selectedAttractionIds: input.selectedAttractionIds,
+              mustVisitAttractionIds: input.mustVisitAttractionIds,
+              attractionSnapshots,
+              recommendedDays: feasibility.recommendedDays,
+              recommendedNights: feasibility.overnightNights,
+              confirmedItineraryRevision: feasibility.itineraryFingerprint,
+              acknowledgedPricingFingerprint: pricing.pricingFingerprint,
+              pricingCompletenessStatus: pricing.pricingCompletenessStatus,
+              customerDurationConfirmed: true,
+              customerConfirmedAt: new Date(),
+              estimationConfidence: feasibility.estimationConfidence,
+              agencyVerificationRequired: feasibility.agencyVerificationRequired,
+              customItinerarySnapshot: feasibility as unknown as Record<
+                string,
+                unknown
+              >,
+              customPricingSnapshot: pricing as unknown as Record<
+                string,
+                unknown
+              >,
+              idempotencyKey: input.idempotencyKey,
+              idempotencyPayloadHash: payloadHash,
+              message: input.message?.trim() || null,
+              status: "new",
+            })
+            .returning();
+          return inserted;
+        });
+      } catch (err) {
+        const pgErr = err as { code?: string; cause?: { code?: string } };
+        const code = pgErr?.code ?? pgErr?.cause?.code;
+        if (code === "23505") {
+          const [raceRow] = await db
+            .select()
+            .from(schema.localTourEnquiries)
+            .where(
+              eq(
+                schema.localTourEnquiries.idempotencyKey,
+                input.idempotencyKey,
+              ),
+            )
+            .limit(1);
+          if (raceRow) {
+            return {
+              enquiryId: raceRow.id,
+              status: raceRow.status,
+              indicativePricePaise: raceRow.indicativePricePaise,
+              pricingCompletenessStatus: raceRow.pricingCompletenessStatus,
+              itineraryFingerprint: raceRow.confirmedItineraryRevision,
+              pricingFingerprint: raceRow.acknowledgedPricingFingerprint,
+              duplicatePrevented: true,
+              confirmationMessage:
+                "Thank you for planning your trip with Royal Pravas. We have received your customized tour enquiry. Our travel team will verify your itinerary, vehicle availability and accommodation requirements before contacting you with a final quotation.",
+              whatsappUrl: buildLocalTourWhatsAppUrl({
+                enquiryId: raceRow.id,
+                customerName: raceRow.customerName,
+                packageTitle: pkg.title,
+                travelDate: raceRow.travelDate ?? input.travelDate,
+                indicativePricePaise: raceRow.indicativePricePaise ?? 0,
+              }),
+            };
+          }
+        }
+        handleLocalTourDbError(err, "Failed to submit customized tour enquiry.");
+      }
+
+      if (!created) {
+        throw new TRPCError({
+          code: "INTERNAL_SERVER_ERROR",
+          message: "Failed to persist customized tour enquiry.",
+        });
+      }
+
+      const whatsappUrl = buildLocalTourWhatsAppUrl({
+        enquiryId: created.id,
+        customerName: created.customerName,
+        packageTitle: pkg.title,
+        travelDate: created.travelDate ?? input.travelDate,
+        indicativePricePaise: created.indicativePricePaise ?? 0,
+      });
+
+      try {
+        await notifier.notifyAdminLocalTourEnquiry({
+          enquiryId: created.id,
+          customerName: created.customerName,
+          phone: created.phone,
+          email: created.email,
+          packageTitle: `${pkg.title} (Customized ${feasibility.recommendedDays}D/${feasibility.overnightNights}N • ${attractionSnapshots.length} stops)`,
+          vehicleName: vehicleName ?? "To be confirmed",
+          travelDate: created.travelDate ?? input.travelDate,
+          returnDate,
+          passengerCount: totalPax,
+          pickupLocation: `${input.pickupCity.trim()} — ${input.pickupLocation.trim()}`,
+          indicativePricePaise: pricing.knownSubtotalPaise,
+        });
+      } catch (notifyErr) {
+        console.error("Customized enquiry notification failed safely:", notifyErr);
+      }
+
+      return {
+        enquiryId: created.id,
+        status: created.status,
+        indicativePricePaise: created.indicativePricePaise,
+        pricingCompletenessStatus: created.pricingCompletenessStatus,
+        itineraryFingerprint: feasibility.itineraryFingerprint,
+        pricingFingerprint: pricing.pricingFingerprint,
+        duplicatePrevented: false,
+        confirmationMessage:
+          "Thank you for planning your trip with Royal Pravas. We have received your customized tour enquiry. Our travel team will verify your itinerary, vehicle availability and accommodation requirements before contacting you with a final quotation.",
+        whatsappUrl,
+      };
+    }),
 };
+
+async function evaluateAndPriceCustomPackage(
+  db: ReturnType<typeof getDb>,
+  input: CalculateCustomPriceInput,
+) {
+  const dbStartedAt = performance.now();
+  const [pkg] = await db
+    .select()
+    .from(schema.localTourPackages)
+    .where(
+      and(
+        eq(schema.localTourPackages.id, input.packageId),
+        eq(schema.localTourPackages.isActive, true),
+      ),
+    )
+    .limit(1);
+
+  if (!pkg) {
+    throw new TRPCError({
+      code: "NOT_FOUND",
+      message: "Local tour package not found or is not published.",
+    });
+  }
+  if (!pkg.isCustomizable) {
+    throw new TRPCError({
+      code: "BAD_REQUEST",
+      message: "This package uses a fixed itinerary and cannot be customized.",
+    });
+  }
+
+  const destinationKey =
+    pkg.destinationKey ?? normalizeDestinationKey(pkg.destination);
+
+  const [
+    mappings,
+    zoneTravelRows,
+    intercityRows,
+    vehicleRows,
+    hotelRows,
+    addonRows,
+    seasonalRows,
+  ] = await Promise.all([
+    db
+      .select({
+        mapping: schema.localTourPackageAttractions,
+        attraction: schema.localTourAttractions,
+      })
+      .from(schema.localTourPackageAttractions)
+      .innerJoin(
+        schema.localTourAttractions,
+        eq(
+          schema.localTourPackageAttractions.attractionId,
+          schema.localTourAttractions.id,
+        ),
+      )
+      .where(
+        and(
+          eq(schema.localTourPackageAttractions.packageId, pkg.id),
+          eq(schema.localTourAttractions.isActive, true),
+        ),
+      )
+      .orderBy(asc(schema.localTourPackageAttractions.displayOrder)),
+    db
+      .select()
+      .from(schema.localTourZoneTravelTimes)
+      .where(eq(schema.localTourZoneTravelTimes.destinationKey, destinationKey)),
+    db
+      .select()
+      .from(schema.localTourIntercityTravelTimes)
+      .where(
+        eq(schema.localTourIntercityTravelTimes.destinationKey, destinationKey),
+      ),
+    fetchActivePackageVehicles(db, pkg.id),
+    db
+      .select({
+        packageHotel: schema.localTourPackageHotels,
+        hotel: schema.localTourHotels,
+      })
+      .from(schema.localTourPackageHotels)
+      .innerJoin(
+        schema.localTourHotels,
+        eq(schema.localTourPackageHotels.hotelId, schema.localTourHotels.id),
+      )
+      .where(
+        and(
+          eq(schema.localTourPackageHotels.packageId, pkg.id),
+          eq(schema.localTourHotels.isActive, true),
+        ),
+      ),
+    fetchActivePackageAddons(db, pkg.id),
+    db
+      .select()
+      .from(schema.localTourSeasonalPricing)
+      .where(
+        and(
+          eq(schema.localTourSeasonalPricing.packageId, pkg.id),
+          eq(schema.localTourSeasonalPricing.isActive, true),
+        ),
+      ),
+  ]);
+
+  const dbLoadMs = Math.round((performance.now() - dbStartedAt) * 100) / 100;
+
+  const mappingByAttrId = new Map(
+    mappings.map((m) => [m.attraction.id, m]),
+  );
+  const selectedSet = new Set(input.selectedAttractionIds);
+  for (const id of input.selectedAttractionIds) {
+    if (!mappingByAttrId.has(id)) {
+      throw new TRPCError({
+        code: "BAD_REQUEST",
+        message: `Selected attraction #${id} is inactive or not available for this package.`,
+      });
+    }
+  }
+  for (const m of mappings) {
+    if (
+      m.mapping.selectionRules?.mustIncludeByDefault &&
+      !selectedSet.has(m.attraction.id)
+    ) {
+      throw new TRPCError({
+        code: "BAD_REQUEST",
+        message: `"${m.attraction.name}" is a mandatory attraction for this package.`,
+      });
+    }
+  }
+
+  const totalPax = input.adults + input.children + input.seniorCitizens;
+  let selectedVehicle: (typeof vehicleRows)[number] | null = null;
+  if (input.vehicleId) {
+    selectedVehicle =
+      vehicleRows.find((v) => v.vehicleId === input.vehicleId) ?? null;
+    if (!selectedVehicle) {
+      throw new TRPCError({
+        code: "BAD_REQUEST",
+        message: "Selected vehicle is not active or not assigned to this package.",
+      });
+    }
+    if (totalPax > selectedVehicle.passengerCapacity) {
+      throw new TRPCError({
+        code: "BAD_REQUEST",
+        message: `Selected vehicle (${selectedVehicle.name}) has a passenger capacity of ${selectedVehicle.passengerCapacity}, which is insufficient for ${totalPax} guests.`,
+      });
+    }
+  }
+
+  let selectedHotel: (typeof hotelRows)[number] | null = null;
+  if (input.preferredHotelId) {
+    selectedHotel =
+      hotelRows.find((h) => h.hotel.id === input.preferredHotelId) ?? null;
+    if (!selectedHotel) {
+      throw new TRPCError({
+        code: "BAD_REQUEST",
+        message: "Selected hotel is not active or not assigned to this package.",
+      });
+    }
+    const rooms = Math.max(1, input.roomsRequested ?? 1);
+    const maxCap =
+      rooms * selectedHotel.packageHotel.maxOccupancyPerRoom +
+      (input.extraBedsRequested ?? 0);
+    if (totalPax > maxCap) {
+      throw new TRPCError({
+        code: "BAD_REQUEST",
+        message: `Requested rooms/beds can accommodate up to ${maxCap} guests, but ${totalPax} guests are selected.`,
+      });
+    }
+  }
+
+  const addonMap = new Map(addonRows.map((a) => [a.id, a]));
+  const resolvedAddons = input.selectedAddons.map((sel) => {
+    const found = addonMap.get(sel.addonId);
+    if (!found) {
+      throw new TRPCError({
+        code: "BAD_REQUEST",
+        message: `Selected add-on #${sel.addonId} is invalid or unavailable.`,
+      });
+    }
+    return {
+      addonId: found.id,
+      name: found.name,
+      pricePaise: found.pricePaise,
+      pricingType: found.pricingType,
+      quantity: sel.quantity,
+    };
+  });
+
+  const preferredZone =
+    input.preferredHotelZone?.trim() ||
+    selectedHotel?.hotel.location?.trim() ||
+    hotelRows[0]?.hotel.location?.trim() ||
+    null;
+
+  const resolvedPolicy = mergeWithDefaultPlanningPolicy(pkg.planningPolicy);
+  const fullEval = evaluateLocalTourFeasibility({
+    packageId: pkg.id,
+    destination: pkg.destination,
+    destinationKey,
+    destinationTimezone: "Asia/Kolkata",
+    maxDurationDays: pkg.maxDurationDays,
+    selectedAttractionIds: input.selectedAttractionIds,
+    mustVisitAttractionIds: input.mustVisitAttractionIds,
+    attractions: mappings.map(({ mapping, attraction }) => ({
+      attractionId: attraction.id,
+      name: attraction.name,
+      destination: attraction.destination,
+      destinationKey: attraction.destinationKey,
+      zone: attraction.zone,
+      zoneKey: attraction.zoneKey,
+      latitude:
+        attraction.latitude != null ? Number(attraction.latitude) : null,
+      longitude:
+        attraction.longitude != null ? Number(attraction.longitude) : null,
+      estimatedVisitMinutes: attraction.estimatedVisitMinutes,
+      visitDurationOverrideMinutes:
+        mapping.visitDurationOverrideMinutes ?? null,
+      displayOrder: mapping.displayOrder,
+      openingHoursMode: attraction.openingHoursMode as
+        | "fixed_hours"
+        | "open_24_hours"
+        | "unknown",
+      openingTime: attraction.openingTime ?? null,
+      closingTime: attraction.closingTime ?? null,
+      weeklyClosureDays: (attraction.weeklyClosureDays ?? []) as Array<
+        | "monday"
+        | "tuesday"
+        | "wednesday"
+        | "thursday"
+        | "friday"
+        | "saturday"
+        | "sunday"
+      >,
+      recommendedVisitTime: attraction.recommendedVisitTime as
+        | "morning"
+        | "afternoon"
+        | "evening"
+        | "anytime",
+      walkingIntensity: attraction.walkingIntensity as
+        | "low"
+        | "moderate"
+        | "high",
+      indicativeEntryFeePaise: attraction.indicativeEntryFeePaise ?? null,
+      isActive: attraction.isActive,
+      revisionToken: attraction.updatedAt.toISOString(),
+    })),
+    travelDate: input.travelDate,
+    preferredPickupTime: input.preferredPickupTime,
+    pickupCity: input.pickupCity,
+    pickupLocation: input.pickupLocation,
+    dropCity: input.dropCity,
+    dropLocation: input.dropLocation,
+    adults: input.adults,
+    children: input.children,
+    seniorCitizens: input.seniorCitizens,
+    travelPace: input.travelPace,
+    planningPolicy: resolvedPolicy,
+    zoneTravelTimes: zoneTravelRows.map((z) => ({
+      fromZoneKey: z.fromZoneKey,
+      toZoneKey: z.toZoneKey,
+      estimatedMinutes: z.estimatedMinutes,
+      estimatedDistanceKm:
+        z.estimatedDistanceKm != null ? Number(z.estimatedDistanceKm) : null,
+      estimateSource: z.estimateSource as
+        | "admin_configured"
+        | "cached_route"
+        | "coordinate_estimate"
+        | "manual_survey",
+      verificationStatus: z.verificationStatus as
+        | "unverified"
+        | "agency_verified"
+        | "approximate",
+    })),
+    attractionTravelTimes: [],
+    intercityTravelTimes: intercityRows.map((ic) => ({
+      originCityKey: ic.originCityKey,
+      destinationKey: ic.destinationKey,
+      destinationEntryZoneKey: ic.destinationEntryZoneKey,
+      estimatedMinutes: ic.estimatedMinutes,
+      estimatedDistanceKm:
+        ic.estimatedDistanceKm != null ? Number(ic.estimatedDistanceKm) : null,
+      estimateSource: ic.estimateSource as
+        | "admin_configured"
+        | "cached_route"
+        | "coordinate_estimate"
+        | "manual_survey",
+      verificationStatus: ic.verificationStatus as
+        | "unverified"
+        | "agency_verified"
+        | "approximate",
+    })),
+    hotelLocation: preferredZone
+      ? {
+          name: selectedHotel?.hotel.name ?? hotelRows[0]?.hotel.name ?? null,
+          zone: preferredZone,
+          zoneKey: normalizeZoneKey(preferredZone),
+        }
+      : null,
+  });
+
+  const feasibility: PublicFeasibilityResult = {
+    engineVersion: fullEval.engineVersion,
+    packageId: pkg.id,
+    maxDurationDays: pkg.maxDurationDays,
+    feasibilityStatus: fullEval.feasibilityStatus,
+    recommendedDays: fullEval.recommendedDays,
+    overnightNights: fullEval.overnightNights,
+    selectedAttractionCount: fullEval.selectedAttractionCount,
+    scheduledAttractionCount: fullEval.scheduledAttractionCount,
+    unscheduledAttractions: fullEval.unscheduledAttractions,
+    totalVisitMinutes: fullEval.totalVisitMinutes,
+    totalTravelMinutes: fullEval.totalTravelMinutes,
+    totalBreakMinutes: fullEval.totalBreakMinutes,
+    totalCustomerDurationMinutes: fullEval.totalCustomerDurationMinutes,
+    estimationConfidence: fullEval.estimationConfidence,
+    agencyVerificationRequired: fullEval.agencyVerificationRequired,
+    reasonsForAdditionalDays: fullEval.reasonsForAdditionalDays,
+    warnings: fullEval.warnings.filter(
+      (w) => !w.message.toLowerCase().includes("driver duty"),
+    ),
+    travelPace: input.travelPace,
+    proposedDays: fullEval.proposedDays.map((d) => ({
+      dayNumber: d.dayNumber,
+      date: d.date,
+      title: d.title,
+      startTime: d.startTime,
+      endTime: d.endTime,
+      attractionIds: d.attractionIds,
+      attractionCount: d.attractionCount,
+      blocks: d.blocks.map((b) => ({
+        order: b.order,
+        category: b.category,
+        title: b.title,
+        startTime: b.startTime,
+        endTime: b.endTime,
+        durationMinutes: b.durationMinutes,
+        attractionId: b.attractionId,
+        fromZone: b.fromZone,
+        toZone: b.toZone,
+        travelEstimateMissing: b.travelEstimateMissing,
+        isIndicative: true,
+        notes: b.notes,
+      })),
+      visitMinutes: d.visitMinutes,
+      travelMinutes: d.travelMinutes,
+      breakMinutes: d.breakMinutes,
+      customerDurationMinutes: d.customerDurationMinutes,
+      overnightStayRequired: d.overnightStayRequired,
+      overnightZone: d.overnightZone,
+      warnings: d.warnings,
+    })),
+    itineraryFingerprint: fullEval.itineraryFingerprint,
+    accommodationPreview:
+      fullEval.overnightNights > 0
+        ? {
+            requiredNights: fullEval.overnightNights,
+            hotelZoneAssumption:
+              preferredZone ?? "Provisional Central Zone (Hotel TBD)",
+            isProvisionalHotelZone: !preferredZone,
+            availabilityMessage:
+              "Hotel availability and final room rates will be confirmed by Royal Pravas after enquiry review.",
+          }
+        : null,
+    removalSuggestions: [],
+    canRetainOneDayByRemovingOptional: false,
+    oneDayRetainExplanation: null,
+    timings: {
+      dbLoadMs,
+      engineMs: fullEval.executionTimeMs,
+      totalMs: dbLoadMs + fullEval.executionTimeMs,
+    },
+  };
+
+  const staleItinerary = Boolean(
+    input.confirmedItineraryFingerprint &&
+      input.confirmedItineraryFingerprint !== feasibility.itineraryFingerprint,
+  );
+
+  // Sum known monument entry fees
+  let entryFeeSum = 0;
+  let hasKnownEntryFee = false;
+  for (const id of input.selectedAttractionIds) {
+    const attr = mappingByAttrId.get(id)?.attraction;
+    if (attr?.indicativeEntryFeePaise != null && attr.indicativeEntryFeePaise > 0) {
+      entryFeeSum += attr.indicativeEntryFeePaise * totalPax;
+      hasKnownEntryFee = true;
+    }
+  }
+
+  // Sum road distance if intercity + zone distances are available
+  const icMatch = intercityRows.find(
+    (ic) =>
+      ic.originCityKey === normalizeDestinationKey(input.pickupCity) &&
+      ic.destinationKey === destinationKey,
+  );
+  const estimatedRoadDistanceKm =
+    icMatch?.estimatedDistanceKm != null
+      ? Number(icMatch.estimatedDistanceKm) * 2
+      : pkg.totalDistanceKm ?? null;
+
+  const pricing = computeCustomItineraryPricing({
+    feasibility,
+    staleItinerary,
+    travelDate: input.travelDate,
+    adults: input.adults,
+    children: input.children,
+    seniorCitizens: input.seniorCitizens,
+    vehicle: selectedVehicle
+      ? {
+          vehicleId: selectedVehicle.vehicleId,
+          name: selectedVehicle.name,
+          passengerCapacity: selectedVehicle.passengerCapacity,
+          pricingModel:
+            (selectedVehicle.pricingModel as VehiclePricingModel) ??
+            "fixed_package",
+          basePricePaise: selectedVehicle.basePricePaise,
+          fixedDurationRates: selectedVehicle.fixedDurationRates ?? null,
+          includedKm: selectedVehicle.includedKm,
+          extraKmRatePaise: selectedVehicle.extraKmRatePaise,
+          driverAllowancePaise: selectedVehicle.driverAllowancePaise,
+          overnightVehicleChargePaise:
+            selectedVehicle.overnightVehicleChargePaise,
+          driverOvernightAllowancePaise:
+            selectedVehicle.driverOvernightAllowancePaise,
+          minimumChargePaise: selectedVehicle.minimumChargePaise,
+          parkingChargesPaise: selectedVehicle.parkingChargesPaise,
+          tollChargesPaise: selectedVehicle.tollChargesPaise,
+          additionalChargesPaise: selectedVehicle.additionalChargesPaise,
+          includedChargeLabels: selectedVehicle.includedChargeLabels ?? [],
+          excludedChargeLabels: selectedVehicle.excludedChargeLabels ?? [],
+          seasonalPricingApplicable:
+            selectedVehicle.seasonalPricingApplicable,
+        }
+      : null,
+    estimatedRoadDistanceKm,
+    distanceIsApproximate: icMatch == null && pkg.totalDistanceKm == null,
+    accommodationArrangement:
+      feasibility.overnightNights > 0
+        ? input.accommodationArrangement
+        : "not_required",
+    preferredHotel: selectedHotel
+      ? {
+          hotelId: selectedHotel.hotel.id,
+          name: selectedHotel.hotel.name,
+          roomCategory: selectedHotel.packageHotel.roomCategory ?? null,
+          perRoomPerNightPaise:
+            selectedHotel.packageHotel.perRoomPerNightPaise ?? null,
+          maxOccupancyPerRoom:
+            selectedHotel.packageHotel.maxOccupancyPerRoom,
+          extraBedChargePaise:
+            selectedHotel.packageHotel.extraBedChargePaise ?? null,
+          mealPlan: selectedHotel.packageHotel.mealPlan ?? null,
+          mealPlanChargePerPersonPaise:
+            selectedHotel.packageHotel.mealPlanChargePerPersonPaise ?? null,
+          pricingAvailabilityStatus: selectedHotel.packageHotel
+            .pricingAvailabilityStatus as
+            | "configured"
+            | "pending_quotation"
+            | "unavailable",
+        }
+      : null,
+    preferredHotelCategory: input.preferredHotelCategory ?? null,
+    roomsRequested: input.roomsRequested ?? null,
+    extraBedsRequested: input.extraBedsRequested ?? 0,
+    addons: resolvedAddons,
+    entryFeeEstimatePaise: hasKnownEntryFee ? entryFeeSum : null,
+    seasonalRules: seasonalRows.map((r) => ({
+      id: r.id,
+      vehicleId: r.vehicleId,
+      name: r.name,
+      ruleType: r.ruleType,
+      adjustmentMode: r.adjustmentMode,
+      amountPaise: r.amountPaise,
+      percentageBps: r.percentageBps,
+      startDate: r.startDate,
+      endDate: r.endDate,
+      priority: r.priority,
+      isActive: r.isActive,
+    })),
+    timings: { dbLoadMs },
+  });
+
+  const mustSet = new Set(input.mustVisitAttractionIds);
+  const attractionSnapshots = input.selectedAttractionIds.map((id) => {
+    const m = mappingByAttrId.get(id)!;
+    return {
+      attractionId: m.attraction.id,
+      name: m.attraction.name,
+      destination: m.attraction.destination,
+      zone: m.attraction.zone,
+      estimatedVisitMinutes:
+        m.mapping.visitDurationOverrideMinutes ??
+        m.attraction.estimatedVisitMinutes,
+      isMustVisit: mustSet.has(id),
+      indicativeEntryFeePaise: m.attraction.indicativeEntryFeePaise ?? null,
+    };
+  });
+
+  const returnDate =
+    feasibility.proposedDays[feasibility.proposedDays.length - 1]?.date ??
+    input.travelDate;
+
+  return {
+    pkg,
+    feasibility,
+    pricing,
+    attractionSnapshots,
+    vehicleName: selectedVehicle?.name ?? null,
+    totalPax,
+    returnDate,
+  };
+}

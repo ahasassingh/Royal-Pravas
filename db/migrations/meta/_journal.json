@@ -92,6 +92,13 @@
       "when": 1797275505375,
       "tag": "0012_local_tours_intercity_travel",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1797280585435,
+      "tag": "0013_local_tours_customizer_c4",
+      "breakpoints": true
     }
   ]
 }

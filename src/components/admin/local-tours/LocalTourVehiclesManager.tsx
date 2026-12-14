@@ -69,6 +69,15 @@ export default function LocalTourVehiclesManager({
   const [pAdditionalRupees, setPAdditionalRupees] = useState("0");
   const [pNotes, setPNotes] = useState("");
   const [pActive, setPActive] = useState(true);
+  const [pModel, setPModel] = useState<
+    "fixed_package" | "per_day" | "fixed_duration" | "distance_based"
+  >("fixed_package");
+  const [pOvernightVehicleRupees, setPOvernightVehicleRupees] = useState("0");
+  const [pDriverOvernightRupees, setPDriverOvernightRupees] = useState("0");
+  const [pMinimumRupees, setPMinimumRupees] = useState("0");
+  const [pParkingRupees, setPParkingRupees] = useState("0");
+  const [pTollRupees, setPTollRupees] = useState("0");
+  const [pSeasonalApplicable, setPSeasonalApplicable] = useState(true);
 
   const { data: vehicles, isLoading: vehiclesLoading } =
     trpc.localTour.admin.listVehicles.useQuery();
@@ -251,6 +260,13 @@ export default function LocalTourVehiclesManager({
     setPAdditionalRupees("0");
     setPNotes("");
     setPActive(true);
+    setPModel("fixed_package");
+    setPOvernightVehicleRupees("0");
+    setPDriverOvernightRupees("0");
+    setPMinimumRupees("0");
+    setPParkingRupees("0");
+    setPTollRupees("0");
+    setPSeasonalApplicable(true);
     setPricingDirty(false);
     setPricingModalOpen(true);
   };
@@ -265,6 +281,23 @@ export default function LocalTourVehiclesManager({
     setPAdditionalRupees(paiseToRupeesInput(row.additionalChargesPaise));
     setPNotes(row.pricingNotes ?? "");
     setPActive(row.isActive);
+    setPModel(
+      (row.pricingModel as
+        | "fixed_package"
+        | "per_day"
+        | "fixed_duration"
+        | "distance_based") ?? "fixed_package",
+    );
+    setPOvernightVehicleRupees(
+      paiseToRupeesInput(row.overnightVehicleChargePaise ?? 0),
+    );
+    setPDriverOvernightRupees(
+      paiseToRupeesInput(row.driverOvernightAllowancePaise ?? 0),
+    );
+    setPMinimumRupees(paiseToRupeesInput(row.minimumChargePaise ?? 0));
+    setPParkingRupees(paiseToRupeesInput(row.parkingChargesPaise ?? 0));
+    setPTollRupees(paiseToRupeesInput(row.tollChargesPaise ?? 0));
+    setPSeasonalApplicable(row.seasonalPricingApplicable ?? true);
     setPricingDirty(false);
     setPricingModalOpen(true);
   };
@@ -278,6 +311,15 @@ export default function LocalTourVehiclesManager({
       const extraKmRatePaise = rupeesToPaise(pExtraKmRupees || "0");
       const driverAllowancePaise = rupeesToPaise(pDriverRupees || "0");
       const additionalChargesPaise = rupeesToPaise(pAdditionalRupees || "0");
+      const overnightVehicleChargePaise = rupeesToPaise(
+        pOvernightVehicleRupees || "0",
+      );
+      const driverOvernightAllowancePaise = rupeesToPaise(
+        pDriverOvernightRupees || "0",
+      );
+      const minimumChargePaise = rupeesToPaise(pMinimumRupees || "0");
+      const parkingChargesPaise = rupeesToPaise(pParkingRupees || "0");
+      const tollChargesPaise = rupeesToPaise(pTollRupees || "0");
       const includedKm = Number.parseInt(pIncludedKm || "0", 10);
 
       if (!Number.isInteger(includedKm) || includedKm < 0) {
@@ -294,6 +336,13 @@ export default function LocalTourVehiclesManager({
           extraKmRatePaise,
           driverAllowancePaise,
           additionalChargesPaise,
+          pricingModel: pModel,
+          overnightVehicleChargePaise,
+          driverOvernightAllowancePaise,
+          minimumChargePaise,
+          parkingChargesPaise,
+          tollChargesPaise,
+          seasonalPricingApplicable: pSeasonalApplicable,
           pricingNotes: pNotes.trim() || null,
           isActive: pActive,
         });
@@ -311,6 +360,13 @@ export default function LocalTourVehiclesManager({
           extraKmRatePaise,
           driverAllowancePaise,
           additionalChargesPaise,
+          pricingModel: pModel,
+          overnightVehicleChargePaise,
+          driverOvernightAllowancePaise,
+          minimumChargePaise,
+          parkingChargesPaise,
+          tollChargesPaise,
+          seasonalPricingApplicable: pSeasonalApplicable,
           pricingNotes: pNotes.trim() || null,
           isActive: pActive,
         });
@@ -980,6 +1036,92 @@ export default function LocalTourVehiclesManager({
                 </div>
                 <div className="sm:col-span-2">
                   <label className="block text-sm text-[#CED0CE] mb-1">
+                    Pricing Model
+                  </label>
+                  <select
+                    value={pModel}
+                    onChange={(e) => {
+                      setPricingDirty(true);
+                      setPModel(
+                        e.target.value as
+                          | "fixed_package"
+                          | "per_day"
+                          | "fixed_duration"
+                          | "distance_based",
+                      );
+                    }}
+                    className="w-full bg-[#001233]/50 border border-[#F7FFF7]/10 rounded-xl px-4 py-2 text-sm text-[#F7FFF7]"
+                  >
+                    <option value="fixed_package">Fixed Package</option>
+                    <option value="per_day">Per-Day Rate (Multi-Day)</option>
+                    <option value="fixed_duration">Fixed-Duration Tariff</option>
+                    <option value="distance_based">Distance-Based</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-sm text-[#CED0CE] mb-1">
+                    Overnight Vehicle Charge (₹)
+                  </label>
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    value={pOvernightVehicleRupees}
+                    onChange={(e) => {
+                      setPricingDirty(true);
+                      setPOvernightVehicleRupees(e.target.value);
+                    }}
+                    className="w-full bg-[#001233]/50 border border-[#F7FFF7]/10 rounded-xl px-4 py-2 text-sm text-[#F7FFF7]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-sm text-[#CED0CE] mb-1">
+                    Driver Overnight Allowance (₹)
+                  </label>
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    value={pDriverOvernightRupees}
+                    onChange={(e) => {
+                      setPricingDirty(true);
+                      setPDriverOvernightRupees(e.target.value);
+                    }}
+                    className="w-full bg-[#001233]/50 border border-[#F7FFF7]/10 rounded-xl px-4 py-2 text-sm text-[#F7FFF7]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-sm text-[#CED0CE] mb-1">
+                    Parking Estimate (₹)
+                  </label>
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    value={pParkingRupees}
+                    onChange={(e) => {
+                      setPricingDirty(true);
+                      setPParkingRupees(e.target.value);
+                    }}
+                    className="w-full bg-[#001233]/50 border border-[#F7FFF7]/10 rounded-xl px-4 py-2 text-sm text-[#F7FFF7]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-sm text-[#CED0CE] mb-1">
+                    Toll Estimate (₹)
+                  </label>
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    value={pTollRupees}
+                    onChange={(e) => {
+                      setPricingDirty(true);
+                      setPTollRupees(e.target.value);
+                    }}
+                    className="w-full bg-[#001233]/50 border border-[#F7FFF7]/10 rounded-xl px-4 py-2 text-sm text-[#F7FFF7]"
+                  />
+                </div>
+
+                <div className="sm:col-span-2">
+                  <label className="block text-sm text-[#CED0CE] mb-1">
                     Additional Charges (₹)
                   </label>
                   <input
@@ -994,6 +1136,56 @@ export default function LocalTourVehiclesManager({
                   />
                 </div>
               </div>
+
+              {pModel === "per_day" && pBaseRupees && (
+                <div className="bg-[#2B2D42]/40 border border-[#FFD60A]/25 rounded-xl p-3 text-xs text-[#CED0CE] space-y-1">
+                  <p className="font-semibold text-[#FFD60A]">
+                    Per-Day Multi-Day Preview (Base + Allowances + Tolls/Parking):
+                  </p>
+                  <p>
+                    1 Day: ₹
+                    {(
+                      Number(pBaseRupees || 0) +
+                      Number(pDriverRupees || 0) +
+                      Number(pParkingRupees || 0) +
+                      Number(pTollRupees || 0) +
+                      Number(pAdditionalRupees || 0)
+                    ).toFixed(0)}{" "}
+                    • 2 Days (1N): ₹
+                    {(
+                      Number(pBaseRupees || 0) * 2 +
+                      Number(pDriverRupees || 0) * 2 +
+                      Number(pOvernightVehicleRupees || 0) +
+                      Number(pDriverOvernightRupees || 0) +
+                      Number(pParkingRupees || 0) +
+                      Number(pTollRupees || 0) +
+                      Number(pAdditionalRupees || 0)
+                    ).toFixed(0)}{" "}
+                    • 3 Days (2N): ₹
+                    {(
+                      Number(pBaseRupees || 0) * 3 +
+                      Number(pDriverRupees || 0) * 3 +
+                      Number(pOvernightVehicleRupees || 0) * 2 +
+                      Number(pDriverOvernightRupees || 0) * 2 +
+                      Number(pParkingRupees || 0) +
+                      Number(pTollRupees || 0) +
+                      Number(pAdditionalRupees || 0)
+                    ).toFixed(0)}
+                  </p>
+                </div>
+              )}
+
+              <label className="flex items-center gap-2 text-sm text-[#CED0CE] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={pSeasonalApplicable}
+                  onChange={(e) => {
+                    setPricingDirty(true);
+                    setPSeasonalApplicable(e.target.checked);
+                  }}
+                />
+                Apply seasonal pricing rules
+              </label>
 
               <div>
                 <label className="block text-sm text-[#CED0CE] mb-1">

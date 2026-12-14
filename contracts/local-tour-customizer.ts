@@ -999,3 +999,201 @@ export interface CustomerDurationConfirmationState {
   confirmedNights: number;
   confirmedAt: string;
 }
+
+// =============================================================================
+// PHASE LT-C4: MULTI-DAY PRICING, ACCOMMODATION & CUSTOM ENQUIRY CONTRACTS
+// =============================================================================
+
+export const CUSTOM_PRICING_ENGINE_VERSION = "lt-c4-v1" as const;
+
+export const VEHICLE_PRICING_MODELS = [
+  "fixed_package",
+  "per_day",
+  "fixed_duration",
+  "distance_based",
+] as const;
+export type VehiclePricingModel = (typeof VEHICLE_PRICING_MODELS)[number];
+
+export const ACCOMMODATION_ARRANGEMENTS = [
+  "agency_arranged",
+  "customer_arranged",
+  "not_required",
+] as const;
+export type AccommodationArrangement =
+  (typeof ACCOMMODATION_ARRANGEMENTS)[number];
+
+export const HOTEL_MEAL_PLANS = [
+  "room_only",
+  "breakfast",
+  "half_board",
+  "full_board",
+] as const;
+export type HotelMealPlan = (typeof HOTEL_MEAL_PLANS)[number];
+
+export const HOTEL_PRICING_STATUSES = [
+  "configured",
+  "pending_quotation",
+  "unavailable",
+] as const;
+export type HotelPricingStatus = (typeof HOTEL_PRICING_STATUSES)[number];
+
+export const PRICING_COMPLETENESS_STATUSES = [
+  "complete_indicative",
+  "partial_estimate",
+  "quotation_required",
+] as const;
+export type PricingCompletenessStatus =
+  (typeof PRICING_COMPLETENESS_STATUSES)[number];
+
+export const CHARGE_LINE_STATUSES = [
+  "included",
+  "excluded",
+  "estimated",
+  "configured",
+  "pending",
+  "not_applicable",
+] as const;
+export type ChargeLineStatus = (typeof CHARGE_LINE_STATUSES)[number];
+
+export const customAddonSelectionSchema = z.object({
+  addonId: z.number().int().positive(),
+  quantity: z.number().int().min(1).max(20).default(1),
+});
+
+export const calculateCustomPriceInputSchema = z.object({
+  packageId: z.number().int().positive(),
+  selectedAttractionIds: z
+    .array(z.number().int().positive())
+    .min(1)
+    .max(MAX_CUSTOM_ATTRACTIONS_PER_SIMULATION),
+  mustVisitAttractionIds: z
+    .array(z.number().int().positive())
+    .max(MAX_CUSTOM_ATTRACTIONS_PER_SIMULATION)
+    .default([]),
+  travelDate: z.string().trim().regex(ISO_DATE_RE),
+  preferredPickupTime: z.string().trim().regex(TIME_24H_RE).default("07:00"),
+  pickupCity: z.string().trim().min(1).max(120),
+  pickupLocation: z.string().trim().min(1).max(300),
+  dropCity: z.string().trim().min(1).max(120),
+  dropLocation: z.string().trim().min(1).max(300),
+  adults: z.number().int().min(1).max(50),
+  children: z.number().int().min(0).max(50).default(0),
+  seniorCitizens: z.number().int().min(0).max(50).default(0),
+  travelPace: z.enum(TRAVEL_PACES).default("balanced"),
+  vehicleId: z.number().int().positive().nullable().optional(),
+  accommodationArrangement: z
+    .enum(ACCOMMODATION_ARRANGEMENTS)
+    .default("not_required"),
+  preferredHotelId: z.number().int().positive().nullable().optional(),
+  preferredHotelCategory: z.string().trim().max(100).nullable().optional(),
+  preferredHotelZone: z.string().trim().max(120).nullable().optional(),
+  roomsRequested: z.number().int().min(1).max(20).nullable().optional(),
+  extraBedsRequested: z.number().int().min(0).max(20).nullable().optional(),
+  selectedAddons: z.array(customAddonSelectionSchema).max(20).default([]),
+  confirmedItineraryFingerprint: z.string().trim().max(128).nullable().optional(),
+});
+export type CalculateCustomPriceInput = z.infer<
+  typeof calculateCustomPriceInputSchema
+>;
+
+export const submitCustomEnquiryInputSchema = calculateCustomPriceInputSchema.extend(
+  {
+    customerName: z.string().trim().min(2, "Full name is required").max(150),
+    phone: z
+      .string()
+      .trim()
+      .regex(/^[+\d][\d\s-]{7,19}$/, "Valid contact phone number is required"),
+    email: z
+      .string()
+      .trim()
+      .email("Valid email address is required")
+      .max(255)
+      .nullable()
+      .optional(),
+    message: z.string().trim().max(2000).nullable().optional(),
+    confirmedItineraryFingerprint: z
+      .string()
+      .trim()
+      .min(4, "Please confirm your recommended tour duration first.")
+      .max(128),
+    acknowledgedPricingFingerprint: z
+      .string()
+      .trim()
+      .max(128)
+      .nullable()
+      .optional(),
+    idempotencyKey: z.string().trim().min(8).max(128),
+  },
+);
+export type SubmitCustomEnquiryInput = z.infer<
+  typeof submitCustomEnquiryInputSchema
+>;
+
+export interface CustomPriceLineItem {
+  key: string;
+  label: string;
+  amountPaise: number | null;
+  status: ChargeLineStatus;
+  notes: string | null;
+}
+
+export interface CustomPendingChargeItem {
+  key: string;
+  label: string;
+  reason: string;
+}
+
+export interface CustomPricingResult {
+  pricingEngineVersion: typeof CUSTOM_PRICING_ENGINE_VERSION;
+  currency: "INR";
+  itineraryFingerprint: string;
+  pricingFingerprint: string;
+  staleItinerary: boolean;
+  updatedFeasibility: PublicFeasibilityResult | null;
+  recommendedDays: number;
+  overnightNights: number;
+  vehicleId: number | null;
+  vehicleName: string | null;
+  vehiclePricingModel: VehiclePricingModel | null;
+  vehicleChargePaise: number | null;
+  driverAllowancePaise: number | null;
+  overnightChargesPaise: number | null;
+  accommodationChargePaise: number | null;
+  addonsTotalPaise: number;
+  entryFeeEstimatePaise: number | null;
+  seasonalAdjustmentPaise: number;
+  otherConfiguredChargesPaise: number;
+  knownSubtotalPaise: number;
+  completeIndicativeTotalPaise: number | null;
+  perPersonEstimatePaise: number | null;
+  pricingCompletenessStatus: PricingCompletenessStatus;
+  statusBannerMessage: string;
+  lineItems: CustomPriceLineItem[];
+  pendingCharges: CustomPendingChargeItem[];
+  inclusions: string[];
+  exclusions: string[];
+  pricingWarnings: string[];
+  appliedSeasonalRuleIds: number[];
+  agencyVerificationRequired: boolean;
+  timings: {
+    dbLoadMs: number;
+    engineMs: number;
+    totalMs: number;
+  };
+}
+
+export interface PublicPackageHotelOption {
+  packageHotelId: number;
+  hotelId: number;
+  name: string;
+  location: string;
+  hotelCategory: string | null;
+  roomInformation: string | null;
+  roomCategory: string | null;
+  perRoomPerNightPaise: number | null;
+  maxOccupancyPerRoom: number;
+  extraBedChargePaise: number | null;
+  mealPlan: string | null;
+  mealPlanChargePerPersonPaise: number | null;
+  pricingAvailabilityStatus: HotelPricingStatus;
+}

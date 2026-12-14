@@ -1,25 +1,41 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router";
+import { toast } from "sonner";
 import {
   ArrowLeft,
   Calendar,
+  Car,
+  CheckCircle2,
   Compass,
+  Hotel,
   Loader2,
   MapPin,
+  MessageSquare,
   RefreshCw,
+  Send,
+  Sparkles,
   Users,
 } from "lucide-react";
 import { trpc } from "@/providers/trpc";
 import type {
+  AccommodationArrangement,
   CustomerDurationConfirmationState,
+  CustomPricingResult,
   PublicFeasibilityResult,
   PublicPackageAttractionItem,
+  PublicPackageHotelOption,
   TravelPace,
 } from "../../../contracts/local-tour-customizer";
 import { TRAVEL_PACES } from "../../../contracts/local-tour-customizer";
 import AttractionSelector from "./AttractionSelector";
 import CustomItineraryPreview from "./CustomItineraryPreview";
-import { addDaysToIsoDate, todayIsoLocal } from "@/pages/local-tours/utils";
+import SafeTourImage from "@/pages/local-tours/SafeTourImage";
+import {
+  addDaysToIsoDate,
+  formatInrFromPaise,
+  generateIdempotencyKey,
+  todayIsoLocal,
+} from "@/pages/local-tours/utils";
 
 interface CustomLocalTourConfiguratorProps {
   pkg: {
@@ -30,6 +46,26 @@ interface CustomLocalTourConfiguratorProps {
     destination: string;
     maxDurationDays: number;
     customizableAttractions: PublicPackageAttractionItem[];
+    customizableHotels: PublicPackageHotelOption[];
+    vehicles: Array<{
+      vehicleId: number;
+      name: string;
+      category: string;
+      image: string | null;
+      passengerCapacity: number;
+      luggageCapacity: number;
+      features: string[] | null;
+      basePricePaise: number;
+      pricingModel?: string;
+    }>;
+    addons: Array<{
+      id: number;
+      name: string;
+      description: string | null;
+      pricePaise: number;
+      pricingType: string;
+      isOptional: boolean;
+    }>;
   };
 }
 
@@ -39,6 +75,7 @@ export default function CustomLocalTourConfigurator({
   const utils = trpc.useUtils();
   const attractionSectionRef = useRef<HTMLDivElement | null>(null);
   const requestSeqRef = useRef(0);
+  const pricingSeqRef = useRef(0);
 
   const defaultSelected = useMemo(() => {
     const defaults = pkg.customizableAttractions
@@ -71,16 +108,53 @@ export default function CustomLocalTourConfigurator({
   const [selectedIds, setSelectedIds] = useState<number[]>(defaultSelected);
   const [mustVisitIds, setMustVisitIds] = useState<number[]>([]);
 
+  // LT-C4: Vehicle, Accommodation, Add-ons & Contact state
+  const [selectedVehicleId, setSelectedVehicleId] = useState<number | null>(
+    pkg.vehicles[0]?.vehicleId ?? null,
+  );
+  const [accommodationArrangement, setAccommodationArrangement] =
+    useState<AccommodationArrangement>("agency_arranged");
+  const [preferredHotelId, setPreferredHotelId] = useState<number | null>(null);
   const [preferredHotelCategory, setPreferredHotelCategory] =
     useState("3-Star Hotel");
+  const [preferredHotelZone, setPreferredHotelZone] = useState("");
   const [roomsRequested, setRoomsRequested] = useState(1);
+  const [extraBedsRequested, setExtraBedsRequested] = useState(0);
+  const [selectedAddonIds, setSelectedAddonIds] = useState<number[]>([]);
+
+  const [customerName, setCustomerName] = useState("");
+  const [phone, setPhone] = useState("");
+  const [email, setEmail] = useState("");
+  const [message, setMessage] = useState("");
+  const [idempotencyKey, setIdempotencyKey] = useState(() =>
+    generateIdempotencyKey("cenq"),
+  );
 
   const [isEvaluating, setIsEvaluating] = useState(false);
+  const [isItineraryStale, setIsItineraryStale] = useState(false);
   const [evalError, setEvalError] = useState<string | null>(null);
   const [result, setResult] = useState<PublicFeasibilityResult | null>(null);
   const [confirmation, setConfirmation] =
     useState<CustomerDurationConfirmationState | null>(null);
+
+  const [isPricing, setIsPricing] = useState(false);
+  const [pricingResult, setPricingResult] = useState<CustomPricingResult | null>(
+    null,
+  );
+  const [pricingError, setPricingError] = useState<string | null>(null);
   const [retryCounter, setRetryCounter] = useState(0);
+
+  const [submittedEnquiry, setSubmittedEnquiry] = useState<{
+    enquiryId: number;
+    confirmationMessage: string;
+    whatsappUrl: string;
+    recommendedDays: number;
+    overnightNights: number;
+    pricingStatus: string | null;
+    indicativePricePaise: number | null;
+  } | null>(null);
+
+  const totalPax = adults + children + seniorCitizens;
 
   const mandatoryIds = useMemo(
     () =>
@@ -91,6 +165,14 @@ export default function CustomLocalTourConfigurator({
       ),
     [pkg.customizableAttractions],
   );
+
+  // Invalidate incompatible vehicle when passenger count changes
+  const effectiveVehicleId = useMemo(() => {
+    if (!selectedVehicleId) return null;
+    const found = pkg.vehicles.find((v) => v.vehicleId === selectedVehicleId);
+    if (!found || totalPax > found.passengerCapacity) return null;
+    return found.vehicleId;
+  }, [pkg.vehicles, selectedVehicleId, totalPax]);
 
   const handleToggleSelect = (attractionId: number) => {
     if (mandatoryIds.has(attractionId)) return;
@@ -129,11 +211,34 @@ export default function CustomLocalTourConfigurator({
     dropLocation.trim().length > 0 &&
     adults >= 1;
 
-  // Debounced live evaluation (400ms) with out-of-order request revision guard
+  // Immediate confirmation & pricing invalidation on any material planning input change (LT-C3 Preflight)
+  useEffect(() => {
+    setConfirmation(null);
+    setIsItineraryStale(true);
+    setPricingResult(null);
+    setIdempotencyKey(generateIdempotencyKey("cenq"));
+  }, [
+    adults,
+    children,
+    dropCity,
+    dropLocation,
+    mustVisitIds,
+    pickupCity,
+    pickupLocation,
+    pickupTime,
+    preferredHotelZone,
+    selectedIds,
+    seniorCitizens,
+    travelDate,
+    travelPace,
+  ]);
+
+  // Debounced live feasibility evaluation (400ms) with out-of-order guard
   useEffect(() => {
     if (!inputsValid) {
       setResult(null);
       setEvalError(null);
+      setIsItineraryStale(false);
       return;
     }
 
@@ -157,26 +262,20 @@ export default function CustomLocalTourConfigurator({
           children,
           seniorCitizens,
           travelPace,
+          preferredHotelZone: preferredHotelZone.trim() || null,
         });
 
-        if (seq !== requestSeqRef.current) {
-          return; // Discard stale response
-        }
+        if (seq !== requestSeqRef.current) return;
 
         setResult(res);
+        setIsItineraryStale(false);
         setEvalError(null);
 
-        // Invalidate stale confirmation if fingerprint changed
-        setConfirmation((prev) =>
-          prev && prev.confirmedFingerprint !== res.itineraryFingerprint
-            ? null
-            : prev,
-        );
-
-        // Clear incompatible overnight preferences when returning to 1-day tour
         if (res.overnightNights === 0) {
+          setPreferredHotelId(null);
           setPreferredHotelCategory("3-Star Hotel");
           setRoomsRequested(1);
+          setExtraBedsRequested(0);
         }
       } catch (err) {
         if (seq !== requestSeqRef.current) return;
@@ -204,6 +303,7 @@ export default function CustomLocalTourConfigurator({
     pickupLocation,
     pickupTime,
     pkg.id,
+    preferredHotelZone,
     retryCounter,
     selectedIds,
     seniorCitizens,
@@ -212,26 +312,225 @@ export default function CustomLocalTourConfigurator({
     utils,
   ]);
 
+  // Live pricing evaluation when feasibility result & pricing preferences change
+  useEffect(() => {
+    if (!inputsValid || !result || isItineraryStale) {
+      setPricingResult(null);
+      return;
+    }
+
+    const seq = ++pricingSeqRef.current;
+    setPricingError(null);
+
+    const timer = window.setTimeout(async () => {
+      setIsPricing(true);
+      try {
+        const res = await utils.localTour.calculateCustomPrice.fetch({
+          packageId: pkg.id,
+          selectedAttractionIds: selectedIds,
+          mustVisitAttractionIds: mustVisitIds,
+          travelDate,
+          preferredPickupTime: pickupTime,
+          pickupCity: pickupCity.trim(),
+          pickupLocation: pickupLocation.trim(),
+          dropCity: dropCity.trim(),
+          dropLocation: dropLocation.trim(),
+          adults,
+          children,
+          seniorCitizens,
+          travelPace,
+          vehicleId: effectiveVehicleId,
+          accommodationArrangement:
+            result.overnightNights > 0
+              ? accommodationArrangement
+              : "not_required",
+          preferredHotelId:
+            result.overnightNights > 0 &&
+            accommodationArrangement === "agency_arranged"
+              ? preferredHotelId
+              : null,
+          preferredHotelCategory:
+            result.overnightNights > 0 ? preferredHotelCategory : null,
+          preferredHotelZone: preferredHotelZone.trim() || null,
+          roomsRequested:
+            result.overnightNights > 0 &&
+            accommodationArrangement === "agency_arranged"
+              ? roomsRequested
+              : null,
+          extraBedsRequested:
+            result.overnightNights > 0 &&
+            accommodationArrangement === "agency_arranged"
+              ? extraBedsRequested
+              : 0,
+          selectedAddons: selectedAddonIds.map((addonId) => ({
+            addonId,
+            quantity: 1,
+          })),
+          confirmedItineraryFingerprint:
+            confirmation?.confirmedFingerprint ?? result.itineraryFingerprint,
+        });
+
+        if (seq !== pricingSeqRef.current) return;
+        setPricingResult(res);
+      } catch (err) {
+        if (seq !== pricingSeqRef.current) return;
+        setPricingError(
+          err instanceof Error
+            ? err.message
+            : "Could not calculate indicative pricing.",
+        );
+      } finally {
+        if (seq === pricingSeqRef.current) {
+          setIsPricing(false);
+        }
+      }
+    }, 300);
+
+    return () => window.clearTimeout(timer);
+  }, [
+    accommodationArrangement,
+    adults,
+    children,
+    confirmation?.confirmedFingerprint,
+    dropCity,
+    dropLocation,
+    effectiveVehicleId,
+    extraBedsRequested,
+    inputsValid,
+    isItineraryStale,
+    mustVisitIds,
+    pickupCity,
+    pickupLocation,
+    pickupTime,
+    pkg.id,
+    preferredHotelCategory,
+    preferredHotelId,
+    preferredHotelZone,
+    result,
+    roomsRequested,
+    selectedAddonIds,
+    selectedIds,
+    seniorCitizens,
+    travelDate,
+    travelPace,
+    utils,
+  ]);
+
+  const submitCustomMutation = trpc.localTour.submitCustomEnquiry.useMutation({
+    onSuccess: (res) => {
+      toast.success("Customized tour enquiry submitted!");
+      setSubmittedEnquiry({
+        enquiryId: res.enquiryId,
+        confirmationMessage: res.confirmationMessage,
+        whatsappUrl: res.whatsappUrl,
+        recommendedDays: result?.recommendedDays ?? 1,
+        overnightNights: result?.overnightNights ?? 0,
+        pricingStatus: res.pricingCompletenessStatus ?? null,
+        indicativePricePaise: res.indicativePricePaise,
+      });
+    },
+    onError: (err) => toast.error(err.message),
+  });
+
+  const isDurationConfirmed =
+    result !== null &&
+    !isItineraryStale &&
+    (result.recommendedDays === 1 ||
+      (confirmation !== null &&
+        confirmation.confirmedFingerprint === result.itineraryFingerprint));
+
+  const canSubmitStandardEnquiry = Boolean(
+    result &&
+      !isItineraryStale &&
+      !isEvaluating &&
+      !isPricing &&
+      isDurationConfirmed &&
+      result.feasibilityStatus !== "infeasible" &&
+      result.feasibilityStatus !== "custom_planning_required" &&
+      customerName.trim().length >= 2 &&
+      /^[+\d][\d\s-]{7,19}$/.test(phone.trim()),
+  );
+
+  if (submittedEnquiry) {
+    return (
+      <div className="max-w-3xl mx-auto px-4 sm:px-6 pt-28 pb-20">
+        <div className="bg-[#2B2D42]/40 border border-emerald-400/30 rounded-3xl p-8 space-y-5">
+          <div className="flex items-center gap-3 text-emerald-300">
+            <CheckCircle2 className="w-8 h-8 shrink-0" />
+            <div>
+              <p className="text-xs font-mono uppercase tracking-wider">
+                Enquiry Reference #{submittedEnquiry.enquiryId}
+              </p>
+              <h1 className="font-display font-bold text-2xl text-[#F7FFF7]">
+                Customized Tour Enquiry Received
+              </h1>
+            </div>
+          </div>
+          <p className="text-sm text-[#CED0CE] leading-relaxed">
+            {submittedEnquiry.confirmationMessage}
+          </p>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs bg-[#001233]/70 rounded-2xl p-4">
+            <div>
+              <p className="text-[#CED0CE]/70">Destination</p>
+              <p className="text-[#F7FFF7] font-bold mt-0.5">
+                {pkg.destination}
+              </p>
+            </div>
+            <div>
+              <p className="text-[#CED0CE]/70">Duration</p>
+              <p className="text-[#F7FFF7] font-bold mt-0.5">
+                {submittedEnquiry.recommendedDays} Day(s) /{" "}
+                {submittedEnquiry.overnightNights} Night(s)
+              </p>
+            </div>
+            <div>
+              <p className="text-[#CED0CE]/70">Indicative Estimate</p>
+              <p className="text-[#FFD60A] font-bold mt-0.5">
+                {submittedEnquiry.indicativePricePaise != null
+                  ? formatInrFromPaise(submittedEnquiry.indicativePricePaise)
+                  : "Final quotation pending"}
+              </p>
+            </div>
+          </div>
+          <div className="flex flex-wrap gap-3">
+            <a
+              href={submittedEnquiry.whatsappUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-500 text-white text-xs font-bold"
+            >
+              <MessageSquare className="w-4 h-4" />
+              Chat on WhatsApp
+            </a>
+            <Link
+              to="/local-tours"
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#FFD60A] text-[#001233] text-xs font-bold"
+            >
+              Explore More Local Tours
+            </Link>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 pt-24 pb-20 space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <Link
-            to={`/local-tours/${pkg.slug}`}
-            className="inline-flex items-center gap-1.5 text-xs text-[#FFD60A] hover:underline mb-2"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" />
-            Back to {pkg.title}
-          </Link>
-          <h1 className="font-display font-bold text-2xl sm:text-3xl text-[#F7FFF7]">
-            Customize {pkg.title}
-          </h1>
-          <p className="text-xs sm:text-sm text-[#CED0CE] mt-1">
-            Select your preferred sightseeing stops. We automatically calculate
-            comfort-checked day-wise schedules and overnight requirements (up to{" "}
-            {pkg.maxDurationDays} days).
-          </p>
-        </div>
+      <div>
+        <Link
+          to={`/local-tours/${pkg.slug}`}
+          className="inline-flex items-center gap-1.5 text-xs text-[#FFD60A] hover:underline mb-2"
+        >
+          <ArrowLeft className="w-3.5 h-3.5" />
+          Back to {pkg.title}
+        </Link>
+        <h1 className="font-display font-bold text-2xl sm:text-3xl text-[#F7FFF7]">
+          Customize {pkg.title}
+        </h1>
+        <p className="text-xs sm:text-sm text-[#CED0CE] mt-1">
+          Select attractions, vehicle, and accommodation preferences. No advance
+          payment required.
+        </p>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
@@ -308,11 +607,11 @@ export default function CustomLocalTourConfigurator({
             </div>
           </section>
 
-          {/* 2 & 3. Travellers & Travel Pace */}
+          {/* 2. Travellers & Travel Pace */}
           <section className="bg-[#2B2D42]/30 border border-[#F7FFF7]/10 rounded-2xl p-5 space-y-4">
             <h2 className="font-display font-bold text-base text-[#F7FFF7] flex items-center gap-2">
               <Users className="w-4 h-4 text-[#FFD60A]" />
-              2. Travellers &amp; Travel Pace
+              2. Travellers &amp; Travel Pace ({totalPax} guests)
             </h2>
             <div className="grid grid-cols-3 gap-3 text-xs">
               <div>
@@ -379,7 +678,7 @@ export default function CustomLocalTourConfigurator({
             </div>
           </section>
 
-          {/* 4. Attraction Selection */}
+          {/* 3. Attraction Selection */}
           <section
             ref={attractionSectionRef}
             className="bg-[#2B2D42]/30 border border-[#F7FFF7]/10 rounded-2xl p-5 space-y-4"
@@ -404,27 +703,251 @@ export default function CustomLocalTourConfigurator({
               onToggleMustVisit={handleToggleMustVisit}
             />
           </section>
+
+          {/* 4. Vehicle Preference */}
+          <section className="bg-[#2B2D42]/30 border border-[#F7FFF7]/10 rounded-2xl p-5 space-y-4">
+            <h2 className="font-display font-bold text-base text-[#F7FFF7] flex items-center gap-2">
+              <Car className="w-4 h-4 text-[#FFD60A]" />
+              4. Vehicle Preference (Subject to Availability)
+            </h2>
+            {pkg.vehicles.length === 0 ? (
+              <p className="text-xs text-[#CED0CE]">
+                No vehicles pre-configured; our team will recommend a suitable
+                vehicle in your quotation.
+              </p>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {pkg.vehicles.map((v) => {
+                  const fits = totalPax <= v.passengerCapacity;
+                  const active = effectiveVehicleId === v.vehicleId;
+                  return (
+                    <button
+                      key={v.vehicleId}
+                      type="button"
+                      disabled={!fits}
+                      onClick={() => setSelectedVehicleId(v.vehicleId)}
+                      className={`text-left rounded-2xl border p-3.5 transition-colors flex gap-3 ${
+                        active
+                          ? "bg-[#FFD60A]/15 border-[#FFD60A]"
+                          : fits
+                            ? "bg-[#001233]/70 border-white/10 hover:border-white/25"
+                            : "bg-[#001233]/30 border-white/5 opacity-45 cursor-not-allowed"
+                      }`}
+                    >
+                      <div className="w-16 h-14 rounded-xl overflow-hidden bg-[#001233] shrink-0">
+                        <SafeTourImage
+                          src={v.image}
+                          alt={v.name}
+                          className="w-full h-full object-cover"
+                        />
+                      </div>
+                      <div className="space-y-0.5 text-xs">
+                        <p className="font-bold text-[#F7FFF7]">{v.name}</p>
+                        <p className="text-[11px] text-[#CED0CE]">
+                          {v.category} • Up to {v.passengerCapacity} guests •{" "}
+                          {v.luggageCapacity} bags
+                        </p>
+                        {!fits && (
+                          <p className="text-[10px] text-red-300">
+                            Capacity exceeded ({totalPax} guests)
+                          </p>
+                        )}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+
+          {/* 5. Conditional Accommodation Arrangement */}
+          {result && result.overnightNights > 0 && (
+            <section className="bg-[#2B2D42]/30 border border-[#F7FFF7]/10 rounded-2xl p-5 space-y-4">
+              <h2 className="font-display font-bold text-base text-[#F7FFF7] flex items-center gap-2">
+                <Hotel className="w-4 h-4 text-[#FFD60A]" />
+                5. Accommodation Preference ({result.overnightNights} Night(s))
+              </h2>
+              <div className="flex flex-wrap gap-2 text-xs">
+                <button
+                  type="button"
+                  onClick={() => setAccommodationArrangement("agency_arranged")}
+                  className={`px-3.5 py-2 rounded-xl font-semibold border ${
+                    accommodationArrangement === "agency_arranged"
+                      ? "bg-[#FFD60A] text-[#001233] border-[#FFD60A]"
+                      : "bg-[#001233] text-[#CED0CE] border-white/15"
+                  }`}
+                >
+                  Arranged by Royal Pravas
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAccommodationArrangement("customer_arranged");
+                    setPreferredHotelId(null);
+                  }}
+                  className={`px-3.5 py-2 rounded-xl font-semibold border ${
+                    accommodationArrangement === "customer_arranged"
+                      ? "bg-[#FFD60A] text-[#001233] border-[#FFD60A]"
+                      : "bg-[#001233] text-[#CED0CE] border-white/15"
+                  }`}
+                >
+                  I Will Arrange My Own Stay
+                </button>
+              </div>
+
+              {accommodationArrangement === "agency_arranged" ? (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                  {pkg.customizableHotels.length > 0 && (
+                    <div className="sm:col-span-2">
+                      <label className="block text-[#CED0CE] mb-1">
+                        Preferred Hotel (Optional)
+                      </label>
+                      <select
+                        value={preferredHotelId ?? ""}
+                        onChange={(e) =>
+                          setPreferredHotelId(
+                            e.target.value ? Number(e.target.value) : null,
+                          )
+                        }
+                        className="w-full bg-[#001233] border border-white/15 rounded-xl px-3 py-2 text-[#F7FFF7]"
+                      >
+                        <option value="">
+                          Any hotel in preferred category (Team to suggest)
+                        </option>
+                        {pkg.customizableHotels.map((h) => (
+                          <option key={h.packageHotelId} value={h.hotelId}>
+                            {h.name} ({h.location})
+                            {h.perRoomPerNightPaise != null
+                              ? ` — ${formatInrFromPaise(h.perRoomPerNightPaise)}/room/night`
+                              : " — Rate pending quotation"}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+                  <div>
+                    <label className="block text-[#CED0CE] mb-1">
+                      Preferred Category
+                    </label>
+                    <select
+                      value={preferredHotelCategory}
+                      onChange={(e) =>
+                        setPreferredHotelCategory(e.target.value)
+                      }
+                      className="w-full bg-[#001233] border border-white/15 rounded-xl px-3 py-2 text-[#F7FFF7]"
+                    >
+                      <option value="3-Star Hotel">3-Star Hotel</option>
+                      <option value="4-Star Hotel">4-Star Hotel</option>
+                      <option value="5-Star / Luxury Resort">
+                        5-Star / Luxury Resort
+                      </option>
+                      <option value="Budget Hotel">Budget Hotel</option>
+                      <option value="Homestay / Villa">Homestay / Villa</option>
+                    </select>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="block text-[#CED0CE] mb-1">Rooms</label>
+                      <input
+                        type="number"
+                        min={1}
+                        max={20}
+                        value={roomsRequested}
+                        onChange={(e) =>
+                          setRoomsRequested(
+                            Math.max(1, Number(e.target.value) || 1),
+                          )
+                        }
+                        className="w-full bg-[#001233] border border-white/15 rounded-xl px-3 py-2 text-[#F7FFF7]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[#CED0CE] mb-1">
+                        Extra Beds
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        max={20}
+                        value={extraBedsRequested}
+                        onChange={(e) =>
+                          setExtraBedsRequested(
+                            Math.max(0, Number(e.target.value) || 0),
+                          )
+                        }
+                        className="w-full bg-[#001233] border border-white/15 rounded-xl px-3 py-2 text-[#F7FFF7]"
+                      />
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <div className="text-xs">
+                  <label className="block text-[#CED0CE] mb-1">
+                    Your Hotel Area / Zone (for transfer planning)
+                  </label>
+                  <input
+                    type="text"
+                    value={preferredHotelZone}
+                    onChange={(e) => setPreferredHotelZone(e.target.value)}
+                    placeholder="e.g. Colaba, Bandra, Central Pune"
+                    className="w-full bg-[#001233] border border-white/15 rounded-xl px-3 py-2 text-[#F7FFF7]"
+                  />
+                </div>
+              )}
+            </section>
+          )}
+
+          {/* 6. Optional Add-ons */}
+          {pkg.addons.length > 0 && (
+            <section className="bg-[#2B2D42]/30 border border-[#F7FFF7]/10 rounded-2xl p-5 space-y-3">
+              <h2 className="font-display font-bold text-base text-[#F7FFF7] flex items-center gap-2">
+                <Sparkles className="w-4 h-4 text-[#FFD60A]" />
+                Optional Add-ons
+              </h2>
+              <div className="space-y-2 text-xs">
+                {pkg.addons.map((addon) => {
+                  const checked = selectedAddonIds.includes(addon.id);
+                  return (
+                    <label
+                      key={addon.id}
+                      className="flex items-center justify-between gap-2 bg-[#001233]/70 border border-white/10 rounded-xl px-3 py-2.5 cursor-pointer"
+                    >
+                      <span className="flex items-center gap-2 text-[#F7FFF7]">
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() =>
+                            setSelectedAddonIds((prev) =>
+                              prev.includes(addon.id)
+                                ? prev.filter((id) => id !== addon.id)
+                                : [...prev, addon.id],
+                            )
+                          }
+                          className="accent-[#FFD60A]"
+                        />
+                        {addon.name}
+                      </span>
+                      <span className="text-[#FFD60A] font-semibold">
+                        {formatInrFromPaise(addon.pricePaise)}{" "}
+                        {addon.pricingType === "per_person" ? "/ person" : ""}
+                      </span>
+                    </label>
+                  );
+                })}
+              </div>
+            </section>
+          )}
         </div>
 
-        {/* Sticky Itinerary & Duration Summary Column */}
+        {/* Sticky Itinerary, Pricing & Enquiry Submission Column */}
         <div className="lg:col-span-5 lg:sticky lg:top-24 space-y-4">
-          {isEvaluating && (
+          {(isEvaluating || isPricing) && (
             <div
               role="status"
               className="flex items-center gap-2 bg-[#2B2D42]/60 border border-[#FFD60A]/30 rounded-xl px-4 py-2.5 text-xs text-[#FFD60A]"
             >
               <Loader2 className="w-4 h-4 animate-spin" />
-              Updating your recommended itinerary...
-            </div>
-          )}
-
-          {selectedIds.length === 0 && (
-            <div className="bg-[#2B2D42]/40 border border-amber-400/30 rounded-2xl p-5 text-xs text-amber-200 space-y-2">
-              <p className="font-bold">No attractions selected</p>
-              <p>
-                Select at least one sightseeing attraction to generate your
-                recommended itinerary and duration.
-              </p>
+              Updating your recommended itinerary &amp; pricing...
             </div>
           )}
 
@@ -467,6 +990,186 @@ export default function CustomLocalTourConfigurator({
               }
             />
           )}
+
+          {/* Indicative Pricing Breakdown */}
+          {pricingResult && !isItineraryStale && (
+            <div className="bg-[#2B2D42]/45 border border-[#FFD60A]/30 rounded-2xl p-4 space-y-3 text-xs">
+              <div className="flex items-center justify-between">
+                <h3 className="font-bold text-[#F7FFF7]">
+                  Indicative Price Breakdown
+                </h3>
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#FFD60A]/20 text-[#FFD60A]">
+                  {pricingResult.pricingCompletenessStatus.replace("_", " ")}
+                </span>
+              </div>
+
+              <p className="text-[11px] text-[#CED0CE]">
+                {pricingResult.statusBannerMessage}
+              </p>
+
+              <div className="space-y-1.5 border-t border-white/10 pt-2">
+                {pricingResult.lineItems.map((item) => (
+                  <div
+                    key={item.key}
+                    className="flex items-center justify-between gap-2"
+                  >
+                    <span className="text-[#CED0CE]">{item.label}</span>
+                    <span className="text-[#F7FFF7] font-semibold">
+                      {item.amountPaise != null
+                        ? formatInrFromPaise(item.amountPaise)
+                        : "Pending"}
+                    </span>
+                  </div>
+                ))}
+              </div>
+
+              <div className="border-t border-white/10 pt-2 flex items-center justify-between text-sm font-bold">
+                <span className="text-[#F7FFF7]">
+                  {pricingResult.completeIndicativeTotalPaise != null
+                    ? "Indicative Total"
+                    : "Known Subtotal"}
+                </span>
+                <span className="text-[#FFD60A]">
+                  {formatInrFromPaise(
+                    pricingResult.completeIndicativeTotalPaise ??
+                      pricingResult.knownSubtotalPaise,
+                  )}
+                </span>
+              </div>
+            </div>
+          )}
+
+          {pricingError && (
+            <p className="text-xs text-amber-300 bg-amber-500/10 border border-amber-400/25 rounded-xl p-3">
+              {pricingError}
+            </p>
+          )}
+
+          {/* Enquiry Submission Form */}
+          {result &&
+            !isItineraryStale &&
+            result.feasibilityStatus !== "infeasible" &&
+            result.feasibilityStatus !== "custom_planning_required" && (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (!canSubmitStandardEnquiry || !result) return;
+                  submitCustomMutation.mutate({
+                    packageId: pkg.id,
+                    selectedAttractionIds: selectedIds,
+                    mustVisitAttractionIds: mustVisitIds,
+                    travelDate,
+                    preferredPickupTime: pickupTime,
+                    pickupCity: pickupCity.trim(),
+                    pickupLocation: pickupLocation.trim(),
+                    dropCity: dropCity.trim(),
+                    dropLocation: dropLocation.trim(),
+                    adults,
+                    children,
+                    seniorCitizens,
+                    travelPace,
+                    vehicleId: effectiveVehicleId,
+                    accommodationArrangement:
+                      result.overnightNights > 0
+                        ? accommodationArrangement
+                        : "not_required",
+                    preferredHotelId:
+                      result.overnightNights > 0 &&
+                      accommodationArrangement === "agency_arranged"
+                        ? preferredHotelId
+                        : null,
+                    preferredHotelCategory:
+                      result.overnightNights > 0
+                        ? preferredHotelCategory
+                        : null,
+                    preferredHotelZone: preferredHotelZone.trim() || null,
+                    roomsRequested:
+                      result.overnightNights > 0 &&
+                      accommodationArrangement === "agency_arranged"
+                        ? roomsRequested
+                        : null,
+                    extraBedsRequested:
+                      result.overnightNights > 0 &&
+                      accommodationArrangement === "agency_arranged"
+                        ? extraBedsRequested
+                        : 0,
+                    selectedAddons: selectedAddonIds.map((addonId) => ({
+                      addonId,
+                      quantity: 1,
+                    })),
+                    customerName: customerName.trim(),
+                    phone: phone.trim(),
+                    email: email.trim() || null,
+                    message: message.trim() || null,
+                    confirmedItineraryFingerprint:
+                      confirmation?.confirmedFingerprint ??
+                      result.itineraryFingerprint,
+                    acknowledgedPricingFingerprint:
+                      pricingResult?.pricingFingerprint ?? null,
+                    idempotencyKey,
+                  });
+                }}
+                className="bg-[#2B2D42]/45 border border-white/10 rounded-2xl p-4 space-y-3 text-xs"
+              >
+                <h3 className="font-bold text-[#F7FFF7] text-sm">
+                  Request Final Quotation
+                </h3>
+                <input
+                  type="text"
+                  required
+                  value={customerName}
+                  onChange={(e) => setCustomerName(e.target.value)}
+                  placeholder="Full Name *"
+                  className="w-full bg-[#001233] border border-white/15 rounded-xl px-3 py-2 text-[#F7FFF7]"
+                />
+                <input
+                  type="tel"
+                  required
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
+                  placeholder="Phone / WhatsApp Number *"
+                  className="w-full bg-[#001233] border border-white/15 rounded-xl px-3 py-2 text-[#F7FFF7]"
+                />
+                <input
+                  type="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="Email Address (Optional)"
+                  className="w-full bg-[#001233] border border-white/15 rounded-xl px-3 py-2 text-[#F7FFF7]"
+                />
+                <textarea
+                  rows={2}
+                  value={message}
+                  onChange={(e) => setMessage(e.target.value)}
+                  placeholder="Special requests (Optional)"
+                  className="w-full bg-[#001233] border border-white/15 rounded-xl px-3 py-2 text-[#F7FFF7]"
+                />
+
+                {!isDurationConfirmed && (
+                  <p className="text-[11px] text-amber-300">
+                    Please confirm your {result.recommendedDays}-day tour
+                    duration above before submitting.
+                  </p>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={
+                    !canSubmitStandardEnquiry || submitCustomMutation.isPending
+                  }
+                  className="w-full inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-[#FFD60A] text-[#001233] font-bold disabled:opacity-50"
+                >
+                  <Send className="w-4 h-4" />
+                  {submitCustomMutation.isPending
+                    ? "Submitting Enquiry..."
+                    : "Submit Tour Enquiry"}
+                </button>
+                <p className="text-[11px] text-[#CED0CE]/80 text-center">
+                  No advance payment required. Our team will verify availability
+                  and contact you with the final quotation.
+                </p>
+              </form>
+            )}
 
           {!result && !evalError && !isEvaluating && selectedIds.length > 0 && (
             <div className="bg-[#2B2D42]/30 border border-white/10 rounded-2xl p-5 text-xs text-[#CED0CE] flex items-center gap-2">

@@ -440,6 +440,32 @@ export const localTourVehiclePricing = pgTable(
     additionalChargesPaise: integer("additional_charges_paise")
       .notNull()
       .default(0),
+    pricingModel: varchar("pricing_model", { length: 30 })
+      .notNull()
+      .default("fixed_package"),
+    fixedDurationRates: jsonb("fixed_duration_rates").$type<
+      Record<string, number>
+    >(),
+    overnightVehicleChargePaise: integer("overnight_vehicle_charge_paise")
+      .notNull()
+      .default(0),
+    driverOvernightAllowancePaise: integer("driver_overnight_allowance_paise")
+      .notNull()
+      .default(0),
+    minimumChargePaise: integer("minimum_charge_paise").notNull().default(0),
+    parkingChargesPaise: integer("parking_charges_paise").notNull().default(0),
+    tollChargesPaise: integer("toll_charges_paise").notNull().default(0),
+    includedChargeLabels: jsonb("included_charge_labels")
+      .$type<string[]>()
+      .notNull()
+      .default([]),
+    excludedChargeLabels: jsonb("excluded_charge_labels")
+      .$type<string[]>()
+      .notNull()
+      .default([]),
+    seasonalPricingApplicable: boolean("seasonal_pricing_applicable")
+      .notNull()
+      .default(true),
     pricingNotes: text("pricing_notes"),
     isActive: boolean("is_active").notNull().default(true),
     createdAt: timestamp("created_at").defaultNow().notNull(),
@@ -686,6 +712,17 @@ export const localTourPackageHotels = pgTable(
     checkInTime: varchar("check_in_time", { length: 50 }),
     checkOutTime: varchar("check_out_time", { length: 50 }),
     roomInformation: varchar("room_information", { length: 255 }),
+    roomCategory: varchar("room_category", { length: 100 }),
+    perRoomPerNightPaise: integer("per_room_per_night_paise"),
+    maxOccupancyPerRoom: integer("max_occupancy_per_room").notNull().default(2),
+    extraBedChargePaise: integer("extra_bed_charge_paise"),
+    mealPlan: varchar("meal_plan", { length: 40 }),
+    mealPlanChargePerPersonPaise: integer("meal_plan_charge_per_person_paise"),
+    pricingAvailabilityStatus: varchar("pricing_availability_status", {
+      length: 30,
+    })
+      .notNull()
+      .default("pending_quotation"),
     notes: text("notes"),
     displayOrder: integer("display_order").notNull().default(0),
     createdAt: timestamp("created_at").defaultNow().notNull(),
@@ -824,6 +861,35 @@ export const localTourEnquiries = pgTable(
     recommendedNights: integer("recommended_nights"),
     preferredHotelCategory: varchar("preferred_hotel_category", { length: 100 }),
     roomsRequested: integer("rooms_requested"),
+    isCustomized: boolean("is_customized").notNull().default(false),
+    accommodationArrangement: varchar("accommodation_arrangement", {
+      length: 30,
+    }),
+    preferredHotelId: integer("preferred_hotel_id").references(
+      () => localTourHotels.id,
+      { onDelete: "set null" },
+    ),
+    extraBedsRequested: integer("extra_beds_requested"),
+    acknowledgedPricingFingerprint: varchar(
+      "acknowledged_pricing_fingerprint",
+      { length: 64 },
+    ),
+    pricingCompletenessStatus: varchar("pricing_completeness_status", {
+      length: 30,
+    }),
+    customPricingSnapshot: jsonb("custom_pricing_snapshot").$type<
+      Record<string, unknown>
+    >(),
+    customItinerarySnapshot: jsonb("custom_itinerary_snapshot").$type<
+      Record<string, unknown>
+    >(),
+    agencyRevisedItinerarySnapshot: jsonb(
+      "agency_revised_itinerary_snapshot",
+    ).$type<Record<string, unknown>>(),
+    agencyRevisionNotes: text("agency_revision_notes"),
+    idempotencyPayloadHash: varchar("idempotency_payload_hash", {
+      length: 64,
+    }),
     confirmedItineraryRevision: varchar("confirmed_itinerary_revision", {
       length: 64,
     }),
@@ -1577,3 +1643,20 @@ export type LocalTourIntercityTravelTime =
   typeof localTourIntercityTravelTimes.$inferSelect;
 export type InsertLocalTourIntercityTravelTime =
   typeof localTourIntercityTravelTimes.$inferInsert;
+
+// Shared PostgreSQL-backed public rate limiter (separate from AI per-admin limits)
+export const publicRateLimits = pgTable(
+  "public_rate_limits",
+  {
+    rateKey: varchar("rate_key", { length: 128 }).primaryKey(),
+    namespace: varchar("namespace", { length: 40 }).notNull(),
+    windowStart: timestamp("window_start").notNull(),
+    requestCount: integer("request_count").notNull().default(1),
+    expiresAt: timestamp("expires_at").notNull(),
+  },
+  (table) => [
+    index("idx_public_rate_limits_expires_at").on(table.expiresAt),
+  ],
+);
+
+export type PublicRateLimit = typeof publicRateLimits.$inferSelect;

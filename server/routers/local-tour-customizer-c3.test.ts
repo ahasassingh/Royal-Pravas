@@ -6,7 +6,7 @@ import { getDb } from "../queries/connection.js";
 import type { TrpcContext } from "../context.js";
 import { localTourRouter } from "./local-tour.js";
 import {
-  checkPublicFeasibilityRateLimit,
+  checkPublicRateLimit,
   resetPublicFeasibilityRateLimiterForTests,
 } from "../lib/public-rate-limit.js";
 
@@ -48,33 +48,46 @@ function makeAdminCtx(): TrpcContext {
 }
 
 describe("Phase LT-C3 Public Rate Limiter & Input Validation", () => {
-  it("enforces sliding window rate limit and resets after expiry", () => {
+  it("enforces sliding window rate limit and resets after expiry", async () => {
     resetPublicFeasibilityRateLimiterForTests();
-    const key = "hashed_client_1";
+    const key = `lt_eval:c3_unit_${Date.now()}`;
     for (let i = 0; i < 5; i++) {
       expect(
-        checkPublicFeasibilityRateLimit(key, {
-          limit: 5,
-          windowMs: 60_000,
-          nowMs: 1000 + i * 10,
-        }).allowed,
+        (
+          await checkPublicRateLimit({
+            namespace: "lt_eval",
+            overrideKey: key,
+            limit: 5,
+            windowMs: 60_000,
+            nowMs: 1000 + i * 10,
+            forceInMemory: true,
+          })
+        ).allowed,
       ).toBe(true);
     }
-    const blocked = checkPublicFeasibilityRateLimit(key, {
+    const blocked = await checkPublicRateLimit({
+      namespace: "lt_eval",
+      overrideKey: key,
       limit: 5,
       windowMs: 60_000,
       nowMs: 2000,
+      forceInMemory: true,
     });
     expect(blocked.allowed).toBe(false);
     expect(blocked.retryAfterSeconds).toBeGreaterThan(0);
 
     // Allowed after window expires
     expect(
-      checkPublicFeasibilityRateLimit(key, {
-        limit: 5,
-        windowMs: 60_000,
-        nowMs: 62_000,
-      }).allowed,
+      (
+        await checkPublicRateLimit({
+          namespace: "lt_eval",
+          overrideKey: key,
+          limit: 5,
+          windowMs: 60_000,
+          nowMs: 62_000,
+          forceInMemory: true,
+        })
+      ).allowed,
     ).toBe(true);
   });
 });

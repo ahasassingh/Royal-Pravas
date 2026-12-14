@@ -447,13 +447,80 @@ export default function LocalTourEnquiriesManager({
                     <p className="text-[#CED0CE]">
                       Indicative Price:{" "}
                       <strong className="text-[#FFD60A]">
-                        {formatInrFromPaise(
-                          selectedEnquiry.indicativePricePaise ?? 0,
-                        )}
+                        {selectedEnquiry.indicativePricePaise != null
+                          ? formatInrFromPaise(
+                              selectedEnquiry.indicativePricePaise,
+                            )
+                          : "Final quotation required"}
                       </strong>
                     </p>
+                    {selectedEnquiry.isCustomized && (
+                      <p className="text-[#FFD60A] font-semibold">
+                        Customized Itinerary ({selectedEnquiry.recommendedDays ?? 1}D /{" "}
+                        {selectedEnquiry.recommendedNights ?? 0}N) •{" "}
+                        {selectedEnquiry.pricingCompletenessStatus ?? "pending"}
+                      </p>
+                    )}
                   </div>
                 </div>
+
+                {/* Customized Itinerary & Snapshot Details (LT-C4) */}
+                {selectedEnquiry.isCustomized && (
+                  <div className="bg-[#2B2D42]/30 border border-[#FFD60A]/30 rounded-xl p-4 space-y-2 text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="font-semibold text-[#FFD60A]">
+                        Customized Itinerary &amp; Confirmation Snapshot (Immutable)
+                      </p>
+                      <span className="font-mono text-[10px] text-[#CED0CE]">
+                        Itinerary: {selectedEnquiry.confirmedItineraryRevision ?? "n/a"} | Pricing:{" "}
+                        {selectedEnquiry.acknowledgedPricingFingerprint ?? "n/a"}
+                      </span>
+                    </div>
+                    <p className="text-[#CED0CE]">
+                      Pickup/Drop: {selectedEnquiry.pickupLocation} →{" "}
+                      {selectedEnquiry.dropLocation ?? "Same as pickup"} | Pace:{" "}
+                      {selectedEnquiry.travelPace ?? "balanced"}
+                    </p>
+                    {selectedEnquiry.accommodationArrangement && (
+                      <p className="text-[#CED0CE]">
+                        Accommodation:{" "}
+                        <strong className="text-[#F7FFF7]">
+                          {selectedEnquiry.accommodationArrangement}
+                        </strong>
+                        {selectedEnquiry.preferredHotelCategory
+                          ? ` • ${selectedEnquiry.preferredHotelCategory}`
+                          : ""}
+                        {selectedEnquiry.roomsRequested
+                          ? ` • ${selectedEnquiry.roomsRequested} room(s)`
+                          : ""}
+                      </p>
+                    )}
+                    {Array.isArray(selectedEnquiry.attractionSnapshots) &&
+                      selectedEnquiry.attractionSnapshots.length > 0 && (
+                        <div className="pt-1">
+                          <p className="text-[#F7FFF7] font-semibold mb-1">
+                            Selected Attractions (
+                            {selectedEnquiry.attractionSnapshots.length}):
+                          </p>
+                          <div className="flex flex-wrap gap-1.5">
+                            {selectedEnquiry.attractionSnapshots.map((a) => (
+                              <span
+                                key={a.attractionId}
+                                className={`px-2 py-0.5 rounded-full text-[11px] border ${
+                                  a.isMustVisit
+                                    ? "bg-[#FFD60A]/15 border-[#FFD60A]/40 text-[#FFD60A]"
+                                    : "bg-[#001233]/70 border-white/10 text-[#CED0CE]"
+                                }`}
+                              >
+                                {a.name} ({a.zone}, {a.estimatedVisitMinutes}m)
+                                {a.isMustVisit ? " ★" : ""}
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                  </div>
+                )}
 
                 {/* Frozen Snapshot Summary */}
                 {selectedEnquiry.pricingSnapshot && (
