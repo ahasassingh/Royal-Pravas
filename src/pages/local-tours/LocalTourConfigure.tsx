@@ -24,6 +24,7 @@ import Navigation from "@/components/Navigation";
 import Footer from "@/sections/Footer";
 import { computeTripDurationLabel } from "@/lib/uploadImage";
 import { trpc } from "@/providers/trpc";
+import CustomLocalTourConfigurator from "@/components/local-tours/CustomLocalTourConfigurator";
 import SafeTourImage from "./SafeTourImage";
 import {
   addDaysToIsoDate,
@@ -292,6 +293,31 @@ export default function LocalTourConfigure() {
             </Link>
           </div>
         </div>
+        <Footer />
+      </div>
+    );
+  }
+
+  if (pkg.isCustomizable) {
+    return (
+      <div
+        className="min-h-screen flex flex-col"
+        style={{ backgroundColor: "#001233" }}
+      >
+        <Navigation />
+        <main className="flex-1">
+          <CustomLocalTourConfigurator
+            pkg={{
+              id: pkg.id,
+              title: pkg.title,
+              slug: pkg.slug,
+              departureCity: pkg.departureCity,
+              destination: pkg.destination,
+              maxDurationDays: pkg.maxDurationDays ?? 5,
+              customizableAttractions: pkg.customizableAttractions ?? [],
+            }}
+          />
+        </main>
         <Footer />
       </div>
     );

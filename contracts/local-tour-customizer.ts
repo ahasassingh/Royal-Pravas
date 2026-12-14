@@ -820,3 +820,182 @@ export const simulateFeasibilityInputSchema = z.object({
 export type SimulateFeasibilityInput = z.infer<
   typeof simulateFeasibilityInputSchema
 >;
+
+// =============================================================================
+// PHASE LT-C3: CUSTOMER ATTRACTION SELECTION & PUBLIC EVALUATION CONTRACTS
+// =============================================================================
+
+export interface PublicPackageAttractionItem {
+  attractionId: number;
+  name: string;
+  shortDescription: string;
+  images: string[];
+  destination: string;
+  zone: string;
+  estimatedVisitMinutes: number;
+  openingHoursMode: OpeningHoursMode;
+  openingTime: string | null;
+  closingTime: string | null;
+  weeklyClosureDays: WeeklyClosureDay[];
+  indicativeEntryFeePaise: number | null;
+  category: AttractionCategory;
+  accessibilityInfo: string | null;
+  walkingIntensity: WalkingIntensity;
+  recommendedVisitTime: RecommendedVisitTime;
+  displayOrder: number;
+  isDefaultSelected: boolean;
+  selectionRules: {
+    mustIncludeByDefault?: boolean;
+    maxPerDayGroupHint?: string;
+    notes?: string;
+  } | null;
+}
+
+export const evaluateCustomItineraryInputSchema = z
+  .object({
+    packageId: z.number().int().positive(),
+    selectedAttractionIds: z
+      .array(z.number().int().positive())
+      .min(1, "Please select at least one attraction.")
+      .max(MAX_CUSTOM_ATTRACTIONS_PER_SIMULATION),
+    mustVisitAttractionIds: z
+      .array(z.number().int().positive())
+      .max(MAX_CUSTOM_ATTRACTIONS_PER_SIMULATION)
+      .default([]),
+    travelDate: z
+      .string()
+      .trim()
+      .regex(ISO_DATE_RE, "Travel date must be in YYYY-MM-DD format."),
+    preferredPickupTime: z
+      .string()
+      .trim()
+      .regex(TIME_24H_RE, "Pickup time must be HH:MM")
+      .default("07:00"),
+    pickupCity: z.string().trim().min(1, "Pickup city is required").max(120),
+    pickupLocation: z
+      .string()
+      .trim()
+      .min(1, "Pickup location is required")
+      .max(300),
+    dropCity: z.string().trim().min(1, "Drop city is required").max(120),
+    dropLocation: z
+      .string()
+      .trim()
+      .min(1, "Drop location is required")
+      .max(300),
+    adults: z.number().int().min(1, "At least 1 adult is required").max(50),
+    children: z.number().int().min(0).max(50).default(0),
+    seniorCitizens: z.number().int().min(0).max(50).default(0),
+    travelPace: z.enum(TRAVEL_PACES).default("balanced"),
+    preferredHotelCategory: z.string().trim().max(100).nullable().optional(),
+    preferredHotelZone: z.string().trim().max(120).nullable().optional(),
+  })
+  .superRefine((data, ctx) => {
+    const selectedSet = new Set(data.selectedAttractionIds);
+    if (selectedSet.size !== data.selectedAttractionIds.length) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["selectedAttractionIds"],
+        message: "Duplicate attractions are not allowed.",
+      });
+    }
+    for (const id of data.mustVisitAttractionIds) {
+      if (!selectedSet.has(id)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["mustVisitAttractionIds"],
+          message: `Must-visit attraction #${id} must also be selected.`,
+        });
+      }
+    }
+  });
+export type EvaluateCustomItineraryInput = z.infer<
+  typeof evaluateCustomItineraryInputSchema
+>;
+
+export interface PublicItineraryBlock {
+  order: number;
+  category: ItineraryBlockCategory;
+  title: string;
+  startTime: string;
+  endTime: string;
+  durationMinutes: number;
+  attractionId: number | null;
+  fromZone: string | null;
+  toZone: string | null;
+  travelEstimateMissing: boolean;
+  isIndicative: boolean;
+  notes: string | null;
+}
+
+export interface PublicProposedDay {
+  dayNumber: number;
+  date: string;
+  title: string;
+  startTime: string;
+  endTime: string;
+  attractionIds: number[];
+  attractionCount: number;
+  blocks: PublicItineraryBlock[];
+  visitMinutes: number;
+  travelMinutes: number;
+  breakMinutes: number;
+  customerDurationMinutes: number;
+  overnightStayRequired: boolean;
+  overnightZone: string | null;
+  warnings: string[];
+}
+
+export interface PublicRemovalSuggestion {
+  attractionId: number;
+  name: string;
+  estimatedVisitMinutes: number;
+  resultingDays: number;
+  summary: string;
+}
+
+export interface PublicAccommodationPreview {
+  requiredNights: number;
+  hotelZoneAssumption: string | null;
+  isProvisionalHotelZone: boolean;
+  availabilityMessage: string;
+}
+
+export interface PublicFeasibilityResult {
+  engineVersion: typeof SCHEDULING_ENGINE_VERSION;
+  packageId: number;
+  maxDurationDays: number;
+  feasibilityStatus: FeasibilityStatus;
+  recommendedDays: number;
+  overnightNights: number;
+  selectedAttractionCount: number;
+  scheduledAttractionCount: number;
+  unscheduledAttractions: UnscheduledAttractionReason[];
+  totalVisitMinutes: number;
+  totalTravelMinutes: number;
+  totalBreakMinutes: number;
+  totalCustomerDurationMinutes: number;
+  estimationConfidence: EstimationConfidence;
+  agencyVerificationRequired: boolean;
+  reasonsForAdditionalDays: string[];
+  warnings: FeasibilityWarning[];
+  travelPace: TravelPace;
+  proposedDays: PublicProposedDay[];
+  itineraryFingerprint: string;
+  accommodationPreview: PublicAccommodationPreview | null;
+  removalSuggestions: PublicRemovalSuggestion[];
+  canRetainOneDayByRemovingOptional: boolean;
+  oneDayRetainExplanation: string | null;
+  timings: {
+    dbLoadMs: number;
+    engineMs: number;
+    totalMs: number;
+  };
+}
+
+export interface CustomerDurationConfirmationState {
+  confirmedFingerprint: string;
+  confirmedDays: number;
+  confirmedNights: number;
+  confirmedAt: string;
+}

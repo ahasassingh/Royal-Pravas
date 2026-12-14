@@ -7,6 +7,20 @@ import {
   buildLocalTourWhatsAppUrl,
   notifier,
 } from "../../lib/notifier.js";
+import {
+  checkPublicFeasibilityRateLimit,
+  extractPublicClientKey,
+} from "../../lib/public-rate-limit.js";
+import { evaluateLocalTourFeasibility } from "../../lib/local-tour-scheduler/index.js";
+import {
+  evaluateCustomItineraryInputSchema,
+  mergeWithDefaultPlanningPolicy,
+  normalizeDestinationKey,
+  normalizeZoneKey,
+  type PublicFeasibilityResult,
+  type PublicPackageAttractionItem,
+  type PublicRemovalSuggestion,
+} from "../../../contracts/local-tour-customizer.js";
 import { escapeIlikePattern, handleLocalTourDbError } from "./errors.js";
 import {
   buildPackageItinerarySnapshot,
@@ -154,6 +168,8 @@ export const localTourPublicProcedures = {
             durationNights: schema.localTourPackages.durationNights,
             totalDistanceKm: schema.localTourPackages.totalDistanceKm,
             heroImage: schema.localTourPackages.heroImage,
+            isCustomizable: schema.localTourPackages.isCustomizable,
+            maxDurationDays: schema.localTourPackages.maxDurationDays,
             createdAt: schema.localTourPackages.createdAt,
           })
           .from(schema.localTourPackages)
@@ -204,6 +220,8 @@ export const localTourPublicProcedures = {
           exclusions: schema.localTourPackages.exclusions,
           importantInformation: schema.localTourPackages.importantInformation,
           cancellationPolicy: schema.localTourPackages.cancellationPolicy,
+          isCustomizable: schema.localTourPackages.isCustomizable,
+          maxDurationDays: schema.localTourPackages.maxDurationDays,
         })
         .from(schema.localTourPackages)
         .where(
@@ -325,6 +343,62 @@ export const localTourPublicProcedures = {
         }
       }
 
+      let customizableAttractions: PublicPackageAttractionItem[] = [];
+      if (pkg.isCustomizable) {
+        const attrRows = await db
+          .select({
+            mapping: schema.localTourPackageAttractions,
+            attraction: schema.localTourAttractions,
+          })
+          .from(schema.localTourPackageAttractions)
+          .innerJoin(
+            schema.localTourAttractions,
+            eq(
+              schema.localTourPackageAttractions.attractionId,
+              schema.localTourAttractions.id,
+            ),
+          )
+          .where(
+            and(
+              eq(schema.localTourPackageAttractions.packageId, pkg.id),
+              eq(schema.localTourAttractions.isActive, true),
+            ),
+          )
+          .orderBy(
+            asc(schema.localTourPackageAttractions.displayOrder),
+            asc(schema.localTourAttractions.id),
+          );
+
+        customizableAttractions = attrRows.map(({ mapping, attraction }) => ({
+          attractionId: attraction.id,
+          name: attraction.name,
+          shortDescription: attraction.shortDescription,
+          images: attraction.images ?? [],
+          destination: attraction.destination,
+          zone: attraction.zone,
+          estimatedVisitMinutes:
+            mapping.visitDurationOverrideMinutes ??
+            attraction.estimatedVisitMinutes,
+          openingHoursMode:
+            attraction.openingHoursMode as PublicPackageAttractionItem["openingHoursMode"],
+          openingTime: attraction.openingTime ?? null,
+          closingTime: attraction.closingTime ?? null,
+          weeklyClosureDays: (attraction.weeklyClosureDays ??
+            []) as PublicPackageAttractionItem["weeklyClosureDays"],
+          indicativeEntryFeePaise: attraction.indicativeEntryFeePaise ?? null,
+          category:
+            attraction.category as PublicPackageAttractionItem["category"],
+          accessibilityInfo: attraction.accessibilityInfo ?? null,
+          walkingIntensity:
+            attraction.walkingIntensity as PublicPackageAttractionItem["walkingIntensity"],
+          recommendedVisitTime:
+            attraction.recommendedVisitTime as PublicPackageAttractionItem["recommendedVisitTime"],
+          displayOrder: mapping.displayOrder,
+          isDefaultSelected: mapping.isDefaultSelected,
+          selectionRules: mapping.selectionRules ?? null,
+        }));
+      }
+
       return {
         ...pkg,
         itineraryDays: days.map((day) => ({
@@ -334,6 +408,7 @@ export const localTourPublicProcedures = {
         hotels: packageHotels,
         addons,
         vehicles,
+        customizableAttractions,
       };
     }),
 
@@ -370,6 +445,18 @@ export const localTourPublicProcedures = {
     .input(calculatePriceInput)
     .query(async ({ input }) => {
       const db = getDb();
+      const [pkgCheck] = await db
+        .select({ isCustomizable: schema.localTourPackages.isCustomizable })
+        .from(schema.localTourPackages)
+        .where(eq(schema.localTourPackages.id, input.packageId))
+        .limit(1);
+      if (pkgCheck?.isCustomizable) {
+        throw new TRPCError({
+          code: "BAD_REQUEST",
+          message:
+            "Customized local tour packages cannot use fixed-package pricing.",
+        });
+      }
       const { calculation, returnDate } =
         await computeAuthoritativePackageQuote(db, {
           packageId: input.packageId,
@@ -410,6 +497,18 @@ export const localTourPublicProcedures = {
     .input(submitEnquiryInput)
     .mutation(async ({ input }) => {
       const db = getDb();
+      const [pkgCheck] = await db
+        .select({ isCustomizable: schema.localTourPackages.isCustomizable })
+        .from(schema.localTourPackages)
+        .where(eq(schema.localTourPackages.id, input.packageId))
+        .limit(1);
+      if (pkgCheck?.isCustomizable) {
+        throw new TRPCError({
+          code: "BAD_REQUEST",
+          message:
+            "Customized local tour packages cannot be submitted through the legacy fixed-package enquiry flow.",
+        });
+      }
       const cleanName = input.customerName.trim();
       const cleanPhone = input.phone.trim();
       const cleanEmail = input.email?.trim() ? input.email.trim() : null;
@@ -588,6 +687,416 @@ export const localTourPublicProcedures = {
         duplicatePrevented: false,
         confirmationMessage: ENQUIRY_CONFIRMATION_MESSAGE,
         whatsappUrl,
+      };
+    }),
+
+  evaluateCustomItinerary: publicQuery
+    .input(evaluateCustomItineraryInputSchema)
+    .query(async ({ input, ctx }): Promise<PublicFeasibilityResult> => {
+      const totalStartedAt = performance.now();
+      const clientKey = extractPublicClientKey(ctx.req);
+      const rl = checkPublicFeasibilityRateLimit(clientKey);
+      if (!rl.allowed) {
+        throw new TRPCError({
+          code: "TOO_MANY_REQUESTS",
+          message: `Too many itinerary updates. Please wait ${rl.retryAfterSeconds}s and try again.`,
+        });
+      }
+
+      const dbStartedAt = performance.now();
+      const db = getDb();
+
+      const [pkg] = await db
+        .select({
+          id: schema.localTourPackages.id,
+          destination: schema.localTourPackages.destination,
+          destinationKey: schema.localTourPackages.destinationKey,
+          isActive: schema.localTourPackages.isActive,
+          isCustomizable: schema.localTourPackages.isCustomizable,
+          maxDurationDays: schema.localTourPackages.maxDurationDays,
+          planningPolicy: schema.localTourPackages.planningPolicy,
+        })
+        .from(schema.localTourPackages)
+        .where(
+          and(
+            eq(schema.localTourPackages.id, input.packageId),
+            eq(schema.localTourPackages.isActive, true),
+          ),
+        )
+        .limit(1);
+
+      if (!pkg) {
+        throw new TRPCError({
+          code: "NOT_FOUND",
+          message: "Local tour package not found or is not published.",
+        });
+      }
+
+      if (!pkg.isCustomizable) {
+        throw new TRPCError({
+          code: "BAD_REQUEST",
+          message: "This package uses a fixed itinerary and cannot be customized.",
+        });
+      }
+
+      const destinationKey =
+        pkg.destinationKey ?? normalizeDestinationKey(pkg.destination);
+
+      const [mappings, zoneTravelRows, intercityRows, hotelRows] =
+        await Promise.all([
+          db
+            .select({
+              mapping: schema.localTourPackageAttractions,
+              attraction: schema.localTourAttractions,
+            })
+            .from(schema.localTourPackageAttractions)
+            .innerJoin(
+              schema.localTourAttractions,
+              eq(
+                schema.localTourPackageAttractions.attractionId,
+                schema.localTourAttractions.id,
+              ),
+            )
+            .where(
+              and(
+                eq(schema.localTourPackageAttractions.packageId, pkg.id),
+                eq(schema.localTourAttractions.isActive, true),
+              ),
+            )
+            .orderBy(
+              asc(schema.localTourPackageAttractions.displayOrder),
+              asc(schema.localTourAttractions.id),
+            ),
+          db
+            .select()
+            .from(schema.localTourZoneTravelTimes)
+            .where(
+              eq(
+                schema.localTourZoneTravelTimes.destinationKey,
+                destinationKey,
+              ),
+            ),
+          db
+            .select()
+            .from(schema.localTourIntercityTravelTimes)
+            .where(
+              eq(
+                schema.localTourIntercityTravelTimes.destinationKey,
+                destinationKey,
+              ),
+            ),
+          db
+            .select({
+              name: schema.localTourHotels.name,
+              location: schema.localTourHotels.location,
+            })
+            .from(schema.localTourPackageHotels)
+            .innerJoin(
+              schema.localTourHotels,
+              eq(
+                schema.localTourPackageHotels.hotelId,
+                schema.localTourHotels.id,
+              ),
+            )
+            .where(
+              and(
+                eq(schema.localTourPackageHotels.packageId, pkg.id),
+                eq(schema.localTourHotels.isActive, true),
+              ),
+            )
+            .limit(1),
+        ]);
+
+      const dbLoadMs = Math.round((performance.now() - dbStartedAt) * 100) / 100;
+
+      const mappingByAttractionId = new Map(
+        mappings.map((m) => [m.attraction.id, m]),
+      );
+      const selectedSet = new Set(input.selectedAttractionIds);
+      for (const id of input.selectedAttractionIds) {
+        if (!mappingByAttractionId.has(id)) {
+          throw new TRPCError({
+            code: "BAD_REQUEST",
+            message: `Selected attraction #${id} is inactive or not available for this package.`,
+          });
+        }
+      }
+      for (const m of mappings) {
+        if (
+          m.mapping.selectionRules?.mustIncludeByDefault &&
+          !selectedSet.has(m.attraction.id)
+        ) {
+          throw new TRPCError({
+            code: "BAD_REQUEST",
+            message: `"${m.attraction.name}" is a mandatory attraction for this package.`,
+          });
+        }
+      }
+
+      const preferredZone =
+        input.preferredHotelZone?.trim() ||
+        hotelRows[0]?.location?.trim() ||
+        null;
+
+      const engineAttractions = mappings.map(({ mapping, attraction }) => ({
+        attractionId: attraction.id,
+        name: attraction.name,
+        destination: attraction.destination,
+        destinationKey: attraction.destinationKey,
+        zone: attraction.zone,
+        zoneKey: attraction.zoneKey,
+        latitude:
+          attraction.latitude != null ? Number(attraction.latitude) : null,
+        longitude:
+          attraction.longitude != null ? Number(attraction.longitude) : null,
+        estimatedVisitMinutes: attraction.estimatedVisitMinutes,
+        visitDurationOverrideMinutes:
+          mapping.visitDurationOverrideMinutes ?? null,
+        displayOrder: mapping.displayOrder,
+        openingHoursMode: attraction.openingHoursMode as
+          | "fixed_hours"
+          | "open_24_hours"
+          | "unknown",
+        openingTime: attraction.openingTime ?? null,
+        closingTime: attraction.closingTime ?? null,
+        weeklyClosureDays: (attraction.weeklyClosureDays ?? []) as Array<
+          | "monday"
+          | "tuesday"
+          | "wednesday"
+          | "thursday"
+          | "friday"
+          | "saturday"
+          | "sunday"
+        >,
+        recommendedVisitTime: attraction.recommendedVisitTime as
+          | "morning"
+          | "afternoon"
+          | "evening"
+          | "anytime",
+        walkingIntensity: attraction.walkingIntensity as
+          | "low"
+          | "moderate"
+          | "high",
+        indicativeEntryFeePaise: attraction.indicativeEntryFeePaise ?? null,
+        isActive: attraction.isActive,
+        revisionToken: attraction.updatedAt.toISOString(),
+      }));
+
+      const resolvedPolicy = mergeWithDefaultPlanningPolicy(pkg.planningPolicy);
+      const zoneTravelTimes = zoneTravelRows.map((z) => ({
+        fromZoneKey: z.fromZoneKey,
+        toZoneKey: z.toZoneKey,
+        estimatedMinutes: z.estimatedMinutes,
+        estimatedDistanceKm:
+          z.estimatedDistanceKm != null ? Number(z.estimatedDistanceKm) : null,
+        estimateSource: z.estimateSource as
+          | "admin_configured"
+          | "cached_route"
+          | "coordinate_estimate"
+          | "manual_survey",
+        verificationStatus: z.verificationStatus as
+          | "unverified"
+          | "agency_verified"
+          | "approximate",
+      }));
+      const intercityTravelTimes = intercityRows.map((ic) => ({
+        originCityKey: ic.originCityKey,
+        destinationKey: ic.destinationKey,
+        destinationEntryZoneKey: ic.destinationEntryZoneKey,
+        estimatedMinutes: ic.estimatedMinutes,
+        estimatedDistanceKm:
+          ic.estimatedDistanceKm != null
+            ? Number(ic.estimatedDistanceKm)
+            : null,
+        estimateSource: ic.estimateSource as
+          | "admin_configured"
+          | "cached_route"
+          | "coordinate_estimate"
+          | "manual_survey",
+        verificationStatus: ic.verificationStatus as
+          | "unverified"
+          | "agency_verified"
+          | "approximate",
+      }));
+
+      const baseEngineInput = {
+        packageId: pkg.id,
+        destination: pkg.destination,
+        destinationKey,
+        destinationTimezone: "Asia/Kolkata",
+        maxDurationDays: pkg.maxDurationDays,
+        selectedAttractionIds: input.selectedAttractionIds,
+        mustVisitAttractionIds: input.mustVisitAttractionIds,
+        attractions: engineAttractions,
+        travelDate: input.travelDate,
+        preferredPickupTime: input.preferredPickupTime,
+        pickupCity: input.pickupCity,
+        pickupLocation: input.pickupLocation,
+        dropCity: input.dropCity,
+        dropLocation: input.dropLocation,
+        adults: input.adults,
+        children: input.children,
+        seniorCitizens: input.seniorCitizens,
+        travelPace: input.travelPace,
+        planningPolicy: resolvedPolicy,
+        zoneTravelTimes,
+        attractionTravelTimes: [],
+        intercityTravelTimes,
+        hotelLocation: preferredZone
+          ? {
+              name: hotelRows[0]?.name ?? null,
+              zone: preferredZone,
+              zoneKey: normalizeZoneKey(preferredZone),
+            }
+          : null,
+      };
+
+      const fullEval = evaluateLocalTourFeasibility(baseEngineInput);
+
+      const removalSuggestions: PublicRemovalSuggestion[] = [];
+      let canRetainOneDayByRemovingOptional = false;
+      let oneDayRetainExplanation: string | null = null;
+
+      if (fullEval.recommendedDays > 1) {
+        const mustSet = new Set(input.mustVisitAttractionIds);
+        const optionalCandidates = input.selectedAttractionIds
+          .filter((id) => {
+            const m = mappingByAttractionId.get(id);
+            return (
+              !mustSet.has(id) &&
+              !m?.mapping.selectionRules?.mustIncludeByDefault
+            );
+          })
+          .sort((a, b) => {
+            const durA =
+              mappingByAttractionId.get(a)?.mapping
+                .visitDurationOverrideMinutes ??
+              mappingByAttractionId.get(a)?.attraction.estimatedVisitMinutes ??
+              0;
+            const durB =
+              mappingByAttractionId.get(b)?.mapping
+                .visitDurationOverrideMinutes ??
+              mappingByAttractionId.get(b)?.attraction.estimatedVisitMinutes ??
+              0;
+            return durB - durA;
+          })
+          .slice(0, 3);
+
+        if (optionalCandidates.length === 0) {
+          oneDayRetainExplanation =
+            "All selected attractions are marked Must Visit or mandatory, so none can be removed automatically.";
+        } else {
+          for (const candidateId of optionalCandidates) {
+            const reducedIds = input.selectedAttractionIds.filter(
+              (id) => id !== candidateId,
+            );
+            if (reducedIds.length === 0) continue;
+            const candidateEval = evaluateLocalTourFeasibility({
+              ...baseEngineInput,
+              selectedAttractionIds: reducedIds,
+            });
+            const m = mappingByAttractionId.get(candidateId);
+            const visitMins =
+              m?.mapping.visitDurationOverrideMinutes ??
+              m?.attraction.estimatedVisitMinutes ??
+              0;
+            if (candidateEval.recommendedDays < fullEval.recommendedDays) {
+              if (candidateEval.recommendedDays === 1) {
+                canRetainOneDayByRemovingOptional = true;
+              }
+              removalSuggestions.push({
+                attractionId: candidateId,
+                name: m?.attraction.name ?? `Attraction #${candidateId}`,
+                estimatedVisitMinutes: visitMins,
+                resultingDays: candidateEval.recommendedDays,
+                summary: `Removing "${m?.attraction.name ?? "this stop"}" (~${visitMins} mins) reduces the trip to ${candidateEval.recommendedDays} day(s).`,
+              });
+            }
+          }
+
+          if (removalSuggestions.length === 0) {
+            oneDayRetainExplanation =
+              "A single-day tour is not feasible with this combination due to overall travel distance, intercity journey time, or multiple long stops. Removing one attraction alone will not fit everything into one day.";
+          }
+        }
+      }
+
+      const sanitizedWarnings = fullEval.warnings.filter(
+        (w) => !w.message.toLowerCase().includes("driver duty"),
+      );
+
+      const totalMs =
+        Math.round((performance.now() - totalStartedAt) * 100) / 100;
+
+      return {
+        engineVersion: fullEval.engineVersion,
+        packageId: pkg.id,
+        maxDurationDays: pkg.maxDurationDays,
+        feasibilityStatus: fullEval.feasibilityStatus,
+        recommendedDays: fullEval.recommendedDays,
+        overnightNights: fullEval.overnightNights,
+        selectedAttractionCount: fullEval.selectedAttractionCount,
+        scheduledAttractionCount: fullEval.scheduledAttractionCount,
+        unscheduledAttractions: fullEval.unscheduledAttractions,
+        totalVisitMinutes: fullEval.totalVisitMinutes,
+        totalTravelMinutes: fullEval.totalTravelMinutes,
+        totalBreakMinutes: fullEval.totalBreakMinutes,
+        totalCustomerDurationMinutes: fullEval.totalCustomerDurationMinutes,
+        estimationConfidence: fullEval.estimationConfidence,
+        agencyVerificationRequired: fullEval.agencyVerificationRequired,
+        reasonsForAdditionalDays: fullEval.reasonsForAdditionalDays,
+        warnings: sanitizedWarnings,
+        travelPace: input.travelPace,
+        proposedDays: fullEval.proposedDays.map((d) => ({
+          dayNumber: d.dayNumber,
+          date: d.date,
+          title: d.title,
+          startTime: d.startTime,
+          endTime: d.endTime,
+          attractionIds: d.attractionIds,
+          attractionCount: d.attractionCount,
+          blocks: d.blocks.map((b) => ({
+            order: b.order,
+            category: b.category,
+            title: b.title,
+            startTime: b.startTime,
+            endTime: b.endTime,
+            durationMinutes: b.durationMinutes,
+            attractionId: b.attractionId,
+            fromZone: b.fromZone,
+            toZone: b.toZone,
+            travelEstimateMissing: b.travelEstimateMissing,
+            isIndicative: true,
+            notes: b.notes,
+          })),
+          visitMinutes: d.visitMinutes,
+          travelMinutes: d.travelMinutes,
+          breakMinutes: d.breakMinutes,
+          customerDurationMinutes: d.customerDurationMinutes,
+          overnightStayRequired: d.overnightStayRequired,
+          overnightZone: d.overnightZone,
+          warnings: d.warnings,
+        })),
+        itineraryFingerprint: fullEval.itineraryFingerprint,
+        accommodationPreview:
+          fullEval.overnightNights > 0
+            ? {
+                requiredNights: fullEval.overnightNights,
+                hotelZoneAssumption:
+                  preferredZone ?? "Provisional Central Zone (Hotel TBD)",
+                isProvisionalHotelZone: !preferredZone,
+                availabilityMessage:
+                  "Hotel availability and final room rates will be confirmed by Royal Pravas after enquiry review.",
+              }
+            : null,
+        removalSuggestions,
+        canRetainOneDayByRemovingOptional,
+        oneDayRetainExplanation,
+        timings: {
+          dbLoadMs,
+          engineMs: fullEval.executionTimeMs,
+          totalMs,
+        },
       };
     }),
 };

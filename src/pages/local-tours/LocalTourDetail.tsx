@@ -148,6 +148,12 @@ export default function LocalTourDetail() {
                       {formatDistanceKm(pkg.totalDistanceKm)}
                     </span>
                   )}
+                  {pkg.isCustomizable && (
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#FFD60A]/15 border border-[#FFD60A]/40 text-[#FFD60A]">
+                      <Sparkles className="w-3 h-3" />
+                      Customizable Attractions
+                    </span>
+                  )}
                 </div>
 
                 <h1
