@@ -54,6 +54,7 @@ export function computeFeasibilityFingerprint(params: {
       s: params.input.seniorCitizens,
     },
     pace: params.input.travelPace,
+    voluntaryOvernight: Boolean(params.input.preferOvernightStay),
     policy: {
       maxDays: params.resolvedPolicy.maxDurationDays,
       comfort: params.resolvedPolicy.effectiveComfortDailyMinutes,
@@ -63,6 +64,8 @@ export function computeFeasibilityFingerprint(params: {
       comfortTotal: params.resolvedPolicy.effectiveComfortDayTotalMinutes,
       hardTotal: params.resolvedPolicy.effectiveMaxDayTotalMinutes,
       hotelTarget: params.resolvedPolicy.targetHotelArrivalMinute,
+      sameDayTarget: params.resolvedPolicy.targetSameDayDropOffMinute,
+      oneDayThreshold: params.resolvedPolicy.standardOneDayAttractionThreshold,
       recAttr: params.resolvedPolicy.effectiveRecommendedAttractionsPerDay,
       maxAttr: params.resolvedPolicy.effectiveMaxAttractionsPerDay,
       lunch: params.resolvedPolicy.rawPolicy.lunchBreakMinutes,

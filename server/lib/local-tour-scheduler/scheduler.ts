@@ -907,12 +907,19 @@ function buildDaySchedule(params: {
     input.travelPace === "fast_paced"
       ? policy.targetHotelArrivalMinute + 60
       : policy.targetHotelArrivalMinute;
+  const effectiveSameDayTarget =
+    input.travelPace === "fast_paced"
+      ? Math.min(1439, policy.targetSameDayDropOffMinute + 45)
+      : policy.targetSameDayDropOffMinute;
   const withinHotelArrivalTarget = isLastDay || cursor <= effectiveHotelTarget;
+  const withinSameDayDropOffTarget =
+    !isLastDay || cursor <= effectiveSameDayTarget;
 
   const withinComfortDuration =
     localWorkloadMinutes <= policy.effectiveComfortLocalSightseeingMinutes &&
     customerDurationMinutes <= comfortTotalCap &&
-    withinHotelArrivalTarget;
+    withinHotelArrivalTarget &&
+    withinSameDayDropOffTarget;
   const withinMaxDuration =
     localWorkloadMinutes <= policy.effectiveMaxLocalSightseeingMinutes &&
     customerDurationMinutes <= hardTotalCap;
@@ -1482,12 +1489,77 @@ export function evaluateLocalTourFeasibility(
     requiresOvernightReturnDay,
   } = bestPacked;
 
-  const scheduleBuckets: NormalizedAttraction[][] =
+  const exceedsOneDayAttractionThreshold =
+    normalizedSelected.length > policy.standardOneDayAttractionThreshold;
+
+  const baseDaysCount =
     dayBuckets.length === 1 &&
     requiresOvernightReturnDay &&
     dayBuckets.length < policy.maxDurationDays
-      ? [dayBuckets[0]!, []]
-      : dayBuckets;
+      ? 2
+      : dayBuckets.length;
+
+  const minimumFeasibleDays =
+    exceedsOneDayAttractionThreshold &&
+    baseDaysCount === 1 &&
+    policy.maxDurationDays >= 2
+      ? 2
+      : baseDaysCount;
+  const autoRecommendedDays = minimumFeasibleDays;
+  const canUpgradeToTwoDays =
+    autoRecommendedDays === 1 && policy.maxDurationDays >= 2;
+
+  let scheduleBuckets: NormalizedAttraction[][];
+  let overnightSelectionReason:
+    | "not_required"
+    | "voluntary"
+    | "attraction_threshold"
+    | "operational_constraint" = "not_required";
+
+  if (
+    dayBuckets.length === 1 &&
+    !requiresOvernightReturnDay &&
+    policy.maxDurationDays >= 2 &&
+    (exceedsOneDayAttractionThreshold || input.preferOvernightStay === true)
+  ) {
+    const singleDayList = dayBuckets[0]!;
+    if (singleDayList.length >= 2) {
+      const splitIdx = Math.ceil(singleDayList.length / 2);
+      scheduleBuckets = [
+        singleDayList.slice(0, splitIdx),
+        singleDayList.slice(splitIdx),
+      ];
+    } else {
+      scheduleBuckets = [singleDayList, []];
+    }
+    if (exceedsOneDayAttractionThreshold) {
+      overnightSelectionReason = "attraction_threshold";
+      reasonsForAdditionalDays.push(
+        `More than ${policy.standardOneDayAttractionThreshold} attractions selected; extending to 2 Days / 1 Night for a comfortable pace.`,
+      );
+    } else {
+      overnightSelectionReason = "voluntary";
+      reasonsForAdditionalDays.push(
+        "Voluntary relaxed 2-day overnight stay selected.",
+      );
+    }
+  } else if (
+    dayBuckets.length === 1 &&
+    requiresOvernightReturnDay &&
+    dayBuckets.length < policy.maxDurationDays
+  ) {
+    scheduleBuckets = [dayBuckets[0]!, []];
+    overnightSelectionReason = exceedsOneDayAttractionThreshold
+      ? "attraction_threshold"
+      : "operational_constraint";
+  } else {
+    scheduleBuckets = dayBuckets;
+    if (scheduleBuckets.length > 1) {
+      overnightSelectionReason = exceedsOneDayAttractionThreshold
+        ? "attraction_threshold"
+        : "operational_constraint";
+    }
+  }
 
   // Finalize day-by-day schedules with proper overnight rest enforcement
   const proposedDays: ProposedItineraryDay[] = [];
@@ -1685,6 +1757,11 @@ export function evaluateLocalTourFeasibility(
     feasibilityStatus,
     recommendedDays,
     overnightNights,
+    autoRecommendedDays,
+    minimumFeasibleDays,
+    canUpgradeToTwoDays,
+    exceedsOneDayAttractionThreshold,
+    overnightSelectionReason,
     selectedAttractionCount: input.selectedAttractionIds.length,
     scheduledAttractionCount,
     unscheduledAttractions,

@@ -157,11 +157,22 @@ describe("Part B: Refined Scheduling, Clustering & Sample Itineraries", () => {
     }
 
     const southSix = [...southFive, "Girgaon Chowpatty"];
-    const resSix = evaluateLocalTourFeasibility(
+    const resSixDefault = evaluateLocalTourFeasibility(
       buildPilotFeasibilityInput(southSix),
     );
-    expect(resSix.recommendedDays).toBe(1);
-    expect(resSix.scheduledAttractionCount).toBe(6);
+    expect(resSixDefault.recommendedDays).toBe(2);
+    expect(resSixDefault.scheduledAttractionCount).toBe(6);
+
+    const resSixCustomThreshold = evaluateLocalTourFeasibility(
+      buildPilotFeasibilityInput(southSix, {
+        planningPolicy: {
+          ...DEFAULT_LOCAL_TOUR_PLANNING_POLICY,
+          standardOneDayAttractionThreshold: 6,
+        },
+      }),
+    );
+    expect(resSixCustomThreshold.recommendedDays).toBe(1);
+    expect(resSixCustomThreshold.scheduledAttractionCount).toBe(6);
   });
 
   it("fits Pune pickup + 2 nearby South Mumbai attractions in 1 day without premature 2-day split", () => {

@@ -156,6 +156,10 @@ describe("Critical Scheduling Correction: Premature 13:40 Hotel Check-In Fix", (
           pickupLocation: "Colaba",
           dropCity: "Mumbai",
           dropLocation: "Colaba",
+          planningPolicy: {
+            ...DEFAULT_LOCAL_TOUR_PLANNING_POLICY,
+            standardOneDayAttractionThreshold: 6,
+          },
         },
       ),
     );

@@ -156,9 +156,9 @@ export const localTourPlanningPolicySchema = z
       .number()
       .int()
       .min(180)
-      .max(960)
-      .default(780),
-    maxDayTotalMinutes: z.number().int().min(240).max(1080).default(900),
+      .max(1080)
+      .default(930),
+    maxDayTotalMinutes: z.number().int().min(240).max(1200).default(1020),
     targetSightseeingEndMinute: z
       .number()
       .int()
@@ -171,6 +171,18 @@ export const localTourPlanningPolicySchema = z
       .min(960)
       .max(1320)
       .default(1140),
+    targetSameDayDropOffMinute: z
+      .number()
+      .int()
+      .min(1080)
+      .max(1439)
+      .default(1350),
+    standardOneDayAttractionThreshold: z
+      .number()
+      .int()
+      .min(1)
+      .max(12)
+      .default(5),
     recommendedAttractionsPerDay: z.number().int().min(1).max(12).default(5),
     maxAttractionsPerDay: z.number().int().min(1).max(15).default(8),
     lunchBreakMinutes: z.number().int().min(0).max(180).default(60),
@@ -259,6 +271,15 @@ export interface LocalTourFeasibilitySnapshot {
   feasibilityStatus: FeasibilityStatus;
   recommendedDays: number;
   overnightNights: number;
+  autoRecommendedDays?: number;
+  minimumFeasibleDays?: number;
+  canUpgradeToTwoDays?: boolean;
+  exceedsOneDayAttractionThreshold?: boolean;
+  overnightSelectionReason?:
+    | "not_required"
+    | "voluntary"
+    | "attraction_threshold"
+    | "operational_constraint";
   totalVisitMinutes: number;
   totalTravelMinutes: number;
   totalBreakMinutes: number;
@@ -683,6 +704,7 @@ export const feasibilityInputSchema = z
     childAges: childAgeArraySchema,
     seniorCitizens: z.number().int().min(0).max(50).default(0),
     travelPace: z.enum(TRAVEL_PACES).default("balanced"),
+    preferOvernightStay: z.boolean().optional(),
     planningPolicy: localTourPlanningPolicySchema,
     zoneTravelTimes: z.array(feasibilityZoneTravelInputSchema).default([]),
     attractionTravelTimes: z
@@ -821,6 +843,15 @@ export interface FeasibilityEvaluationResult {
   feasibilityStatus: FeasibilityStatus;
   recommendedDays: number;
   overnightNights: number;
+  autoRecommendedDays?: number;
+  minimumFeasibleDays?: number;
+  canUpgradeToTwoDays?: boolean;
+  exceedsOneDayAttractionThreshold?: boolean;
+  overnightSelectionReason?:
+    | "not_required"
+    | "voluntary"
+    | "attraction_threshold"
+    | "operational_constraint";
   selectedAttractionCount: number;
   scheduledAttractionCount: number;
   unscheduledAttractions: UnscheduledAttractionReason[];
@@ -869,6 +900,7 @@ export const simulateFeasibilityInputSchema = z.object({
   childAges: childAgeArraySchema,
   seniorCitizens: z.number().int().min(0).max(50).default(0),
   travelPace: z.enum(TRAVEL_PACES).default("balanced"),
+  preferOvernightStay: z.boolean().optional(),
 });
 export type SimulateFeasibilityInput = z.infer<
   typeof simulateFeasibilityInputSchema
@@ -941,6 +973,7 @@ export const evaluateCustomItineraryInputSchema = z
     childAges: childAgeArraySchema,
     seniorCitizens: z.number().int().min(0).max(50).default(0),
     travelPace: z.enum(TRAVEL_PACES).default("balanced"),
+    preferOvernightStay: z.boolean().optional(),
     preferredHotelCategory: z.string().trim().max(100).nullable().optional(),
     preferredHotelZone: z.string().trim().max(120).nullable().optional(),
   })
@@ -1027,6 +1060,15 @@ export interface PublicFeasibilityResult {
   feasibilityStatus: FeasibilityStatus;
   recommendedDays: number;
   overnightNights: number;
+  autoRecommendedDays?: number;
+  minimumFeasibleDays?: number;
+  canUpgradeToTwoDays?: boolean;
+  exceedsOneDayAttractionThreshold?: boolean;
+  overnightSelectionReason?:
+    | "not_required"
+    | "voluntary"
+    | "attraction_threshold"
+    | "operational_constraint";
   selectedAttractionCount: number;
   scheduledAttractionCount: number;
   unscheduledAttractions: UnscheduledAttractionReason[];
@@ -1140,6 +1182,7 @@ export const calculateCustomPriceInputSchema = z.object({
   childAges: childAgeArraySchema,
   seniorCitizens: z.number().int().min(0).max(50).default(0),
   travelPace: z.enum(TRAVEL_PACES).default("balanced"),
+  preferOvernightStay: z.boolean().optional(),
   vehicleId: z.number().int().positive().nullable().optional(),
   accommodationArrangement: z
     .enum(ACCOMMODATION_ARRANGEMENTS)
@@ -1213,6 +1256,15 @@ export interface CustomPricingResult {
   updatedFeasibility: PublicFeasibilityResult | null;
   recommendedDays: number;
   overnightNights: number;
+  autoRecommendedDays?: number;
+  minimumFeasibleDays?: number;
+  canUpgradeToTwoDays?: boolean;
+  exceedsOneDayAttractionThreshold?: boolean;
+  overnightSelectionReason?:
+    | "not_required"
+    | "voluntary"
+    | "attraction_threshold"
+    | "operational_constraint";
   vehicleId: number | null;
   vehicleName: string | null;
   vehiclePricingModel: VehiclePricingModel | null;

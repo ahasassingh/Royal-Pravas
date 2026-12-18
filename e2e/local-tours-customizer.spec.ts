@@ -249,6 +249,28 @@ test.describe("Phase LT-C5 Local Tours Customizer E2E", () => {
     // Wait for initial 1-day feasibility result (2 default attractions @ 120m = 1 day)
     await expect(page.getByText("1 Day(s) • 0 Night(s)")).toBeVisible();
 
+    // Voluntary 2-Day Upgrade & Switch Back (Section 3)
+    await expect(page.getByText("Option 1 — One-Day Tour")).toBeVisible();
+    await expect(page.getByText("Option 2 — Relaxed Two-Day Tour")).toBeVisible();
+    await Promise.all([
+      page.waitForResponse(
+        (res) =>
+          res.url().includes("localTour.evaluateCustomItinerary") &&
+          res.status() === 200,
+      ),
+      page.getByText("Option 2 — Relaxed Two-Day Tour").click(),
+    ]);
+    await expect(page.getByText(/2 Day\(s\) • 1 Night\(s\)/i)).toBeVisible();
+    await Promise.all([
+      page.waitForResponse(
+        (res) =>
+          res.url().includes("localTour.evaluateCustomItinerary") &&
+          res.status() === 200,
+      ),
+      page.getByText("Option 1 — One-Day Tour").click(),
+    ]);
+    await expect(page.getByText("1 Day(s) • 0 Night(s)")).toBeVisible();
+
     if (!isMobile) {
       await page.screenshot({
         path: path.join(SCREENSHOT_DIR, "01-attraction-selection.png"),

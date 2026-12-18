@@ -117,6 +117,10 @@ export default function CustomLocalTourConfigurator({
 
   const [selectedIds, setSelectedIds] = useState<number[]>(defaultSelected);
   const [mustVisitIds, setMustVisitIds] = useState<number[]>([]);
+  const [preferOvernightStay, setPreferOvernightStay] = useState(false);
+  const [showThresholdPopup, setShowThresholdPopup] = useState(false);
+  const hasShownThresholdPopupRef = useRef(false);
+  const prevSelectedCountRef = useRef(defaultSelected.length);
 
   // LT-C4: Vehicle, Accommodation, Add-ons & Contact state
   const [selectedVehicleId, setSelectedVehicleId] = useState<number | null>(
@@ -231,6 +235,26 @@ export default function CustomLocalTourConfigurator({
     adults >= 1 &&
     childAgesValid;
 
+  // Trigger extension popup once when crossing > 5 attractions (Section 4)
+  useEffect(() => {
+    const prev = prevSelectedCountRef.current;
+    const curr = selectedIds.length;
+    prevSelectedCountRef.current = curr;
+
+    if (curr <= 5) {
+      hasShownThresholdPopupRef.current = false;
+      setShowThresholdPopup(false);
+    } else if (
+      prev <= 5 &&
+      curr > 5 &&
+      !preferOvernightStay &&
+      !hasShownThresholdPopupRef.current
+    ) {
+      hasShownThresholdPopupRef.current = true;
+      setShowThresholdPopup(true);
+    }
+  }, [preferOvernightStay, selectedIds.length]);
+
   // Immediate confirmation & pricing invalidation on any material planning input change (LT-C3 Preflight)
   useEffect(() => {
     setConfirmation(null);
@@ -247,6 +271,7 @@ export default function CustomLocalTourConfigurator({
     pickupCity,
     pickupLocation,
     pickupTime,
+    preferOvernightStay,
     preferredHotelZone,
     selectedIds,
     seniorCitizens,
@@ -284,6 +309,7 @@ export default function CustomLocalTourConfigurator({
           childAges,
           seniorCitizens,
           travelPace,
+          preferOvernightStay,
           preferredHotelZone: preferredHotelZone.trim() || null,
         });
 
@@ -316,12 +342,14 @@ export default function CustomLocalTourConfigurator({
     return () => window.clearTimeout(timer);
   }, [
     adults,
+    childAges,
     children,
     dropCity,
     dropLocation,
     inputsValid,
     mustVisitIds,
     pickupCity,
+    preferOvernightStay,
     pickupLocation,
     pickupTime,
     pkg.id,
@@ -362,6 +390,7 @@ export default function CustomLocalTourConfigurator({
           childAges,
           seniorCitizens,
           travelPace,
+          preferOvernightStay,
           vehicleId: effectiveVehicleId,
           accommodationArrangement:
             result.overnightNights > 0
@@ -427,6 +456,7 @@ export default function CustomLocalTourConfigurator({
     pickupLocation,
     pickupTime,
     pkg.id,
+    preferOvernightStay,
     preferredHotelCategory,
     preferredHotelId,
     preferredHotelZone,
@@ -1113,6 +1143,65 @@ export default function CustomLocalTourConfigurator({
             </div>
           )}
 
+          {result &&
+            !evalError &&
+            (result.canUpgradeToTwoDays || preferOvernightStay) &&
+            (result.minimumFeasibleDays ?? result.recommendedDays) === 1 && (
+              <div className="bg-[#2B2D42]/45 border border-white/15 rounded-2xl p-4 space-y-2.5 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="font-bold text-[#F7FFF7]">
+                    Tour Duration Option
+                  </h3>
+                  <span className="text-[11px] text-[#FFD60A] font-semibold">
+                    {preferOvernightStay ? "2 Days / 1 Night" : "1 Day / 0 Nights"}
+                  </span>
+                </div>
+                <p className="text-[11px] text-[#CED0CE]">
+                  Prefer a more relaxed journey? Extend your tour to 2 Days / 1
+                  Night and enjoy an overnight stay without rushing.
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPreferOvernightStay(false);
+                      setAccommodationArrangement("not_required");
+                      setPreferredHotelId(null);
+                      setRoomsRequested(1);
+                      setExtraBedsRequested(0);
+                    }}
+                    className={`text-left rounded-xl border p-3 transition-colors ${
+                      !preferOvernightStay
+                        ? "bg-[#FFD60A]/15 border-[#FFD60A] text-[#F7FFF7]"
+                        : "bg-[#001233]/70 border-white/10 text-[#CED0CE] hover:border-white/25"
+                    }`}
+                  >
+                    <p className="font-bold">Option 1 — One-Day Tour</p>
+                    <p className="text-[11px] opacity-85 mt-0.5">
+                      1 Day / 0 Nights • Same-day return
+                      {!preferOvernightStay && result.proposedDays[0]?.endTime
+                        ? ` (~${result.proposedDays[0].endTime})`
+                        : ""}
+                    </p>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPreferOvernightStay(true)}
+                    className={`text-left rounded-xl border p-3 transition-colors ${
+                      preferOvernightStay
+                        ? "bg-[#FFD60A]/15 border-[#FFD60A] text-[#F7FFF7]"
+                        : "bg-[#001233]/70 border-white/10 text-[#CED0CE] hover:border-white/25"
+                    }`}
+                  >
+                    <p className="font-bold">Option 2 — Relaxed Two-Day Tour</p>
+                    <p className="text-[11px] opacity-85 mt-0.5">
+                      2 Days / 1 Night • Overnight stay
+                    </p>
+                  </button>
+                </div>
+              </div>
+            )}
+
           {result && !evalError && (
             <CustomItineraryPreview
               result={result}
@@ -1233,6 +1322,7 @@ export default function CustomLocalTourConfigurator({
                     childAges,
                     seniorCitizens,
                     travelPace,
+                    preferOvernightStay,
                     vehicleId: effectiveVehicleId,
                     accommodationArrangement:
                       result.overnightNights > 0
@@ -1346,6 +1436,54 @@ export default function CustomLocalTourConfigurator({
           )}
         </div>
       </div>
+      {/* 6th-Attraction Extension Threshold Popup (Section 4) */}
+      {showThresholdPopup && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="threshold-modal-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4"
+        >
+          <div className="max-w-md w-full bg-[#001233] border border-[#FFD60A]/50 rounded-2xl p-6 space-y-4 shadow-2xl">
+            <h3
+              id="threshold-modal-title"
+              className="font-display font-bold text-lg text-[#FFD60A]"
+            >
+              Extend Your Tour for a Comfortable Experience
+            </h3>
+            <p className="text-xs text-[#CED0CE] leading-relaxed">
+              You have selected more than 5 attractions. Visiting all these
+              places in a single day may make your journey rushed and tiring.
+            </p>
+            <p className="text-xs text-[#F7FFF7] leading-relaxed">
+              We recommend extending your customized tour to 2 Days / 1 Night so
+              you can enjoy sightseeing comfortably, with sufficient time for
+              travelling, meals and rest.
+            </p>
+            <div className="flex flex-col sm:flex-row gap-2.5 pt-2">
+              <button
+                type="button"
+                onClick={() => setShowThresholdPopup(false)}
+                className="flex-1 px-4 py-2.5 rounded-xl bg-[#FFD60A] text-[#001233] text-xs font-bold"
+              >
+                Continue with 2-Day Tour
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowThresholdPopup(false);
+                  attractionSectionRef.current?.scrollIntoView({
+                    behavior: "smooth",
+                  });
+                }}
+                className="flex-1 px-4 py-2.5 rounded-xl bg-white/10 border border-white/20 text-[#F7FFF7] text-xs font-semibold hover:bg-white/15"
+              >
+                Review Selected Attractions
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
