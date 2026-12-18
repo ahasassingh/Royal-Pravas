@@ -17,6 +17,11 @@ export interface ResolvedEffectivePolicy {
   travelPace: TravelPace;
   effectiveComfortDailyMinutes: number;
   effectiveMaxDailyMinutes: number;
+  effectiveComfortLocalSightseeingMinutes: number;
+  effectiveMaxLocalSightseeingMinutes: number;
+  effectiveComfortDayTotalMinutes: number;
+  effectiveMaxDayTotalMinutes: number;
+  targetSightseeingEndMinute: number;
   effectiveRecommendedAttractionsPerDay: number;
   effectiveMaxAttractionsPerDay: number;
   comfortAdjustmentNotes: string[];

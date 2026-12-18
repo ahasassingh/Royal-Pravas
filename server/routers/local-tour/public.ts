@@ -4,6 +4,7 @@ import { and, asc, desc, eq, ilike, inArray, or, sql } from "drizzle-orm";
 import * as schema from "../../../db/schema.js";
 import { publicQuery } from "../../middleware.js";
 import { getDb } from "../../queries/connection.js";
+import { isLocalTourCustomerPricingEnabled } from "../../lib/env.js";
 import {
   buildLocalTourWhatsAppUrl,
   notifier,
@@ -468,17 +469,44 @@ export const localTourPublicProcedures = {
         }));
       }
 
+      const customerPricingEnabled = isLocalTourCustomerPricingEnabled();
+      const hideCustomPricing = pkg.isCustomizable && !customerPricingEnabled;
+
       return {
         ...pkg,
+        customerPricingEnabled,
         itineraryDays: days.map((day) => ({
           ...day,
           items: itemsByDay.get(day.id) ?? [],
         })),
         hotels: packageHotels,
-        addons,
-        vehicles,
-        customizableAttractions,
-        customizableHotels,
+        addons: hideCustomPricing
+          ? addons.map((a) => ({ ...a, pricePaise: 0 }))
+          : addons,
+        vehicles: hideCustomPricing
+          ? vehicles.map((v) => ({
+              ...v,
+              basePricePaise: 0,
+              extraKmRatePaise: null,
+              driverAllowancePaise: 0,
+              parkingChargesPaise: 0,
+              tollChargesPaise: 0,
+            }))
+          : vehicles,
+        customizableAttractions: hideCustomPricing
+          ? customizableAttractions.map((a) => ({
+              ...a,
+              indicativeEntryFeePaise: null,
+            }))
+          : customizableAttractions,
+        customizableHotels: hideCustomPricing
+          ? customizableHotels.map((h) => ({
+              ...h,
+              perRoomPerNightPaise: null,
+              extraBedChargePaise: null,
+              mealPlanChargePerPersonPaise: null,
+            }))
+          : customizableHotels,
       };
     }),
 
@@ -1011,6 +1039,7 @@ export const localTourPublicProcedures = {
         dropLocation: input.dropLocation,
         adults: input.adults,
         children: input.children,
+        childAges: input.childAges,
         seniorCitizens: input.seniorCitizens,
         travelPace: input.travelPace,
         planningPolicy: resolvedPolicy,
@@ -1146,6 +1175,11 @@ export const localTourPublicProcedures = {
           })),
           visitMinutes: d.visitMinutes,
           travelMinutes: d.travelMinutes,
+          localTravelMinutes: d.localTravelMinutes,
+          intercityTravelMinutes: d.intercityTravelMinutes,
+          localWorkloadMinutes: d.localWorkloadMinutes,
+          startingLocationLabel: d.startingLocationLabel,
+          endingLocationLabel: d.endingLocationLabel,
           breakMinutes: d.breakMinutes,
           customerDurationMinutes: d.customerDurationMinutes,
           overnightStayRequired: d.overnightStayRequired,
@@ -1192,6 +1226,30 @@ export const localTourPublicProcedures = {
 
       const db = getDb();
       const { pricing } = await evaluateAndPriceCustomPackage(db, input);
+      if (!isLocalTourCustomerPricingEnabled()) {
+        return {
+          ...pricing,
+          customerPricingHidden: true,
+          pricingFingerprint: "",
+          vehicleChargePaise: null,
+          driverAllowancePaise: null,
+          overnightChargesPaise: null,
+          accommodationChargePaise: null,
+          addonsTotalPaise: 0,
+          entryFeeEstimatePaise: null,
+          seasonalAdjustmentPaise: 0,
+          otherConfiguredChargesPaise: 0,
+          knownSubtotalPaise: 0,
+          completeIndicativeTotalPaise: null,
+          perPersonEstimatePaise: null,
+          statusBannerMessage:
+            "Our travel experts will review your customized itinerary, vehicle preferences and accommodation requirements to provide you with a personalized quotation.",
+          lineItems: [],
+          pendingCharges: [],
+          pricingWarnings: [],
+          appliedSeasonalRuleIds: [],
+        };
+      }
       return pricing;
     }),
 
@@ -1225,6 +1283,7 @@ export const localTourPublicProcedures = {
             dropLocation: input.dropLocation.trim().toLowerCase(),
             adults: input.adults,
             children: input.children,
+            childAges: input.childAges,
             seniorCitizens: input.seniorCitizens,
             travelPace: input.travelPace,
             vehicleId: input.vehicleId ?? null,
@@ -1246,6 +1305,8 @@ export const localTourPublicProcedures = {
         )
         .limit(1);
 
+      const customerPricingEnabled = isLocalTourCustomerPricingEnabled();
+
       if (existingRows[0]) {
         const existing = existingRows[0];
         if (
@@ -1261,10 +1322,14 @@ export const localTourPublicProcedures = {
         return {
           enquiryId: existing.id,
           status: existing.status,
-          indicativePricePaise: existing.indicativePricePaise,
+          indicativePricePaise: customerPricingEnabled
+            ? existing.indicativePricePaise
+            : null,
           pricingCompletenessStatus: existing.pricingCompletenessStatus,
           itineraryFingerprint: existing.confirmedItineraryRevision,
-          pricingFingerprint: existing.acknowledgedPricingFingerprint,
+          pricingFingerprint: customerPricingEnabled
+            ? existing.acknowledgedPricingFingerprint
+            : null,
           duplicatePrevented: true,
           confirmationMessage:
             "Thank you for planning your trip with Royal Pravas. We have received your customized tour enquiry. Our travel team will verify your itinerary, vehicle availability and accommodation requirements before contacting you with a final quotation.",
@@ -1273,7 +1338,9 @@ export const localTourPublicProcedures = {
             customerName: existing.customerName,
             packageTitle: "Customized Local Tour",
             travelDate: existing.travelDate ?? input.travelDate,
-            indicativePricePaise: existing.indicativePricePaise ?? 0,
+            indicativePricePaise: customerPricingEnabled
+              ? (existing.indicativePricePaise ?? 0)
+              : 0,
           }),
         };
       }
@@ -1310,6 +1377,7 @@ export const localTourPublicProcedures = {
       }
 
       if (
+        customerPricingEnabled &&
         input.acknowledgedPricingFingerprint &&
         input.acknowledgedPricingFingerprint !== pricing.pricingFingerprint
       ) {
@@ -1371,16 +1439,23 @@ export const localTourPublicProcedures = {
               recommendedDays: feasibility.recommendedDays,
               recommendedNights: feasibility.overnightNights,
               confirmedItineraryRevision: feasibility.itineraryFingerprint,
-              acknowledgedPricingFingerprint: pricing.pricingFingerprint,
+              acknowledgedPricingFingerprint: customerPricingEnabled
+                ? pricing.pricingFingerprint
+                : null,
               pricingCompletenessStatus: pricing.pricingCompletenessStatus,
               customerDurationConfirmed: true,
               customerConfirmedAt: new Date(),
               estimationConfidence: feasibility.estimationConfidence,
               agencyVerificationRequired: feasibility.agencyVerificationRequired,
-              customItinerarySnapshot: feasibility as unknown as Record<
-                string,
-                unknown
-              >,
+              customItinerarySnapshot: {
+                ...feasibility,
+                travellerBreakdown: {
+                  adults: input.adults,
+                  children: input.children,
+                  childAges: input.childAges,
+                  seniorCitizens: input.seniorCitizens,
+                },
+              } as unknown as Record<string, unknown>,
               customPricingSnapshot: pricing as unknown as Record<
                 string,
                 unknown
@@ -1423,10 +1498,14 @@ export const localTourPublicProcedures = {
             return {
               enquiryId: raceRow.id,
               status: raceRow.status,
-              indicativePricePaise: raceRow.indicativePricePaise,
+              indicativePricePaise: customerPricingEnabled
+                ? raceRow.indicativePricePaise
+                : null,
               pricingCompletenessStatus: raceRow.pricingCompletenessStatus,
               itineraryFingerprint: raceRow.confirmedItineraryRevision,
-              pricingFingerprint: raceRow.acknowledgedPricingFingerprint,
+              pricingFingerprint: customerPricingEnabled
+                ? raceRow.acknowledgedPricingFingerprint
+                : null,
               duplicatePrevented: true,
               confirmationMessage:
                 "Thank you for planning your trip with Royal Pravas. We have received your customized tour enquiry. Our travel team will verify your itinerary, vehicle availability and accommodation requirements before contacting you with a final quotation.",
@@ -1435,7 +1514,9 @@ export const localTourPublicProcedures = {
                 customerName: raceRow.customerName,
                 packageTitle: pkg.title,
                 travelDate: raceRow.travelDate ?? input.travelDate,
-                indicativePricePaise: raceRow.indicativePricePaise ?? 0,
+                indicativePricePaise: customerPricingEnabled
+                  ? (raceRow.indicativePricePaise ?? 0)
+                  : 0,
               }),
             };
           }
@@ -1455,7 +1536,9 @@ export const localTourPublicProcedures = {
         customerName: created.customerName,
         packageTitle: pkg.title,
         travelDate: created.travelDate ?? input.travelDate,
-        indicativePricePaise: created.indicativePricePaise ?? 0,
+        indicativePricePaise: customerPricingEnabled
+          ? (created.indicativePricePaise ?? 0)
+          : 0,
       });
 
       try {
@@ -1494,10 +1577,14 @@ export const localTourPublicProcedures = {
       return {
         enquiryId: created.id,
         status: created.status,
-        indicativePricePaise: created.indicativePricePaise,
+        indicativePricePaise: customerPricingEnabled
+          ? created.indicativePricePaise
+          : null,
         pricingCompletenessStatus: created.pricingCompletenessStatus,
         itineraryFingerprint: feasibility.itineraryFingerprint,
-        pricingFingerprint: pricing.pricingFingerprint,
+        pricingFingerprint: customerPricingEnabled
+          ? pricing.pricingFingerprint
+          : null,
         duplicatePrevented: false,
         confirmationMessage:
           "Thank you for planning your trip with Royal Pravas. We have received your customized tour enquiry. Our travel team will verify your itinerary, vehicle availability and accommodation requirements before contacting you with a final quotation.",
@@ -1759,6 +1846,7 @@ async function evaluateAndPriceCustomPackage(
     dropLocation: input.dropLocation,
     adults: input.adults,
     children: input.children,
+    childAges: input.childAges,
     seniorCitizens: input.seniorCitizens,
     travelPace: input.travelPace,
     planningPolicy: resolvedPolicy,

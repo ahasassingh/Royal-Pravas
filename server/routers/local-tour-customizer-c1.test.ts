@@ -139,7 +139,7 @@ describe("Phase LT-C1 Contracts & Validation", () => {
     expect(DEFAULT_LOCAL_TOUR_PLANNING_POLICY.comfortableDailyMinutes).toBe(480);
     expect(DEFAULT_LOCAL_TOUR_PLANNING_POLICY.maxDailyMinutes).toBe(600);
     expect(DEFAULT_LOCAL_TOUR_PLANNING_POLICY.recommendedAttractionsPerDay).toBe(5);
-    expect(DEFAULT_LOCAL_TOUR_PLANNING_POLICY.maxAttractionsPerDay).toBe(6);
+    expect(DEFAULT_LOCAL_TOUR_PLANNING_POLICY.maxAttractionsPerDay).toBe(8);
 
     // comfortableDailyMinutes > maxDailyMinutes rejected
     expect(

@@ -122,7 +122,13 @@ describe("Phase LT-C2 Feasibility & Scheduling Engine", () => {
         makeAttraction(id, { estimatedVisitMinutes: 45 }),
       );
       const res = evaluateLocalTourFeasibility(
-        makeBaseInput({ attractions: attrs }),
+        makeBaseInput({
+          attractions: attrs,
+          planningPolicy: {
+            ...DEFAULT_LOCAL_TOUR_PLANNING_POLICY,
+            maxAttractionsPerDay: 6,
+          },
+        }),
       );
       expect(res.recommendedDays).toBe(1);
       expect(res.scheduledAttractionCount).toBe(5);
@@ -137,6 +143,10 @@ describe("Phase LT-C2 Feasibility & Scheduling Engine", () => {
         makeBaseInput({
           attractions: attrs,
           travelPace: "fast_paced",
+          planningPolicy: {
+            ...DEFAULT_LOCAL_TOUR_PLANNING_POLICY,
+            maxAttractionsPerDay: 6,
+          },
         }),
       );
       expect(res.recommendedDays).toBe(1);
@@ -151,6 +161,10 @@ describe("Phase LT-C2 Feasibility & Scheduling Engine", () => {
         makeBaseInput({
           attractions: attrs,
           travelPace: "fast_paced",
+          planningPolicy: {
+            ...DEFAULT_LOCAL_TOUR_PLANNING_POLICY,
+            maxAttractionsPerDay: 6,
+          },
         }),
       );
       expect(res.recommendedDays).toBeGreaterThanOrEqual(2);
@@ -186,7 +200,13 @@ describe("Phase LT-C2 Feasibility & Scheduling Engine", () => {
         makeAttraction(i + 1, { estimatedVisitMinutes: 75 }),
       );
       const res = evaluateLocalTourFeasibility(
-        makeBaseInput({ attractions: attrs }),
+        makeBaseInput({
+          attractions: attrs,
+          planningPolicy: {
+            ...DEFAULT_LOCAL_TOUR_PLANNING_POLICY,
+            maxAttractionsPerDay: 6,
+          },
+        }),
       );
       expect(res.recommendedDays).toBeGreaterThanOrEqual(3);
       expect(res.overnightNights).toBe(res.recommendedDays - 1);

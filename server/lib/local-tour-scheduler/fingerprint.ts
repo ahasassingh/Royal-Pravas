@@ -50,6 +50,7 @@ export function computeFeasibilityFingerprint(params: {
     pax: {
       a: params.input.adults,
       c: params.input.children,
+      ca: [...(params.input.childAges ?? [])],
       s: params.input.seniorCitizens,
     },
     pace: params.input.travelPace,
@@ -57,6 +58,10 @@ export function computeFeasibilityFingerprint(params: {
       maxDays: params.resolvedPolicy.maxDurationDays,
       comfort: params.resolvedPolicy.effectiveComfortDailyMinutes,
       hardMax: params.resolvedPolicy.effectiveMaxDailyMinutes,
+      comfortLocal: params.resolvedPolicy.effectiveComfortLocalSightseeingMinutes,
+      hardLocal: params.resolvedPolicy.effectiveMaxLocalSightseeingMinutes,
+      comfortTotal: params.resolvedPolicy.effectiveComfortDayTotalMinutes,
+      hardTotal: params.resolvedPolicy.effectiveMaxDayTotalMinutes,
       recAttr: params.resolvedPolicy.effectiveRecommendedAttractionsPerDay,
       maxAttr: params.resolvedPolicy.effectiveMaxAttractionsPerDay,
       lunch: params.resolvedPolicy.rawPolicy.lunchBreakMinutes,

@@ -233,6 +233,19 @@ test.describe("Phase LT-C5 Local Tours Customizer E2E", () => {
     );
     expect(hasOverflow).toBe(false);
 
+    // Part A: Same pickup and drop location checkbox + Child age classification note
+    const sameCheckbox = page.getByLabel("Same pickup and drop location");
+    await expect(sameCheckbox).toBeVisible();
+    await sameCheckbox.check();
+    await expect(page.getByText(/Drop-off synchronized:/i)).toBeVisible();
+    await sameCheckbox.uncheck();
+
+    await expect(
+      page.getByText(
+        "Children aged 9 years or below are considered children. Travellers aged 10 years and above are counted as adults.",
+      ),
+    ).toBeVisible();
+
     // Wait for initial 1-day feasibility result (2 default attractions @ 120m = 1 day)
     await expect(page.getByText("1 Day(s) • 0 Night(s)")).toBeVisible();
 
@@ -282,11 +295,19 @@ test.describe("Phase LT-C5 Local Tours Customizer E2E", () => {
       });
     }
 
-    // Verify pricing breakdown is rendered
-    await expect(page.getByText("Indicative Price Breakdown")).toBeVisible();
+    // Part C: Verify customer-facing pricing is hidden and Personalized Quotation card is shown
+    await expect(
+      page.getByRole("heading", { name: "Personalized Quotation" }),
+    ).toBeVisible();
+    await expect(
+      page.getByText("Indicative Price Breakdown"),
+    ).toHaveCount(0);
+    await expect(
+      page.getByText(/Timings are approximate and may vary/i),
+    ).toBeVisible();
     if (!isMobile) {
       await page.screenshot({
-        path: path.join(SCREENSHOT_DIR, "07-indicative-pricing.png"),
+        path: path.join(SCREENSHOT_DIR, "07-personalized-quotation.png"),
         fullPage: false,
       });
     }
@@ -361,5 +382,28 @@ test.describe("Phase LT-C5 Local Tours Customizer E2E", () => {
     await expect(
       page.getByRole("button", { name: "Retry Evaluation" }),
     ).toBeVisible();
+  });
+
+  test("verifies responsive layout without overflow at 1440x900, 1280x800, 390x844, and 360x800", async ({
+    page,
+  }, testInfo) => {
+    test.skip(testInfo.project.name === "mobile", "Multi-viewport sweep on desktop project");
+    for (const vp of [
+      { width: 1440, height: 900 },
+      { width: 1280, height: 800 },
+      { width: 390, height: 844 },
+      { width: 360, height: 800 },
+    ]) {
+      await page.setViewportSize(vp);
+      await page.goto(`/local-tours/${pkgSlug}/configure`, {
+        waitUntil: "networkidle",
+      });
+      const overflow = await page.evaluate(
+        () =>
+          document.documentElement.scrollWidth >
+          document.documentElement.clientWidth,
+      );
+      expect(overflow).toBe(false);
+    }
   });
 });

@@ -42,6 +42,10 @@ export function getGeminiRequestTimeoutMs(): number {
   );
 }
 
+export function isLocalTourCustomerPricingEnabled(): boolean {
+  return process.env.LOCAL_TOUR_CUSTOMER_PRICING_ENABLED?.trim() === "true";
+}
+
 export const env = {
   appSecret: optional("APP_SECRET"),
   isProduction: process.env.NODE_ENV === "production",

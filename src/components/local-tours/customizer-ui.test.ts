@@ -79,14 +79,14 @@ describe("Phase LT-C3 Customer UI Components", () => {
 
     expect(html).toContain("Gateway of India");
     expect(html).toContain("Elephanta Caves");
-    expect(html).toContain("Required Stop");
+    expect(html).toContain("Included");
     expect(html).toContain("Closed: monday");
     expect(html).toContain("Wheelchair accessible");
   });
 
   it("renders CustomItineraryPreview with multi-day conversion, accommodation preview, and pricing safety notice", () => {
     const mockResult: PublicFeasibilityResult = {
-      engineVersion: "lt-c2-v1",
+      engineVersion: "lt-c6-v1",
       packageId: 10,
       maxDurationDays: 5,
       feasibilityStatus: "overloaded_requires_extension",

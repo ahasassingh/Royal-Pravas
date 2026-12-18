@@ -157,6 +157,33 @@ function buildDaySchedule(params: {
         });
         cursor += mins;
         continuousDrivingSinceRest += mins;
+        if (mins >= 120 && policy.rawPolicy.otherRestMinutes > 0) {
+          const breakfastMins = Math.max(
+            policy.rawPolicy.otherRestMinutes,
+            Math.min(45, drv.requiredDriverRestMinutes),
+          );
+          const qualifiesRest = breakfastMins >= drv.requiredDriverRestMinutes;
+          pushBlock({
+            category: "meal_break",
+            title: "Breakfast & Refreshment Break",
+            startMinute: cursor,
+            endMinute: cursor + breakfastMins,
+            durationMinutes: breakfastMins,
+            attractionId: null,
+            fromZone: firstAttr.zone,
+            toZone: firstAttr.zone,
+            travelEstimateSource: null,
+            travelEstimateMissing: false,
+            driverDrivingMinutes: 0,
+            driverDutyMinutes: breakfastMins,
+            isQualifyingDriverRest: qualifiesRest,
+            notes: "Refreshment and rest after outbound intercity travel.",
+          });
+          cursor += breakfastMins;
+          if (qualifiesRest) {
+            continuousDrivingSinceRest = 0;
+          }
+        }
       }
     } else {
       // Same-city pickup -> first attraction local travel
@@ -192,6 +219,33 @@ function buildDaySchedule(params: {
         });
         cursor += mins;
         continuousDrivingSinceRest += mins;
+        if (mins >= 120 && policy.rawPolicy.otherRestMinutes > 0) {
+          const breakfastMins = Math.max(
+            policy.rawPolicy.otherRestMinutes,
+            Math.min(45, drv.requiredDriverRestMinutes),
+          );
+          const qualifiesRest = breakfastMins >= drv.requiredDriverRestMinutes;
+          pushBlock({
+            category: "meal_break",
+            title: "Breakfast & Refreshment Break",
+            startMinute: cursor,
+            endMinute: cursor + breakfastMins,
+            durationMinutes: breakfastMins,
+            attractionId: null,
+            fromZone: firstAttr.zone,
+            toZone: firstAttr.zone,
+            travelEstimateSource: null,
+            travelEstimateMissing: false,
+            driverDrivingMinutes: 0,
+            driverDutyMinutes: breakfastMins,
+            isQualifyingDriverRest: qualifiesRest,
+            notes: "Refreshment and rest after outbound intercity travel.",
+          });
+          cursor += breakfastMins;
+          if (qualifiesRest) {
+            continuousDrivingSinceRest = 0;
+          }
+        }
       }
     }
   } else {
@@ -642,15 +696,18 @@ function buildDaySchedule(params: {
   // 4. Derive exact totals from blocks (no double counting)
   let visitMinutes = 0;
   let travelMinutes = 0;
+  let localTravelMinutes = 0;
+  let intercityTravelMinutes = 0;
   let breakMinutes = 0;
   for (const b of blocks) {
     if (b.category === "sightseeing") {
       visitMinutes += b.durationMinutes;
-    } else if (
-      b.category === "local_travel" ||
-      b.category === "intercity_travel"
-    ) {
+    } else if (b.category === "local_travel") {
       travelMinutes += b.durationMinutes;
+      localTravelMinutes += b.durationMinutes;
+    } else if (b.category === "intercity_travel") {
+      travelMinutes += b.durationMinutes;
+      intercityTravelMinutes += b.durationMinutes;
     } else if (
       b.category === "meal_break" ||
       b.category === "rest_break" ||
@@ -661,16 +718,40 @@ function buildDaySchedule(params: {
     }
   }
   const customerDurationMinutes = cursor - startMinute;
+  const localWorkloadMinutes = visitMinutes + localTravelMinutes + breakMinutes;
+
+  if (cursor >= 1440) {
+    const nextDate = addDaysToIsoDate(date, Math.floor(cursor / 1440));
+    warnings.push(
+      `Expected arrival at ${formatMinutesToTime(cursor)} on ${nextDate} (next day).`,
+    );
+  }
 
   const driverSummary = evaluateDayDriverWorkload({
     blocks,
     constraints: drv,
   });
 
+  const hasIntercity = intercityTravelMinutes > 0;
+  const comfortTotalCap = hasIntercity
+    ? Math.max(
+        policy.effectiveComfortDailyMinutes,
+        policy.effectiveComfortDayTotalMinutes,
+      )
+    : policy.effectiveComfortDailyMinutes;
+  const hardTotalCap = hasIntercity
+    ? Math.max(
+        policy.effectiveMaxDailyMinutes,
+        policy.effectiveMaxDayTotalMinutes,
+      )
+    : policy.effectiveMaxDailyMinutes;
+
   const withinComfortDuration =
-    customerDurationMinutes <= policy.effectiveComfortDailyMinutes;
+    localWorkloadMinutes <= policy.effectiveComfortLocalSightseeingMinutes &&
+    customerDurationMinutes <= comfortTotalCap;
   const withinMaxDuration =
-    customerDurationMinutes <= policy.effectiveMaxDailyMinutes;
+    localWorkloadMinutes <= policy.effectiveMaxLocalSightseeingMinutes &&
+    customerDurationMinutes <= hardTotalCap;
   const withinRecommendedAttractions =
     dayAttractions.length <= policy.effectiveRecommendedAttractionsPerDay;
   const withinMaxAttractions =
@@ -679,7 +760,7 @@ function buildDaySchedule(params: {
   const violations: string[] = [...driverSummary.violations];
   if (!withinMaxDuration) {
     violations.push(
-      `Day ${dayNumber} duration (${customerDurationMinutes} mins) exceeds ${policy.effectiveMaxDailyMinutes}-min maximum daily limit.`,
+      `Day ${dayNumber} workload (${localWorkloadMinutes}m local / ${customerDurationMinutes}m total) exceeds maximum daily limits.`,
     );
   }
   if (!withinMaxAttractions) {
@@ -703,6 +784,12 @@ function buildDaySchedule(params: {
 
   const uniqueZones = Array.from(new Set(dayAttractions.map((a) => a.zone)));
   const title = `Day ${dayNumber}: ${uniqueZones.slice(0, 2).join(" & ")}${uniqueZones.length > 2 ? ` (+${uniqueZones.length - 2})` : ""}`;
+  const startingLocationLabel = isFirstDay
+    ? `${input.pickupLocation} (${input.pickupCity})`
+    : effectiveHotelZone;
+  const endingLocationLabel = isLastDay
+    ? `${input.dropLocation} (${input.dropCity})`
+    : effectiveHotelZone;
 
   return {
     day: {
@@ -716,6 +803,11 @@ function buildDaySchedule(params: {
       blocks,
       visitMinutes,
       travelMinutes,
+      localTravelMinutes,
+      intercityTravelMinutes,
+      localWorkloadMinutes,
+      startingLocationLabel,
+      endingLocationLabel,
       breakMinutes,
       customerDurationMinutes,
       driverDutyMinutes: driverSummary.driverDutyMinutes,
@@ -807,6 +899,297 @@ function orderAttractionsDeterministically(
   });
 }
 
+function estimatePairTravelMinutes(
+  travelCtx: TravelLookupContext,
+  a: NormalizedAttraction,
+  b: NormalizedAttraction,
+): number {
+  const leg = resolveLocalTravelTime(travelCtx, {
+    fromAttractionId: a.attractionId,
+    toAttractionId: b.attractionId,
+    fromZoneKey: a.zoneKey,
+    toZoneKey: b.zoneKey,
+    fromLat: a.latitude,
+    fromLon: a.longitude,
+    toLat: b.latitude,
+    toLon: b.longitude,
+  });
+  return leg.estimatedMinutes ?? 30;
+}
+
+function totalRouteTravelMinutes(
+  seq: NormalizedAttraction[],
+  travelCtx: TravelLookupContext,
+): number {
+  let total = 0;
+  for (let i = 1; i < seq.length; i++) {
+    total += estimatePairTravelMinutes(travelCtx, seq[i - 1]!, seq[i]!);
+  }
+  return total;
+}
+
+function buildClusterNearestNeighbourSequence(
+  selected: NormalizedAttraction[],
+  travelCtx: TravelLookupContext,
+): NormalizedAttraction[] {
+  if (selected.length <= 2) return orderAttractionsDeterministically(selected);
+  const baseline = orderAttractionsDeterministically(selected);
+  const remaining = [...baseline];
+  const result: NormalizedAttraction[] = [remaining.shift()!];
+
+  while (remaining.length > 0) {
+    const current = result[result.length - 1]!;
+    let bestIdx = 0;
+    let bestScore = Number.POSITIVE_INFINITY;
+    for (let i = 0; i < remaining.length; i++) {
+      const cand = remaining[i]!;
+      const travel = estimatePairTravelMinutes(travelCtx, current, cand);
+      const sameZoneBonus = cand.zoneKey === current.zoneKey ? -10 : 0;
+      const mustVisitBonus = cand.isMustVisit ? -5 : 0;
+      const score = travel + sameZoneBonus + mustVisitBonus;
+      if (score < bestScore) {
+        bestScore = score;
+        bestIdx = i;
+      }
+    }
+    result.push(remaining.splice(bestIdx, 1)[0]!);
+  }
+  return result;
+}
+
+function applyBoundedTwoOpt(
+  seq: NormalizedAttraction[],
+  travelCtx: TravelLookupContext,
+): NormalizedAttraction[] {
+  if (seq.length <= 3 || seq.length > 35) return [...seq];
+  const best = [...seq];
+
+  for (let i = 0; i < best.length - 2; i++) {
+    for (let j = i + 2; j < best.length; j++) {
+      const a = best[i]!;
+      const b = best[i + 1]!;
+      const c = best[j]!;
+      const d = j + 1 < best.length ? best[j + 1]! : null;
+
+      const currentCost =
+        estimatePairTravelMinutes(travelCtx, a, b) +
+        (d ? estimatePairTravelMinutes(travelCtx, c, d) : 0);
+      const swappedCost =
+        estimatePairTravelMinutes(travelCtx, a, c) +
+        (d ? estimatePairTravelMinutes(travelCtx, b, d) : 0);
+
+      if (swappedCost < currentCost) {
+        const reversed = best.slice(i + 1, j + 1).reverse();
+        best.splice(i + 1, j - i, ...reversed);
+      }
+    }
+  }
+  return best;
+}
+
+function buildTimeWindowSequence(
+  selected: NormalizedAttraction[],
+): NormalizedAttraction[] {
+  return [...selected].sort((a, b) => {
+    const tA = VISIT_TIME_RANK[a.recommendedVisitTime] ?? 1;
+    const tB = VISIT_TIME_RANK[b.recommendedVisitTime] ?? 1;
+    if (tA !== tB) return tA - tB;
+    if (a.isMustVisit !== b.isMustVisit) {
+      return a.isMustVisit ? -1 : 1;
+    }
+    if (a.zoneKey !== b.zoneKey) return a.zoneKey.localeCompare(b.zoneKey);
+    return a.attractionId - b.attractionId;
+  });
+}
+
+function generateCandidateSequences(
+  selected: NormalizedAttraction[],
+  travelCtx: TravelLookupContext,
+): NormalizedAttraction[][] {
+  const clusterNn = buildClusterNearestNeighbourSequence(selected, travelCtx);
+  const twoOpt = applyBoundedTwoOpt(clusterNn, travelCtx);
+  const timeWin = buildTimeWindowSequence(selected);
+  const baseline = orderAttractionsDeterministically(selected);
+
+  const unique: NormalizedAttraction[][] = [];
+  const seen = new Set<string>();
+  for (const seq of [twoOpt, clusterNn, timeWin, baseline]) {
+    const key = seq.map((a) => a.attractionId).join(",");
+    if (!seen.has(key)) {
+      seen.add(key);
+      unique.push(seq);
+    }
+  }
+  return unique;
+}
+
+function packAttractionsForSequence(params: {
+  ordered: NormalizedAttraction[];
+  input: FeasibilityInput;
+  policy: ResolvedEffectivePolicy;
+  travelCtx: TravelLookupContext;
+}) {
+  const { ordered, input, policy, travelCtx } = params;
+  const maxDays = policy.maxDurationDays;
+  const basePickupMinute = parseTimeToMinutes(input.preferredPickupTime);
+
+  const dayBuckets: NormalizedAttraction[][] = [];
+  const reasonsForAdditionalDays: string[] = [];
+  const unscheduledMap = new Map<number, UnscheduledAttractionReason>();
+
+  let remaining = [...ordered];
+  let dayIdx = 0;
+
+  while (remaining.length > 0 && dayIdx < maxDays) {
+    const dayNumber = dayIdx + 1;
+    const date = addDaysToIsoDate(input.travelDate, dayIdx);
+    const isFirstDay = dayIdx === 0;
+    const currentBucket: NormalizedAttraction[] = [];
+    const deferred: NormalizedAttraction[] = [];
+
+    for (let idx = 0; idx < remaining.length; idx++) {
+      const candidate = remaining[idx]!;
+      const tentative = [...currentBucket, candidate];
+
+      const isTentativeLastDay =
+        idx === remaining.length - 1 && deferred.length === 0;
+
+      const sim = buildDaySchedule({
+        dayNumber,
+        date,
+        dayAttractions: tentative,
+        isFirstDay,
+        isLastDay: isTentativeLastDay,
+        startMinute: isFirstDay
+          ? basePickupMinute
+          : Math.max(basePickupMinute, 8 * 60),
+        input,
+        policy,
+        travelCtx,
+      });
+
+      if (sim.availabilityFailure) {
+        deferred.push(candidate);
+        if (dayNumber === maxDays) {
+          unscheduledMap.set(candidate.attractionId, {
+            attractionId: candidate.attractionId,
+            name: candidate.name,
+            isMustVisit: candidate.isMustVisit,
+            reasonCode:
+              sim.availabilityFailure.reasonCode === "closed_on_day"
+                ? "closed_on_all_candidate_days"
+                : "opening_window_conflict",
+            reason: sim.availabilityFailure.reason,
+          });
+        } else {
+          reasonsForAdditionalDays.push(
+            "Attraction opening-hour or weekly closure restrictions.",
+          );
+        }
+        continue;
+      }
+
+      if (sim.singleSegmentInfeasible) {
+        if (currentBucket.length === 0) {
+          unscheduledMap.set(candidate.attractionId, {
+            attractionId: candidate.attractionId,
+            name: candidate.name,
+            isMustVisit: candidate.isMustVisit,
+            reasonCode: "driver_constraint_infeasible",
+            reason: `Single driving segment for "${candidate.name}" exceeds the daily driving safety limit.`,
+          });
+          continue;
+        }
+        deferred.push(candidate);
+        continue;
+      }
+
+      const hardOk =
+        sim.day.constraintValidation.withinMaxDuration &&
+        sim.day.constraintValidation.withinMaxAttractions &&
+        sim.day.constraintValidation.withinDriverDutyLimit &&
+        sim.day.constraintValidation.withinDriverDrivingLimit &&
+        sim.day.constraintValidation.withinContinuousDrivingLimit;
+
+      // Dynamic capacity: recommendedAttractionsPerDay is advisory; comfort depends on time & safety budgets.
+      const comfortOk =
+        input.travelPace === "fast_paced" ||
+        sim.day.constraintValidation.withinComfortDuration;
+
+      if (currentBucket.length === 0) {
+        if (hardOk || dayNumber === maxDays) {
+          currentBucket.push(candidate);
+        } else {
+          unscheduledMap.set(candidate.attractionId, {
+            attractionId: candidate.attractionId,
+            name: candidate.name,
+            isMustVisit: candidate.isMustVisit,
+            reasonCode: "driver_constraint_infeasible",
+            reason:
+              sim.day.constraintValidation.violations[0] ??
+              `Cannot fit "${candidate.name}" within daily operational limits.`,
+          });
+        }
+      } else if (hardOk && (comfortOk || dayNumber === maxDays)) {
+        currentBucket.push(candidate);
+      } else {
+        deferred.push(candidate);
+        if (dayNumber < maxDays) {
+          if (
+            !sim.day.constraintValidation.withinDriverDutyLimit ||
+            !sim.day.constraintValidation.withinDriverDrivingLimit ||
+            !sim.day.constraintValidation.withinContinuousDrivingLimit
+          ) {
+            reasonsForAdditionalDays.push(
+              "Driver rest and duty safety requirements.",
+            );
+          } else if ((sim.day.intercityTravelMinutes ?? 0) > 0) {
+            reasonsForAdditionalDays.push(
+              "Long intercity journey between pickup and destination.",
+            );
+          } else if ((sim.day.localTravelMinutes ?? 0) >= 120) {
+            reasonsForAdditionalDays.push(
+              "Significant travel between selected attractions.",
+            );
+          } else {
+            reasonsForAdditionalDays.push(
+              "Insufficient time for comfortable sightseeing, meals, and rest.",
+            );
+          }
+        }
+      }
+    }
+
+    if (currentBucket.length > 0) {
+      dayBuckets.push(currentBucket);
+    } else if (deferred.length > 0 && dayNumber === maxDays) {
+      break;
+    }
+
+    remaining = deferred;
+    dayIdx++;
+  }
+
+  for (const attr of remaining) {
+    if (!unscheduledMap.has(attr.attractionId)) {
+      unscheduledMap.set(attr.attractionId, {
+        attractionId: attr.attractionId,
+        name: attr.name,
+        isMustVisit: attr.isMustVisit,
+        reasonCode: "max_duration_exceeded",
+        reason: `Requires more than the package maximum of ${maxDays} day(s).`,
+      });
+    }
+  }
+
+  return {
+    dayBuckets,
+    reasonsForAdditionalDays: Array.from(new Set(reasonsForAdditionalDays)),
+    unscheduledMap,
+    estimatedLocalTravel: totalRouteTravelMinutes(ordered, travelCtx),
+  };
+}
+
 /**
  * Pure deterministic feasibility & day-wise scheduling engine.
  */
@@ -846,159 +1229,45 @@ export function evaluateLocalTourFeasibility(
     trafficBufferPercent: policy.rawPolicy.trafficBufferPercent,
   });
 
-  const ordered = orderAttractionsDeterministically(normalizedSelected);
-  const maxDays = policy.maxDurationDays;
+  const candidates = generateCandidateSequences(normalizedSelected, travelCtx);
   const basePickupMinute = parseTimeToMinutes(input.preferredPickupTime);
   const drv = policy.rawPolicy.driverConstraints;
 
-  // Greedily pack attractions day by day with constraint-aware insertion
-  const dayBuckets: NormalizedAttraction[][] = [];
-  const reasonsForAdditionalDays: string[] = [];
-  const unscheduledMap = new Map<number, UnscheduledAttractionReason>();
+  let bestPacked = packAttractionsForSequence({
+    ordered: candidates[0]!,
+    input,
+    policy,
+    travelCtx,
+  });
 
-  let remaining = [...ordered];
-  let dayIdx = 0;
-
-  while (remaining.length > 0 && dayIdx < maxDays) {
-    const dayNumber = dayIdx + 1;
-    const date = addDaysToIsoDate(input.travelDate, dayIdx);
-    const isFirstDay = dayIdx === 0;
-    const currentBucket: NormalizedAttraction[] = [];
-    const deferred: NormalizedAttraction[] = [];
-
-    for (let idx = 0; idx < remaining.length; idx++) {
-      const candidate = remaining[idx]!;
-      const tentative = [...currentBucket, candidate];
-
-      // Determine whether this is tentatively the last day (if no remaining after)
-      const isTentativeLastDay =
-        idx === remaining.length - 1 && deferred.length === 0;
-
-      const sim = buildDaySchedule({
-        dayNumber,
-        date,
-        dayAttractions: tentative,
-        isFirstDay,
-        isLastDay: isTentativeLastDay,
-        startMinute: isFirstDay ? basePickupMinute : Math.max(basePickupMinute, 8 * 60),
-        input,
-        policy,
-        travelCtx,
-      });
-
-      if (sim.availabilityFailure) {
-        // Closed or outside opening window on this day — defer to next day!
-        deferred.push(candidate);
-        if (dayNumber === maxDays) {
-          unscheduledMap.set(candidate.attractionId, {
-            attractionId: candidate.attractionId,
-            name: candidate.name,
-            isMustVisit: candidate.isMustVisit,
-            reasonCode:
-              sim.availabilityFailure.reasonCode === "closed_on_day"
-                ? "closed_on_all_candidate_days"
-                : "opening_window_conflict",
-            reason: sim.availabilityFailure.reason,
-          });
-        }
-        continue;
-      }
-
-      if (sim.singleSegmentInfeasible) {
-        if (currentBucket.length === 0) {
-          // Even alone on a fresh day, a single driving segment exceeds maxDrivingMinutes
-          unscheduledMap.set(candidate.attractionId, {
-            attractionId: candidate.attractionId,
-            name: candidate.name,
-            isMustVisit: candidate.isMustVisit,
-            reasonCode: "driver_constraint_infeasible",
-            reason: `Single driving segment for "${candidate.name}" exceeds the ${drv.maxDrivingMinutes}-min daily driving limit.`,
-          });
-          continue;
-        }
-        deferred.push(candidate);
-        continue;
-      }
-
-      // Check hard operational limits
-      const hardOk =
-        sim.day.constraintValidation.withinMaxDuration &&
-        sim.day.constraintValidation.withinMaxAttractions &&
-        sim.day.constraintValidation.withinDriverDutyLimit &&
-        sim.day.constraintValidation.withinDriverDrivingLimit &&
-        sim.day.constraintValidation.withinContinuousDrivingLimit;
-
-      // In balanced/relaxed modes, enforce comfort limit when we can extend to another day
-      const comfortOk =
-        input.travelPace === "fast_paced" ||
-        (sim.day.constraintValidation.withinComfortDuration &&
-          sim.day.constraintValidation.withinRecommendedAttractions);
-
-      if (currentBucket.length === 0) {
-        // First attraction on a fresh day: accept if hard limits pass (or if it's the only way to report overload)
-        if (hardOk || dayNumber === maxDays) {
-          currentBucket.push(candidate);
-        } else {
-          unscheduledMap.set(candidate.attractionId, {
-            attractionId: candidate.attractionId,
-            name: candidate.name,
-            isMustVisit: candidate.isMustVisit,
-            reasonCode: "driver_constraint_infeasible",
-            reason:
-              sim.day.constraintValidation.violations[0] ??
-              `Cannot fit "${candidate.name}" within daily operational limits.`,
-          });
-        }
-      } else if (hardOk && (comfortOk || dayNumber === maxDays)) {
-        // Fits comfortably (or on final allowed day within hard max)
-        currentBucket.push(candidate);
-      } else {
-        // Exceeds comfort or hard limits -> defer to next day
-        deferred.push(candidate);
-        if (dayNumber < maxDays) {
-          if (!sim.day.constraintValidation.withinComfortDuration) {
-            reasonsForAdditionalDays.push(
-              `Day ${dayNumber} would reach ${sim.day.customerDurationMinutes} mins (exceeds ${policy.effectiveComfortDailyMinutes}-min comfort limit).`,
-            );
-          } else if (!sim.day.constraintValidation.withinRecommendedAttractions) {
-            reasonsForAdditionalDays.push(
-              `Day ${dayNumber} would exceed ${policy.effectiveRecommendedAttractionsPerDay} recommended attractions.`,
-            );
-          } else if (!sim.day.constraintValidation.withinDriverDutyLimit) {
-            reasonsForAdditionalDays.push(
-              `Day ${dayNumber} would exceed ${drv.maxDriverDutyMinutes}-min driver duty limit.`,
-            );
-          } else {
-            reasonsForAdditionalDays.push(
-              `Day ${dayNumber} reached daily operational capacity.`,
-            );
-          }
-        }
-      }
-    }
-
-    if (currentBucket.length > 0) {
-      dayBuckets.push(currentBucket);
-    } else if (deferred.length > 0 && dayNumber === maxDays) {
+  for (let c = 1; c < candidates.length; c++) {
+    if (
+      bestPacked.unscheduledMap.size === 0 &&
+      bestPacked.dayBuckets.length === 1
+    ) {
       break;
     }
-
-    remaining = deferred;
-    dayIdx++;
-  }
-
-  // Any remaining attractions after maxDays are unscheduled due to max duration
-  for (const attr of remaining) {
-    if (!unscheduledMap.has(attr.attractionId)) {
-      unscheduledMap.set(attr.attractionId, {
-        attractionId: attr.attractionId,
-        name: attr.name,
-        isMustVisit: attr.isMustVisit,
-        reasonCode: "max_duration_exceeded",
-        reason: `Requires more than the package maximum of ${maxDays} day(s).`,
-      });
+    const packed = packAttractionsForSequence({
+      ordered: candidates[c]!,
+      input,
+      policy,
+      travelCtx,
+    });
+    const bestUnsched = bestPacked.unscheduledMap.size;
+    const candUnsched = packed.unscheduledMap.size;
+    if (
+      candUnsched < bestUnsched ||
+      (candUnsched === bestUnsched &&
+        packed.dayBuckets.length < bestPacked.dayBuckets.length) ||
+      (candUnsched === bestUnsched &&
+        packed.dayBuckets.length === bestPacked.dayBuckets.length &&
+        packed.estimatedLocalTravel < bestPacked.estimatedLocalTravel)
+    ) {
+      bestPacked = packed;
     }
   }
+
+  const { dayBuckets, reasonsForAdditionalDays, unscheduledMap } = bestPacked;
 
   // Finalize day-by-day schedules with proper overnight rest enforcement
   const proposedDays: ProposedItineraryDay[] = [];

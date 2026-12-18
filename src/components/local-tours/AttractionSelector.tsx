@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Clock, MapPin, Search, ShieldCheck, Star } from "lucide-react";
+import { Check, Clock, MapPin, Search, ShieldCheck, Star } from "lucide-react";
 import SafeTourImage from "@/pages/local-tours/SafeTourImage";
 import type { PublicPackageAttractionItem } from "../../../contracts/local-tour-customizer";
 
@@ -141,11 +141,45 @@ export default function AttractionSelector({
                   <span className="absolute top-2 left-2 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#001233]/85 text-[#FFD60A] border border-[#FFD60A]/30">
                     {attr.zone}
                   </span>
-                  {isMandatory && (
-                    <span className="absolute top-2 right-2 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#FFD60A] text-[#001233]">
-                      Included
-                    </span>
-                  )}
+                  <div
+                    className="absolute top-1 right-1 z-10 flex items-center gap-1.5"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    {isMandatory && (
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#FFD60A] text-[#001233]">
+                        Included
+                      </span>
+                    )}
+                    <label
+                      className={`relative min-w-[44px] min-h-[44px] flex items-center justify-center ${
+                        isMandatory ? "cursor-default" : "cursor-pointer"
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={isSelected}
+                        disabled={isMandatory}
+                        aria-label={
+                          isMandatory
+                            ? `${attr.name} (Required stop)`
+                            : `Select ${attr.name}`
+                        }
+                        onChange={() => onToggleSelect(attr.attractionId)}
+                        className={`peer absolute inset-0 w-full h-full opacity-0 z-20 ${
+                          isMandatory ? "cursor-default" : "cursor-pointer"
+                        }`}
+                      />
+                      <span
+                        className={`pointer-events-none w-7 h-7 rounded-lg border-2 flex items-center justify-center shadow-md transition-colors peer-focus-visible:ring-2 peer-focus-visible:ring-[#FFD60A] ${
+                          isSelected
+                            ? "bg-[#FFD60A] border-[#FFD60A] text-[#001233]"
+                            : "bg-[#001233]/80 border-white/75 text-transparent hover:border-[#FFD60A]"
+                        }`}
+                      >
+                        <Check className="w-4 h-4 stroke-[3]" />
+                      </span>
+                    </label>
+                  </div>
                 </div>
 
                 <div className="p-4 flex-1 flex flex-col justify-between gap-3">
@@ -184,22 +218,7 @@ export default function AttractionSelector({
                     </div>
                   </div>
 
-                  <div className="flex items-center justify-between gap-2 pt-2 border-t border-white/10">
-                    <label className="inline-flex items-center gap-2 text-xs font-semibold text-[#F7FFF7] cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={isSelected}
-                        disabled={isMandatory}
-                        onChange={() => onToggleSelect(attr.attractionId)}
-                        className="w-4 h-4 accent-[#FFD60A]"
-                      />
-                      {isMandatory
-                        ? "Required Stop"
-                        : isSelected
-                          ? "Selected"
-                          : "Select"}
-                    </label>
-
+                  <div className="flex items-center justify-end gap-2 pt-2 border-t border-white/10">
                     <button
                       type="button"
                       onClick={() => onToggleMustVisit(attr.attractionId)}

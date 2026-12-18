@@ -17,7 +17,7 @@ function makeMockFeasibility(
   overrides?: Partial<PublicFeasibilityResult>,
 ): PublicFeasibilityResult {
   return {
-    engineVersion: "lt-c2-v1",
+    engineVersion: "lt-c6-v1",
     packageId: 1,
     maxDurationDays: 5,
     feasibilityStatus: days > 1 ? "overloaded_requires_extension" : "comfortable",
@@ -592,6 +592,8 @@ describe.skipIf(!hasDatabaseUrl)(
         expect(staleRes.staleItinerary).toBe(true);
 
         // 4. Valid pricing calculation
+        // 4. Calculate custom pricing (with pricing visibility enabled for C4 pricing integration)
+        process.env.LOCAL_TOUR_CUSTOMER_PRICING_ENABLED = "true";
         const priceRes = await publicCaller.calculateCustomPrice({
           packageId: pkg.id,
           selectedAttractionIds: attrIds,
@@ -746,6 +748,7 @@ describe.skipIf(!hasDatabaseUrl)(
         expect(dbRow?.indicativePricePaise).toBe(
           priceRes.completeIndicativeTotalPaise,
         );
+        delete process.env.LOCAL_TOUR_CUSTOMER_PRICING_ENABLED;
       },
       60000,
     );

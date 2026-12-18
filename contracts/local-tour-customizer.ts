@@ -140,8 +140,33 @@ export const localTourPlanningPolicySchema = z
   .object({
     comfortableDailyMinutes: z.number().int().min(120).max(840).default(480),
     maxDailyMinutes: z.number().int().min(180).max(960).default(600),
+    comfortableLocalSightseeingMinutes: z
+      .number()
+      .int()
+      .min(120)
+      .max(840)
+      .default(480),
+    maxLocalSightseeingMinutes: z
+      .number()
+      .int()
+      .min(180)
+      .max(960)
+      .default(600),
+    comfortableDayTotalMinutes: z
+      .number()
+      .int()
+      .min(180)
+      .max(960)
+      .default(780),
+    maxDayTotalMinutes: z.number().int().min(240).max(1080).default(900),
+    targetSightseeingEndMinute: z
+      .number()
+      .int()
+      .min(720)
+      .max(1380)
+      .default(1140),
     recommendedAttractionsPerDay: z.number().int().min(1).max(12).default(5),
-    maxAttractionsPerDay: z.number().int().min(1).max(15).default(6),
+    maxAttractionsPerDay: z.number().int().min(1).max(15).default(8),
     lunchBreakMinutes: z.number().int().min(0).max(180).default(60),
     otherRestMinutes: z.number().int().min(0).max(180).default(30),
     trafficBufferPercent: z.number().int().min(0).max(100).default(20),
@@ -486,9 +511,23 @@ export const deleteIntercityTravelTimeSchema = z.object({
 // PHASE LT-C2: FEASIBILITY & DAY-WISE SCHEDULING CONTRACTS
 // =============================================================================
 
-export const SCHEDULING_ENGINE_VERSION = "lt-c2-v1" as const;
+export const SCHEDULING_ENGINE_VERSION = "lt-c6-v1" as const;
 export const DEFAULT_DESTINATION_TIMEZONE = "Asia/Kolkata" as const;
 export const MAX_CUSTOM_ATTRACTIONS_PER_SIMULATION = 40 as const;
+
+export const childAgeArraySchema = z
+  .array(
+    z
+      .number()
+      .int()
+      .min(0, "Child age must be 0 or above.")
+      .max(
+        9,
+        "Children aged 10 years and above must be counted as adults.",
+      ),
+  )
+  .max(50)
+  .optional();
 
 export const ITINERARY_BLOCK_CATEGORIES = [
   "pickup",
@@ -635,6 +674,7 @@ export const feasibilityInputSchema = z
     dropLocation: z.string().trim().min(1).max(500),
     adults: z.number().int().min(1).max(50),
     children: z.number().int().min(0).max(50).default(0),
+    childAges: childAgeArraySchema,
     seniorCitizens: z.number().int().min(0).max(50).default(0),
     travelPace: z.enum(TRAVEL_PACES).default("balanced"),
     planningPolicy: localTourPlanningPolicySchema,
@@ -733,6 +773,11 @@ export interface ProposedItineraryDay {
   visitMinutes: number;
   travelMinutes: number;
   breakMinutes: number;
+  localTravelMinutes?: number;
+  intercityTravelMinutes?: number;
+  localWorkloadMinutes?: number;
+  startingLocationLabel?: string;
+  endingLocationLabel?: string;
   customerDurationMinutes: number;
   driverDutyMinutes: number;
   driverDrivingMinutes: number;
@@ -815,6 +860,7 @@ export const simulateFeasibilityInputSchema = z.object({
   dropLocation: z.string().trim().min(1).max(500),
   adults: z.number().int().min(1).max(50),
   children: z.number().int().min(0).max(50).default(0),
+  childAges: childAgeArraySchema,
   seniorCitizens: z.number().int().min(0).max(50).default(0),
   travelPace: z.enum(TRAVEL_PACES).default("balanced"),
 });
@@ -886,6 +932,7 @@ export const evaluateCustomItineraryInputSchema = z
       .max(300),
     adults: z.number().int().min(1, "At least 1 adult is required").max(50),
     children: z.number().int().min(0).max(50).default(0),
+    childAges: childAgeArraySchema,
     seniorCitizens: z.number().int().min(0).max(50).default(0),
     travelPace: z.enum(TRAVEL_PACES).default("balanced"),
     preferredHotelCategory: z.string().trim().max(100).nullable().optional(),
@@ -941,6 +988,11 @@ export interface PublicProposedDay {
   visitMinutes: number;
   travelMinutes: number;
   breakMinutes: number;
+  localTravelMinutes?: number;
+  intercityTravelMinutes?: number;
+  localWorkloadMinutes?: number;
+  startingLocationLabel?: string;
+  endingLocationLabel?: string;
   customerDurationMinutes: number;
   overnightStayRequired: boolean;
   overnightZone: string | null;
@@ -1079,6 +1131,7 @@ export const calculateCustomPriceInputSchema = z.object({
   dropLocation: z.string().trim().min(1).max(300),
   adults: z.number().int().min(1).max(50),
   children: z.number().int().min(0).max(50).default(0),
+  childAges: childAgeArraySchema,
   seniorCitizens: z.number().int().min(0).max(50).default(0),
   travelPace: z.enum(TRAVEL_PACES).default("balanced"),
   vehicleId: z.number().int().positive().nullable().optional(),
@@ -1145,6 +1198,7 @@ export interface CustomPendingChargeItem {
 }
 
 export interface CustomPricingResult {
+  customerPricingHidden?: boolean;
   pricingEngineVersion: typeof CUSTOM_PRICING_ENGINE_VERSION;
   currency: "INR";
   itineraryFingerprint: string;

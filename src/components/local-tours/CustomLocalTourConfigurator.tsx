@@ -45,6 +45,7 @@ interface CustomLocalTourConfiguratorProps {
     departureCity: string;
     destination: string;
     maxDurationDays: number;
+    customerPricingEnabled?: boolean;
     customizableAttractions: PublicPackageAttractionItem[];
     customizableHotels: PublicPackageHotelOption[];
     vehicles: Array<{
@@ -99,10 +100,19 @@ export default function CustomLocalTourConfigurator({
   const [dropLocation, setDropLocation] = useState(
     `${pkg.departureCity || "Pune"} Drop-off Point`,
   );
+  const [samePickupAndDrop, setSamePickupAndDrop] = useState(false);
+  const [savedDropCity, setSavedDropCity] = useState(
+    pkg.departureCity || "Pune",
+  );
+  const [savedDropLocation, setSavedDropLocation] = useState(
+    `${pkg.departureCity || "Pune"} Drop-off Point`,
+  );
 
   const [adults, setAdults] = useState(2);
   const [children, setChildren] = useState(0);
+  const [childAges, setChildAges] = useState<number[]>([]);
   const [seniorCitizens, setSeniorCitizens] = useState(0);
+  const customerPricingEnabled = pkg.customerPricingEnabled ?? false;
   const [travelPace, setTravelPace] = useState<TravelPace>("balanced");
 
   const [selectedIds, setSelectedIds] = useState<number[]>(defaultSelected);
@@ -202,6 +212,15 @@ export default function CustomLocalTourConfigurator({
     setMustVisitIds((prev) => prev.filter((id) => id !== attractionId));
   };
 
+  const childAgesValid =
+    children === 0 ||
+    (childAges.length === children &&
+      childAges.every((age) => Number.isInteger(age) && age >= 0 && age <= 9));
+  const childAgeError =
+    children > 0 && !childAgesValid
+      ? "Children aged 10 years and above must be counted as adults."
+      : null;
+
   const inputsValid =
     selectedIds.length > 0 &&
     Boolean(travelDate) &&
@@ -209,7 +228,8 @@ export default function CustomLocalTourConfigurator({
     pickupLocation.trim().length > 0 &&
     dropCity.trim().length > 0 &&
     dropLocation.trim().length > 0 &&
-    adults >= 1;
+    adults >= 1 &&
+    childAgesValid;
 
   // Immediate confirmation & pricing invalidation on any material planning input change (LT-C3 Preflight)
   useEffect(() => {
@@ -219,6 +239,7 @@ export default function CustomLocalTourConfigurator({
     setIdempotencyKey(generateIdempotencyKey("cenq"));
   }, [
     adults,
+    childAges,
     children,
     dropCity,
     dropLocation,
@@ -260,6 +281,7 @@ export default function CustomLocalTourConfigurator({
           dropLocation: dropLocation.trim(),
           adults,
           children,
+          childAges,
           seniorCitizens,
           travelPace,
           preferredHotelZone: preferredHotelZone.trim() || null,
@@ -337,6 +359,7 @@ export default function CustomLocalTourConfigurator({
           dropLocation: dropLocation.trim(),
           adults,
           children,
+          childAges,
           seniorCitizens,
           travelPace,
           vehicleId: effectiveVehicleId,
@@ -390,6 +413,7 @@ export default function CustomLocalTourConfigurator({
   }, [
     accommodationArrangement,
     adults,
+    childAges,
     children,
     confirmation?.confirmedFingerprint,
     dropCity,
@@ -484,11 +508,14 @@ export default function CustomLocalTourConfigurator({
               </p>
             </div>
             <div>
-              <p className="text-[#CED0CE]/70">Indicative Estimate</p>
+              <p className="text-[#CED0CE]/70">
+                {customerPricingEnabled ? "Indicative Estimate" : "Quotation"}
+              </p>
               <p className="text-[#FFD60A] font-bold mt-0.5">
-                {submittedEnquiry.indicativePricePaise != null
+                {customerPricingEnabled &&
+                submittedEnquiry.indicativePricePaise != null
                   ? formatInrFromPaise(submittedEnquiry.indicativePricePaise)
-                  : "Final quotation pending"}
+                  : "Personalized quotation pending"}
               </p>
             </div>
           </div>
@@ -569,7 +596,11 @@ export default function CustomLocalTourConfigurator({
                 <input
                   type="text"
                   value={pickupCity}
-                  onChange={(e) => setPickupCity(e.target.value)}
+                  onChange={(e) => {
+                    const next = e.target.value;
+                    setPickupCity(next);
+                    if (samePickupAndDrop) setDropCity(next);
+                  }}
                   className="w-full bg-[#001233] border border-white/15 rounded-xl px-3 py-2 text-[#F7FFF7]"
                 />
               </div>
@@ -580,30 +611,77 @@ export default function CustomLocalTourConfigurator({
                 <input
                   type="text"
                   value={pickupLocation}
-                  onChange={(e) => setPickupLocation(e.target.value)}
+                  onChange={(e) => {
+                    const next = e.target.value;
+                    setPickupLocation(next);
+                    if (samePickupAndDrop) setDropLocation(next);
+                  }}
                   className="w-full bg-[#001233] border border-white/15 rounded-xl px-3 py-2 text-[#F7FFF7]"
                 />
               </div>
-              <div>
-                <label className="block text-[#CED0CE] mb-1">Drop City</label>
-                <input
-                  type="text"
-                  value={dropCity}
-                  onChange={(e) => setDropCity(e.target.value)}
-                  className="w-full bg-[#001233] border border-white/15 rounded-xl px-3 py-2 text-[#F7FFF7]"
-                />
-              </div>
-              <div>
-                <label className="block text-[#CED0CE] mb-1">
-                  Drop Location
+              <div className="sm:col-span-2">
+                <label className="inline-flex items-center gap-2.5 text-xs font-semibold text-[#F7FFF7] cursor-pointer py-1">
+                  <input
+                    type="checkbox"
+                    checked={samePickupAndDrop}
+                    onChange={(e) => {
+                      const checked = e.target.checked;
+                      setSamePickupAndDrop(checked);
+                      if (checked) {
+                        setSavedDropCity(dropCity);
+                        setSavedDropLocation(dropLocation);
+                        setDropCity(pickupCity);
+                        setDropLocation(pickupLocation);
+                      } else {
+                        setDropCity(savedDropCity);
+                        setDropLocation(savedDropLocation);
+                      }
+                    }}
+                    className="w-4 h-4 accent-[#FFD60A]"
+                  />
+                  Same pickup and drop location
                 </label>
-                <input
-                  type="text"
-                  value={dropLocation}
-                  onChange={(e) => setDropLocation(e.target.value)}
-                  className="w-full bg-[#001233] border border-white/15 rounded-xl px-3 py-2 text-[#F7FFF7]"
-                />
+                {samePickupAndDrop && (
+                  <p className="text-[11px] text-[#CED0CE] mt-1">
+                    Drop-off synchronized:{" "}
+                    <span className="text-[#F7FFF7] font-medium">
+                      {dropLocation || "—"} ({dropCity || "—"})
+                    </span>
+                  </p>
+                )}
               </div>
+              {!samePickupAndDrop && (
+                <>
+                  <div>
+                    <label className="block text-[#CED0CE] mb-1">
+                      Drop City
+                    </label>
+                    <input
+                      type="text"
+                      value={dropCity}
+                      onChange={(e) => {
+                        setDropCity(e.target.value);
+                        setSavedDropCity(e.target.value);
+                      }}
+                      className="w-full bg-[#001233] border border-white/15 rounded-xl px-3 py-2 text-[#F7FFF7]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[#CED0CE] mb-1">
+                      Drop Location
+                    </label>
+                    <input
+                      type="text"
+                      value={dropLocation}
+                      onChange={(e) => {
+                        setDropLocation(e.target.value);
+                        setSavedDropLocation(e.target.value);
+                      }}
+                      className="w-full bg-[#001233] border border-white/15 rounded-xl px-3 py-2 text-[#F7FFF7]"
+                    />
+                  </div>
+                </>
+              )}
             </div>
           </section>
 
@@ -634,9 +712,26 @@ export default function CustomLocalTourConfigurator({
                   min={0}
                   max={50}
                   value={children}
-                  onChange={(e) =>
-                    setChildren(Math.max(0, Number(e.target.value) || 0))
-                  }
+                  onChange={(e) => {
+                    const nextCount = Math.max(
+                      0,
+                      Math.min(50, Number(e.target.value) || 0),
+                    );
+                    setChildren(nextCount);
+                    setChildAges((prev) => {
+                      if (nextCount === 0) return [];
+                      if (nextCount > prev.length) {
+                        return [
+                          ...prev,
+                          ...Array.from(
+                            { length: nextCount - prev.length },
+                            () => 5,
+                          ),
+                        ];
+                      }
+                      return prev.slice(0, nextCount);
+                    });
+                  }}
                   className="w-full bg-[#001233] border border-white/15 rounded-xl px-3 py-2 text-[#F7FFF7]"
                 />
               </div>
@@ -656,6 +751,52 @@ export default function CustomLocalTourConfigurator({
                 />
               </div>
             </div>
+
+            <p className="text-[11px] text-[#CED0CE]/85 leading-relaxed">
+              Children aged 9 years or below are considered children.
+              Travellers aged 10 years and above are counted as adults.
+            </p>
+
+            {children > 0 && (
+              <div className="space-y-2 bg-[#001233]/50 border border-white/10 rounded-xl p-3">
+                <p className="text-[11px] font-semibold text-[#F7FFF7]">
+                  Child Ages (0–9 years)
+                </p>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+                  {childAges.map((age, idx) => (
+                    <div key={idx}>
+                      <label className="block text-[11px] text-[#CED0CE] mb-1">
+                        Child {idx + 1} Age
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        max={17}
+                        value={age}
+                        onChange={(e) => {
+                          const val = Number(e.target.value);
+                          setChildAges((prev) =>
+                            prev.map((a, i) =>
+                              i === idx
+                                ? Number.isFinite(val)
+                                  ? Math.max(0, Math.trunc(val))
+                                  : 0
+                                : a,
+                            ),
+                          );
+                        }}
+                        className="w-full bg-[#001233] border border-white/15 rounded-lg px-2.5 py-1.5 text-[#F7FFF7]"
+                      />
+                    </div>
+                  ))}
+                </div>
+                {childAgeError && (
+                  <p className="text-[11px] text-rose-300 font-medium">
+                    {childAgeError}
+                  </p>
+                )}
+              </div>
+            )}
 
             <div className="flex flex-wrap gap-2 pt-1">
               {TRAVEL_PACES.map((pace) => {
@@ -817,9 +958,11 @@ export default function CustomLocalTourConfigurator({
                         {pkg.customizableHotels.map((h) => (
                           <option key={h.packageHotelId} value={h.hotelId}>
                             {h.name} ({h.location})
-                            {h.perRoomPerNightPaise != null
-                              ? ` — ${formatInrFromPaise(h.perRoomPerNightPaise)}/room/night`
-                              : " — Rate pending quotation"}
+                            {customerPricingEnabled
+                              ? h.perRoomPerNightPaise != null
+                                ? ` — ${formatInrFromPaise(h.perRoomPerNightPaise)}/room/night`
+                                : " — Rate pending quotation"
+                              : ""}
                           </option>
                         ))}
                       </select>
@@ -927,10 +1070,12 @@ export default function CustomLocalTourConfigurator({
                         />
                         {addon.name}
                       </span>
-                      <span className="text-[#FFD60A] font-semibold">
-                        {formatInrFromPaise(addon.pricePaise)}{" "}
-                        {addon.pricingType === "per_person" ? "/ person" : ""}
-                      </span>
+                      {customerPricingEnabled && (
+                        <span className="text-[#FFD60A] font-semibold">
+                          {formatInrFromPaise(addon.pricePaise)}{" "}
+                          {addon.pricingType === "per_person" ? "/ person" : ""}
+                        </span>
+                      )}
                     </label>
                   );
                 })}
@@ -947,7 +1092,9 @@ export default function CustomLocalTourConfigurator({
               className="flex items-center gap-2 bg-[#2B2D42]/60 border border-[#FFD60A]/30 rounded-xl px-4 py-2.5 text-xs text-[#FFD60A]"
             >
               <Loader2 className="w-4 h-4 animate-spin" />
-              Updating your recommended itinerary &amp; pricing...
+              {customerPricingEnabled
+                ? "Updating your recommended itinerary & pricing..."
+                : "Updating your recommended itinerary..."}
             </div>
           )}
 
@@ -991,8 +1138,8 @@ export default function CustomLocalTourConfigurator({
             />
           )}
 
-          {/* Indicative Pricing Breakdown */}
-          {pricingResult && !isItineraryStale && (
+          {/* Indicative Pricing Breakdown (hidden when customerPricingEnabled=false) */}
+          {customerPricingEnabled && pricingResult && !isItineraryStale && (
             <div className="bg-[#2B2D42]/45 border border-[#FFD60A]/30 rounded-2xl p-4 space-y-3 text-xs">
               <div className="flex items-center justify-between">
                 <h3 className="font-bold text-[#F7FFF7]">
@@ -1039,7 +1186,24 @@ export default function CustomLocalTourConfigurator({
             </div>
           )}
 
-          {pricingError && (
+          {!customerPricingEnabled && result && !isItineraryStale && (
+            <div className="bg-[#2B2D42]/45 border border-[#FFD60A]/30 rounded-2xl p-4 space-y-2 text-xs">
+              <h3 className="font-bold text-[#FFD60A] text-sm">
+                Personalized Quotation
+              </h3>
+              <p className="text-[#CED0CE] leading-relaxed">
+                Our travel experts will review your customized itinerary,
+                vehicle preferences and accommodation requirements to provide
+                you with a personalized quotation.
+              </p>
+              <p className="text-[11px] text-[#F7FFF7]/80">
+                No advance payment is required. Submit your enquiry and our team
+                will contact you with the final details.
+              </p>
+            </div>
+          )}
+
+          {customerPricingEnabled && pricingError && (
             <p className="text-xs text-amber-300 bg-amber-500/10 border border-amber-400/25 rounded-xl p-3">
               {pricingError}
             </p>
@@ -1066,6 +1230,7 @@ export default function CustomLocalTourConfigurator({
                     dropLocation: dropLocation.trim(),
                     adults,
                     children,
+                    childAges,
                     seniorCitizens,
                     travelPace,
                     vehicleId: effectiveVehicleId,
@@ -1104,8 +1269,9 @@ export default function CustomLocalTourConfigurator({
                     confirmedItineraryFingerprint:
                       confirmation?.confirmedFingerprint ??
                       result.itineraryFingerprint,
-                    acknowledgedPricingFingerprint:
-                      pricingResult?.pricingFingerprint ?? null,
+                    acknowledgedPricingFingerprint: customerPricingEnabled
+                      ? (pricingResult?.pricingFingerprint ?? null)
+                      : null,
                     idempotencyKey,
                   });
                 }}

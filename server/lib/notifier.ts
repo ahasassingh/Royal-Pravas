@@ -30,7 +30,9 @@ export function buildLocalTourWhatsAppUrl(params: {
     `Hello Royal Pravas, I have submitted Local Tour Enquiry #${params.enquiryId}.`,
     `Package: ${params.packageTitle}`,
     `Travel Date: ${params.travelDate}`,
-    `Indicative Quote: ${formatInrPaise(params.indicativePricePaise)}`,
+    params.indicativePricePaise > 0
+      ? `Indicative Quote: ${formatInrPaise(params.indicativePricePaise)}`
+      : `Quotation: Personalized quotation requested`,
     `Name: ${params.customerName}`,
   ].join("\n");
   return `https://wa.me/${rawPhone}?text=${encodeURIComponent(message)}`;

@@ -33,23 +33,56 @@ export function resolvePlanningPolicy(params: {
   let recAttractions = raw.recommendedAttractionsPerDay;
   const hardMaxAttractions = raw.maxAttractionsPerDay;
 
+  let comfortLocalMinutes = raw.comfortableLocalSightseeingMinutes;
+  const hardLocalMinutes = raw.maxLocalSightseeingMinutes;
+  let comfortDayTotalMinutes = raw.comfortableDayTotalMinutes;
+  const hardDayTotalMinutes = raw.maxDayTotalMinutes;
+
   if (params.travelPace === "relaxed") {
     comfortMinutes = Math.max(
       180,
       Math.min(hardMaxMinutes, Math.round(raw.comfortableDailyMinutes * 0.88)),
     );
+    comfortLocalMinutes = Math.max(
+      180,
+      Math.min(
+        hardLocalMinutes,
+        Math.round(raw.comfortableLocalSightseeingMinutes * 0.88),
+      ),
+    );
+    comfortDayTotalMinutes = Math.max(
+      240,
+      Math.min(
+        hardDayTotalMinutes,
+        Math.round(raw.comfortableDayTotalMinutes * 0.9),
+      ),
+    );
     recAttractions = Math.max(2, raw.recommendedAttractionsPerDay - 1);
     notes.push(
-      `Relaxed pace reduced daily comfort target to ${comfortMinutes} mins and ${recAttractions} attractions/day.`,
+      `Relaxed pace reduced daily comfort target to ${comfortLocalMinutes} mins local sightseeing.`,
     );
   } else if (params.travelPace === "fast_paced") {
     comfortMinutes = Math.min(
       hardMaxMinutes,
       Math.max(raw.comfortableDailyMinutes, Math.round(hardMaxMinutes * 0.92)),
     );
+    comfortLocalMinutes = Math.min(
+      hardLocalMinutes,
+      Math.max(
+        raw.comfortableLocalSightseeingMinutes,
+        Math.round(hardLocalMinutes * 0.95),
+      ),
+    );
+    comfortDayTotalMinutes = Math.min(
+      hardDayTotalMinutes,
+      Math.max(
+        raw.comfortableDayTotalMinutes,
+        Math.round(hardDayTotalMinutes * 0.94),
+      ),
+    );
     recAttractions = hardMaxAttractions;
     notes.push(
-      `Fast-paced mode allows up to ${comfortMinutes} mins/day while still enforcing the ${hardMaxMinutes}-min hard limit.`,
+      `Fast-paced mode allows up to ${comfortLocalMinutes} mins/day local sightseeing while still enforcing hard safety limits.`,
     );
   }
 
@@ -67,6 +100,14 @@ export function resolvePlanningPolicy(params: {
       180,
       comfortMinutes - extraGroupBufferMinutes,
     );
+    comfortLocalMinutes = Math.max(
+      180,
+      comfortLocalMinutes - extraGroupBufferMinutes,
+    );
+    comfortDayTotalMinutes = Math.max(
+      240,
+      comfortDayTotalMinutes - extraGroupBufferMinutes,
+    );
     notes.push(
       `Applied ${extraGroupBufferMinutes}-min daily pacing buffer for ${params.children > 0 ? "children" : ""}${params.children > 0 && params.seniorCitizens > 0 ? " & " : ""}${params.seniorCitizens > 0 ? "senior citizens" : ""}.`,
     );
@@ -75,6 +116,13 @@ export function resolvePlanningPolicy(params: {
     comfortMinutes = Math.min(
       comfortMinutes,
       Math.max(raw.comfortableDailyMinutes, hardMaxMinutes - extraGroupBufferMinutes),
+    );
+    comfortLocalMinutes = Math.min(
+      comfortLocalMinutes,
+      Math.max(
+        raw.comfortableLocalSightseeingMinutes,
+        hardLocalMinutes - extraGroupBufferMinutes,
+      ),
     );
     notes.push(
       `Applied ${extraGroupBufferMinutes}-min pacing margin below hard limit for group comfort.`,
@@ -87,6 +135,17 @@ export function resolvePlanningPolicy(params: {
     travelPace: params.travelPace,
     effectiveComfortDailyMinutes: Math.min(comfortMinutes, hardMaxMinutes),
     effectiveMaxDailyMinutes: hardMaxMinutes,
+    effectiveComfortLocalSightseeingMinutes: Math.min(
+      comfortLocalMinutes,
+      hardLocalMinutes,
+    ),
+    effectiveMaxLocalSightseeingMinutes: hardLocalMinutes,
+    effectiveComfortDayTotalMinutes: Math.min(
+      comfortDayTotalMinutes,
+      hardDayTotalMinutes,
+    ),
+    effectiveMaxDayTotalMinutes: hardDayTotalMinutes,
+    targetSightseeingEndMinute: raw.targetSightseeingEndMinute,
     effectiveRecommendedAttractionsPerDay: Math.min(
       recAttractions,
       hardMaxAttractions,

@@ -311,10 +311,19 @@ export default function CustomItineraryPreview({
                     {day.title} • {day.date}
                   </p>
                   <p className="text-[11px] text-[#CED0CE]">
-                    {day.startTime} – {day.endTime} (indicative) •{" "}
-                    {day.attractionCount} stops • Visit {day.visitMinutes}m •
-                    Travel {day.travelMinutes}m
+                    {day.startTime} – {day.endTime} •{" "}
+                    {day.attractionCount} stops • Sightseeing {day.visitMinutes}m •{" "}
+                    Local {day.localTravelMinutes ?? day.travelMinutes}m
+                    {(day.intercityTravelMinutes ?? 0) > 0
+                      ? ` • Intercity ${day.intercityTravelMinutes}m`
+                      : ""}{" "}
+                    • Breaks {day.breakMinutes}m
                   </p>
+                  {day.startingLocationLabel && day.endingLocationLabel && (
+                    <p className="text-[10px] text-[#CED0CE]/75 mt-0.5">
+                      {day.startingLocationLabel} → {day.endingLocationLabel}
+                    </p>
+                  )}
                 </div>
                 {isOpen ? (
                   <ChevronUp className="w-4 h-4 text-[#FFD60A]" />
@@ -354,6 +363,10 @@ export default function CustomItineraryPreview({
             </div>
           );
         })}
+        <p className="text-[11px] text-[#CED0CE]/80 italic">
+          Timings are approximate and may vary depending on traffic, attraction
+          availability, weather and local conditions.
+        </p>
       </div>
 
       {/* Pricing Safety Notice (LT-C3) */}
