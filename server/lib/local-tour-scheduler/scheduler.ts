@@ -102,7 +102,164 @@ function buildDaySchedule(params: {
     });
   };
 
-  const firstAttr = dayAttractions[0]!;
+  const firstAttr = dayAttractions[0] ?? null;
+  if (!firstAttr) {
+    // Return-only final day (hotel checkout -> return journey -> drop-off)
+    pushBlock({
+      category: "hotel_checkout",
+      title: `Hotel departure (${effectiveHotelZone})`,
+      startMinute: cursor,
+      endMinute: cursor + HOTEL_CHECKOUT_MINUTES,
+      durationMinutes: HOTEL_CHECKOUT_MINUTES,
+      attractionId: null,
+      fromZone: effectiveHotelZone,
+      toZone: effectiveHotelZone,
+      travelEstimateSource: null,
+      travelEstimateMissing: false,
+      driverDrivingMinutes: 0,
+      driverDutyMinutes: HOTEL_CHECKOUT_MINUTES,
+      isQualifyingDriverRest: false,
+      notes: hotelZone
+        ? null
+        : "Hotel location not finalized; using provisional zone assumption.",
+    });
+    cursor += HOTEL_CHECKOUT_MINUTES;
+
+    const fromZone = hotelZoneKey ?? input.destinationKey;
+    const ret = resolveIntercityTravelTime(travelCtx, {
+      originCity: input.dropCity,
+      destination: input.destination,
+      entryZoneKey: fromZone,
+      direction: "return",
+    });
+
+    if (ret.isIntercity) {
+      const mins = ret.estimatedMinutes ?? 0;
+      if (ret.isMissing) {
+        missingTravelCount++;
+        if (ret.note) warnings.push(ret.note);
+      } else if (ret.confidence === "low") {
+        lowConfidenceCount++;
+      }
+      if (mins > 0 || ret.isMissing) {
+        pushBlock({
+          category: "intercity_travel",
+          title: `Intercity return: ${input.destination} to ${input.dropCity}`,
+          startMinute: cursor,
+          endMinute: cursor + mins,
+          durationMinutes: mins,
+          attractionId: null,
+          fromZone: effectiveHotelZone,
+          toZone: input.dropCity,
+          travelEstimateSource: ret.source,
+          travelEstimateMissing: ret.isMissing,
+          driverDrivingMinutes: mins,
+          driverDutyMinutes: mins,
+          isQualifyingDriverRest: false,
+          notes: ret.note,
+        });
+        cursor += mins;
+      }
+    } else {
+      const toDrop = resolveLocalTravelTime(travelCtx, {
+        fromZoneKey: fromZone,
+        toZoneKey: input.dropCity,
+        fromLat: input.hotelLocation?.latitude,
+        fromLon: input.hotelLocation?.longitude,
+      });
+      const mins = toDrop.estimatedMinutes ?? 0;
+      if (mins > 0 || toDrop.isMissing) {
+        pushBlock({
+          category: "local_travel",
+          title: `Transfer from ${effectiveHotelZone} to ${input.dropLocation}`,
+          startMinute: cursor,
+          endMinute: cursor + mins,
+          durationMinutes: mins,
+          attractionId: null,
+          fromZone: effectiveHotelZone,
+          toZone: input.dropCity,
+          travelEstimateSource: toDrop.source,
+          travelEstimateMissing: toDrop.isMissing,
+          driverDrivingMinutes: mins,
+          driverDutyMinutes: mins,
+          isQualifyingDriverRest: false,
+          notes: toDrop.note,
+        });
+        cursor += mins;
+      }
+    }
+
+    pushBlock({
+      category: "drop_off",
+      title: `Drop-off at ${input.dropLocation} (${input.dropCity})`,
+      startMinute: cursor,
+      endMinute: cursor,
+      durationMinutes: 0,
+      attractionId: null,
+      fromZone: input.dropCity,
+      toZone: input.dropCity,
+      travelEstimateSource: null,
+      travelEstimateMissing: false,
+      driverDrivingMinutes: 0,
+      driverDutyMinutes: 0,
+      isQualifyingDriverRest: false,
+      notes: null,
+    });
+
+    const customerDurationMinutes = cursor - startMinute;
+    const intercityMins = blocks
+      .filter((b) => b.category === "intercity_travel")
+      .reduce((s, b) => s + b.durationMinutes, 0);
+    const localMins = blocks
+      .filter((b) => b.category === "local_travel")
+      .reduce((s, b) => s + b.durationMinutes, 0);
+    const driverSummary = evaluateDayDriverWorkload({ blocks, constraints: drv });
+
+    return {
+      day: {
+        dayNumber,
+        date,
+        title: `Day ${dayNumber}: Return to ${input.dropCity}`,
+        startTime: formatMinutesToTime(startMinute),
+        endTime: formatMinutesToTime(cursor),
+        attractionIds: [],
+        attractionCount: 0,
+        blocks,
+        visitMinutes: 0,
+        travelMinutes: intercityMins + localMins,
+        localTravelMinutes: localMins,
+        intercityTravelMinutes: intercityMins,
+        localWorkloadMinutes: localMins + HOTEL_CHECKOUT_MINUTES,
+        startingLocationLabel: effectiveHotelZone,
+        endingLocationLabel: `${input.dropLocation} (${input.dropCity})`,
+        breakMinutes: HOTEL_CHECKOUT_MINUTES,
+        customerDurationMinutes,
+        driverDutyMinutes: driverSummary.driverDutyMinutes,
+        driverDrivingMinutes: driverSummary.driverDrivingMinutes,
+        maxContinuousDrivingMinutes: driverSummary.maxContinuousDrivingMinutes,
+        qualifyingDriverRestMinutes: driverSummary.qualifyingDriverRestMinutes,
+        overnightStayRequired: false,
+        overnightZone: null,
+        warnings: Array.from(new Set(warnings)),
+        constraintValidation: {
+          withinComfortDuration: true,
+          withinMaxDuration: true,
+          withinRecommendedAttractions: true,
+          withinMaxAttractions: true,
+          withinDriverDutyLimit: driverSummary.withinDriverDutyLimit,
+          withinDriverDrivingLimit: driverSummary.withinDriverDrivingLimit,
+          withinContinuousDrivingLimit:
+            driverSummary.withinContinuousDrivingLimit,
+          hasQualifyingDriverRest: driverSummary.hasQualifyingDriverRest,
+          meetsOvernightRestRequirement: true,
+          violations: [...driverSummary.violations],
+        },
+      },
+      missingTravelCount,
+      lowConfidenceCount,
+      singleSegmentInfeasible: driverSummary.singleSegmentExceedsDrivingLimit,
+    };
+  }
 
   // 1. Start-of-day pickup / intercity / hotel checkout
   if (isFirstDay) {
@@ -746,9 +903,16 @@ function buildDaySchedule(params: {
       )
     : policy.effectiveMaxDailyMinutes;
 
+  const effectiveHotelTarget =
+    input.travelPace === "fast_paced"
+      ? policy.targetHotelArrivalMinute + 60
+      : policy.targetHotelArrivalMinute;
+  const withinHotelArrivalTarget = isLastDay || cursor <= effectiveHotelTarget;
+
   const withinComfortDuration =
     localWorkloadMinutes <= policy.effectiveComfortLocalSightseeingMinutes &&
-    customerDurationMinutes <= comfortTotalCap;
+    customerDurationMinutes <= comfortTotalCap &&
+    withinHotelArrivalTarget;
   const withinMaxDuration =
     localWorkloadMinutes <= policy.effectiveMaxLocalSightseeingMinutes &&
     customerDurationMinutes <= hardTotalCap;
@@ -1036,6 +1200,7 @@ function packAttractionsForSequence(params: {
   const dayBuckets: NormalizedAttraction[][] = [];
   const reasonsForAdditionalDays: string[] = [];
   const unscheduledMap = new Map<number, UnscheduledAttractionReason>();
+  let requiresOvernightReturnDay = false;
 
   let remaining = [...ordered];
   let dayIdx = 0;
@@ -1054,7 +1219,7 @@ function packAttractionsForSequence(params: {
       const isTentativeLastDay =
         idx === remaining.length - 1 && deferred.length === 0;
 
-      const sim = buildDaySchedule({
+      let sim = buildDaySchedule({
         dayNumber,
         date,
         dayAttractions: tentative,
@@ -1067,6 +1232,48 @@ function packAttractionsForSequence(params: {
         policy,
         travelCtx,
       });
+
+      const isSimValid = (s: DayBuildResult) => {
+        if (s.availabilityFailure || s.singleSegmentInfeasible) return false;
+        const hOk =
+          s.day.constraintValidation.withinMaxDuration &&
+          s.day.constraintValidation.withinMaxAttractions &&
+          s.day.constraintValidation.withinDriverDutyLimit &&
+          s.day.constraintValidation.withinDriverDrivingLimit &&
+          s.day.constraintValidation.withinContinuousDrivingLimit;
+        const cOk =
+          input.travelPace === "fast_paced" ||
+          s.day.constraintValidation.withinComfortDuration;
+        return hOk && (cOk || dayNumber === maxDays);
+      };
+
+      // Critical fix: If isTentativeLastDay=true failed ONLY because adding the return journey
+      // exceeds 1-day limits, re-evaluate as an overnight day (isLastDay=false) so Day 1
+      // utilizes the afternoon/evening sightseeing window instead of ending prematurely!
+      if (isTentativeLastDay && dayNumber < maxDays && !isSimValid(sim)) {
+        const overnightSim = buildDaySchedule({
+          dayNumber,
+          date,
+          dayAttractions: tentative,
+          isFirstDay,
+          isLastDay: false,
+          startMinute: isFirstDay
+            ? basePickupMinute
+            : Math.max(basePickupMinute, 8 * 60),
+          input,
+          policy,
+          travelCtx,
+        });
+        if (isSimValid(overnightSim)) {
+          sim = overnightSim;
+          requiresOvernightReturnDay = true;
+          if (dayNumber === 1) {
+            reasonsForAdditionalDays.push(
+              "Return journey requires an overnight stay to keep driver duty and travel comfortable.",
+            );
+          }
+        }
+      }
 
       if (sim.availabilityFailure) {
         deferred.push(candidate);
@@ -1186,6 +1393,7 @@ function packAttractionsForSequence(params: {
     dayBuckets,
     reasonsForAdditionalDays: Array.from(new Set(reasonsForAdditionalDays)),
     unscheduledMap,
+    requiresOvernightReturnDay,
     estimatedLocalTravel: totalRouteTravelMinutes(ordered, travelCtx),
   };
 }
@@ -1267,7 +1475,19 @@ export function evaluateLocalTourFeasibility(
     }
   }
 
-  const { dayBuckets, reasonsForAdditionalDays, unscheduledMap } = bestPacked;
+  const {
+    dayBuckets,
+    reasonsForAdditionalDays,
+    unscheduledMap,
+    requiresOvernightReturnDay,
+  } = bestPacked;
+
+  const scheduleBuckets: NormalizedAttraction[][] =
+    dayBuckets.length === 1 &&
+    requiresOvernightReturnDay &&
+    dayBuckets.length < policy.maxDurationDays
+      ? [dayBuckets[0]!, []]
+      : dayBuckets;
 
   // Finalize day-by-day schedules with proper overnight rest enforcement
   const proposedDays: ProposedItineraryDay[] = [];
@@ -1276,9 +1496,9 @@ export function evaluateLocalTourFeasibility(
   let anySingleSegmentInfeasible = false;
   let prevEndMinute = 0;
 
-  for (let i = 0; i < dayBuckets.length; i++) {
+  for (let i = 0; i < scheduleBuckets.length; i++) {
     const isFirstDay = i === 0;
-    const isLastDay = i === dayBuckets.length - 1;
+    const isLastDay = i === scheduleBuckets.length - 1;
     const date = addDaysToIsoDate(input.travelDate, i);
     let startMinute = isFirstDay
       ? basePickupMinute
@@ -1294,7 +1514,7 @@ export function evaluateLocalTourFeasibility(
     const built = buildDaySchedule({
       dayNumber: i + 1,
       date,
-      dayAttractions: dayBuckets[i]!,
+      dayAttractions: scheduleBuckets[i]!,
       isFirstDay,
       isLastDay,
       startMinute,

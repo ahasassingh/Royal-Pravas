@@ -165,6 +165,12 @@ export const localTourPlanningPolicySchema = z
       .min(720)
       .max(1380)
       .default(1140),
+    targetHotelArrivalMinute: z
+      .number()
+      .int()
+      .min(960)
+      .max(1320)
+      .default(1140),
     recommendedAttractionsPerDay: z.number().int().min(1).max(12).default(5),
     maxAttractionsPerDay: z.number().int().min(1).max(15).default(8),
     lunchBreakMinutes: z.number().int().min(0).max(180).default(60),

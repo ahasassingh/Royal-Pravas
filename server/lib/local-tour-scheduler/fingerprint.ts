@@ -62,6 +62,7 @@ export function computeFeasibilityFingerprint(params: {
       hardLocal: params.resolvedPolicy.effectiveMaxLocalSightseeingMinutes,
       comfortTotal: params.resolvedPolicy.effectiveComfortDayTotalMinutes,
       hardTotal: params.resolvedPolicy.effectiveMaxDayTotalMinutes,
+      hotelTarget: params.resolvedPolicy.targetHotelArrivalMinute,
       recAttr: params.resolvedPolicy.effectiveRecommendedAttractionsPerDay,
       maxAttr: params.resolvedPolicy.effectiveMaxAttractionsPerDay,
       lunch: params.resolvedPolicy.rawPolicy.lunchBreakMinutes,

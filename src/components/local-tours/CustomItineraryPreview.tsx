@@ -285,12 +285,20 @@ export default function CustomItineraryPreview({
             Proposed Day-Wise Itinerary (Indicative Timings)
           </h3>
           <span className="text-[11px] text-[#CED0CE]">
-            Total ~{result.totalCustomerDurationMinutes} mins
+            Total Tour Time: ~{result.totalCustomerDurationMinutes} mins (
+            {result.recommendedDays} day
+            {result.recommendedDays > 1 ? "s" : ""})
           </span>
         </div>
 
         {result.proposedDays.map((day) => {
           const isOpen = expandedDays[day.dayNumber] ?? day.dayNumber === 1;
+          const firstSightseeing = day.blocks.find(
+            (b) => b.category === "sightseeing",
+          );
+          const endLabel = day.overnightStayRequired
+            ? `Hotel arrival ~${day.endTime}`
+            : `Final drop-off ~${day.endTime}`;
           return (
             <div
               key={day.dayNumber}
@@ -311,13 +319,19 @@ export default function CustomItineraryPreview({
                     {day.title} • {day.date}
                   </p>
                   <p className="text-[11px] text-[#CED0CE]">
-                    {day.startTime} – {day.endTime} •{" "}
-                    {day.attractionCount} stops • Sightseeing {day.visitMinutes}m •{" "}
-                    Local {day.localTravelMinutes ?? day.travelMinutes}m
+                    {day.startTime} – {day.endTime} (Day Total{" "}
+                    {day.customerDurationMinutes}m) • {endLabel}
+                  </p>
+                  <p className="text-[11px] text-[#CED0CE]/90">
+                    {firstSightseeing
+                      ? `Sightseeing starts ~${firstSightseeing.startTime} • `
+                      : ""}
+                    {day.attractionCount} stops • Sightseeing {day.visitMinutes}
+                    m • Local {day.localTravelMinutes ?? day.travelMinutes}m
                     {(day.intercityTravelMinutes ?? 0) > 0
                       ? ` • Intercity ${day.intercityTravelMinutes}m`
                       : ""}{" "}
-                    • Breaks {day.breakMinutes}m
+                    • Meals/Rest {day.breakMinutes}m
                   </p>
                   {day.startingLocationLabel && day.endingLocationLabel && (
                     <p className="text-[10px] text-[#CED0CE]/75 mt-0.5">

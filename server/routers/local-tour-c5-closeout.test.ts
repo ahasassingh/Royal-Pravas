@@ -351,10 +351,32 @@ describe.skipIf(!hasDb)("Phase LT-C5 Closeout Verification & Benchmarks", () => 
       const pubCaller = localTourRouter.createCaller(makePublicCtx());
       const adminCaller = localTourRouter.createCaller(makeAdminCtx());
 
-      // 1. Rollback safety: imported pilot is unpublished (isActive=false, isCustomizable=true), fixed Mumbai package remains live
-      await expect(
-        pubCaller.getBySlug({ slug: "pune-to-mumbai-darshan-custom-pilot" }),
-      ).rejects.toMatchObject({ code: "NOT_FOUND" });
+      // 1. Rollback safety: an unpublished customizable package (isActive=false, isCustomizable=true) is blocked publicly, while fixed Mumbai package remains live
+      const db = getDb();
+      const [unpubPkg] = await db
+        .insert(schema.localTourPackages)
+        .values({
+          title: `Unpublished Rollback Pilot ${suffix}`,
+          slug: `unpublished-rollback-${suffix}`,
+          departureCity: destName,
+          destination: destName,
+          destinationKey: destKey,
+          durationDays: 1,
+          durationNights: 0,
+          isCustomizable: true,
+          maxDurationDays: 3,
+          isActive: false,
+        })
+        .returning({ id: schema.localTourPackages.id, slug: schema.localTourPackages.slug });
+      try {
+        await expect(
+          pubCaller.getBySlug({ slug: unpubPkg.slug }),
+        ).rejects.toMatchObject({ code: "NOT_FOUND" });
+      } finally {
+        await db
+          .delete(schema.localTourPackages)
+          .where(eq(schema.localTourPackages.id, unpubPkg.id));
+      }
 
       const fixedMumbai = await pubCaller.getBySlug({
         slug: "pune-to-mumbai-darshan",

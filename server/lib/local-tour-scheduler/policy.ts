@@ -146,6 +146,7 @@ export function resolvePlanningPolicy(params: {
     ),
     effectiveMaxDayTotalMinutes: hardDayTotalMinutes,
     targetSightseeingEndMinute: raw.targetSightseeingEndMinute,
+    targetHotelArrivalMinute: raw.targetHotelArrivalMinute,
     effectiveRecommendedAttractionsPerDay: Math.min(
       recAttractions,
       hardMaxAttractions,

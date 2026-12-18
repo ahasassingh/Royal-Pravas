@@ -22,6 +22,7 @@ export interface ResolvedEffectivePolicy {
   effectiveComfortDayTotalMinutes: number;
   effectiveMaxDayTotalMinutes: number;
   targetSightseeingEndMinute: number;
+  targetHotelArrivalMinute: number;
   effectiveRecommendedAttractionsPerDay: number;
   effectiveMaxAttractionsPerDay: number;
   comfortAdjustmentNotes: string[];

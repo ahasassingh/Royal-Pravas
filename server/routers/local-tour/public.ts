@@ -489,6 +489,10 @@ export const localTourPublicProcedures = {
               basePricePaise: 0,
               extraKmRatePaise: null,
               driverAllowancePaise: 0,
+              driverOvernightAllowancePaise: 0,
+              overnightVehicleChargePaise: 0,
+              additionalChargesPaise: 0,
+              minimumChargePaise: 0,
               parkingChargesPaise: 0,
               tollChargesPaise: 0,
             }))
