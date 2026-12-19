@@ -24,6 +24,7 @@ import type {
   PublicFeasibilityResult,
   PublicPackageAttractionItem,
   PublicPackageHotelOption,
+  TourMode,
   TravelPace,
 } from "../../../contracts/local-tour-customizer";
 import { TRAVEL_PACES } from "../../../contracts/local-tour-customizer";
@@ -117,10 +118,11 @@ export default function CustomLocalTourConfigurator({
 
   const [selectedIds, setSelectedIds] = useState<number[]>(defaultSelected);
   const [mustVisitIds, setMustVisitIds] = useState<number[]>([]);
-  const [preferOvernightStay, setPreferOvernightStay] = useState(false);
-  const [showThresholdPopup, setShowThresholdPopup] = useState(false);
-  const hasShownThresholdPopupRef = useRef(false);
-  const prevSelectedCountRef = useRef(defaultSelected.length);
+  const [tourMode, setTourMode] = useState<TourMode | null>(null);
+  const [showInfeasibilityPopup, setShowInfeasibilityPopup] = useState(false);
+  const wasOneDayFeasibleRef = useRef(true);
+  const lastAddedAttractionIdRef = useRef<number | null>(null);
+  const alertShownForFingerprintRef = useRef<string | null>(null);
 
   // LT-C4: Vehicle, Accommodation, Add-ons & Contact state
   const [selectedVehicleId, setSelectedVehicleId] = useState<number | null>(
@@ -188,13 +190,32 @@ export default function CustomLocalTourConfigurator({
     return found.vehicleId;
   }, [pkg.vehicles, selectedVehicleId, totalPax]);
 
+  const handleSelectTourMode = (nextMode: TourMode) => {
+    setTourMode(nextMode);
+    setShowInfeasibilityPopup(false);
+    alertShownForFingerprintRef.current = null;
+    if (nextMode === "one_day") {
+      wasOneDayFeasibleRef.current = true;
+      setAccommodationArrangement("not_required");
+      setPreferredHotelId(null);
+      setRoomsRequested(1);
+      setExtraBedsRequested(0);
+    } else {
+      setAccommodationArrangement("agency_arranged");
+    }
+  };
+
   const handleToggleSelect = (attractionId: number) => {
     if (mandatoryIds.has(attractionId)) return;
     setSelectedIds((prev) => {
       if (prev.includes(attractionId)) {
+        if (lastAddedAttractionIdRef.current === attractionId) {
+          lastAddedAttractionIdRef.current = null;
+        }
         setMustVisitIds((m) => m.filter((id) => id !== attractionId));
         return prev.filter((id) => id !== attractionId);
       }
+      lastAddedAttractionIdRef.current = attractionId;
       return [...prev, attractionId];
     });
   };
@@ -235,26 +256,6 @@ export default function CustomLocalTourConfigurator({
     adults >= 1 &&
     childAgesValid;
 
-  // Trigger extension popup once when crossing > 5 attractions (Section 4)
-  useEffect(() => {
-    const prev = prevSelectedCountRef.current;
-    const curr = selectedIds.length;
-    prevSelectedCountRef.current = curr;
-
-    if (curr <= 5) {
-      hasShownThresholdPopupRef.current = false;
-      setShowThresholdPopup(false);
-    } else if (
-      prev <= 5 &&
-      curr > 5 &&
-      !preferOvernightStay &&
-      !hasShownThresholdPopupRef.current
-    ) {
-      hasShownThresholdPopupRef.current = true;
-      setShowThresholdPopup(true);
-    }
-  }, [preferOvernightStay, selectedIds.length]);
-
   // Immediate confirmation & pricing invalidation on any material planning input change (LT-C3 Preflight)
   useEffect(() => {
     setConfirmation(null);
@@ -271,17 +272,17 @@ export default function CustomLocalTourConfigurator({
     pickupCity,
     pickupLocation,
     pickupTime,
-    preferOvernightStay,
     preferredHotelZone,
     selectedIds,
     seniorCitizens,
+    tourMode,
     travelDate,
     travelPace,
   ]);
 
   // Debounced live feasibility evaluation (400ms) with out-of-order guard
   useEffect(() => {
-    if (!inputsValid) {
+    if (!inputsValid || !tourMode) {
       setResult(null);
       setEvalError(null);
       setIsItineraryStale(false);
@@ -309,7 +310,7 @@ export default function CustomLocalTourConfigurator({
           childAges,
           seniorCitizens,
           travelPace,
-          preferOvernightStay,
+          tourMode,
           preferredHotelZone: preferredHotelZone.trim() || null,
         });
 
@@ -318,6 +319,25 @@ export default function CustomLocalTourConfigurator({
         setResult(res);
         setIsItineraryStale(false);
         setEvalError(null);
+
+        if (tourMode === "one_day") {
+          const isOneDayFeasible =
+            !res.recommendMultiDayConversion &&
+            res.feasibilityStatus !== "overloaded_requires_extension" &&
+            res.feasibilityStatus !== "infeasible";
+          if (isOneDayFeasible) {
+            alertShownForFingerprintRef.current = null;
+          } else if (
+            wasOneDayFeasibleRef.current &&
+            alertShownForFingerprintRef.current !== res.itineraryFingerprint
+          ) {
+            alertShownForFingerprintRef.current = res.itineraryFingerprint;
+            setShowInfeasibilityPopup(true);
+          }
+          wasOneDayFeasibleRef.current = isOneDayFeasible;
+        } else {
+          setShowInfeasibilityPopup(false);
+        }
 
         if (res.overnightNights === 0) {
           setPreferredHotelId(null);
@@ -349,7 +369,6 @@ export default function CustomLocalTourConfigurator({
     inputsValid,
     mustVisitIds,
     pickupCity,
-    preferOvernightStay,
     pickupLocation,
     pickupTime,
     pkg.id,
@@ -357,6 +376,7 @@ export default function CustomLocalTourConfigurator({
     retryCounter,
     selectedIds,
     seniorCitizens,
+    tourMode,
     travelDate,
     travelPace,
     utils,
@@ -390,7 +410,7 @@ export default function CustomLocalTourConfigurator({
           childAges,
           seniorCitizens,
           travelPace,
-          preferOvernightStay,
+          tourMode: tourMode ?? undefined,
           vehicleId: effectiveVehicleId,
           accommodationArrangement:
             result.overnightNights > 0
@@ -456,15 +476,16 @@ export default function CustomLocalTourConfigurator({
     pickupLocation,
     pickupTime,
     pkg.id,
-    preferOvernightStay,
     preferredHotelCategory,
     preferredHotelId,
     preferredHotelZone,
+    tourMode,
     result,
     roomsRequested,
     selectedAddonIds,
     selectedIds,
     seniorCitizens,
+    tourMode,
     travelDate,
     travelPace,
     utils,
@@ -494,13 +515,20 @@ export default function CustomLocalTourConfigurator({
         confirmation.confirmedFingerprint === result.itineraryFingerprint));
 
   const canSubmitStandardEnquiry = Boolean(
-    result &&
+    tourMode &&
+      result &&
       !isItineraryStale &&
       !isEvaluating &&
       !isPricing &&
       isDurationConfirmed &&
       result.feasibilityStatus !== "infeasible" &&
+      result.feasibilityStatus !== "overloaded_requires_extension" &&
       result.feasibilityStatus !== "custom_planning_required" &&
+      !result.recommendMultiDayConversion &&
+      (tourMode !== "one_day" ||
+        (result.recommendedDays === 1 && result.overnightNights === 0)) &&
+      (tourMode !== "multi_day" ||
+        (result.recommendedDays >= 2 && result.overnightNights >= 1)) &&
       customerName.trim().length >= 2 &&
       /^[+\d][\d\s-]{7,19}$/.test(phone.trim()),
   );
@@ -571,23 +599,135 @@ export default function CustomLocalTourConfigurator({
     );
   }
 
+  if (!tourMode) {
+    return (
+      <div className="max-w-5xl mx-auto px-4 sm:px-6 pt-24 pb-20 space-y-6">
+        <div>
+          <Link
+            to={`/local-tours/${pkg.slug}`}
+            className="inline-flex items-center gap-1.5 text-xs text-[#FFD60A] hover:underline mb-2"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            Back to {pkg.title}
+          </Link>
+          <h1 className="font-display font-bold text-2xl sm:text-3xl text-[#F7FFF7]">
+            Choose Your Tour Type
+          </h1>
+          <p className="text-xs sm:text-sm text-[#CED0CE] mt-1">
+            Select how you would like to plan your customized {pkg.destination}{" "}
+            tour from {pkg.departureCity}.
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+          {/* Option A — One-Day Tour */}
+          <div className="bg-[#2B2D42]/40 border border-[#F7FFF7]/15 hover:border-[#FFD60A]/60 rounded-3xl p-6 flex flex-col justify-between gap-5 transition-colors">
+            <div className="space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-[#FFD60A]/15 text-[#FFD60A]">
+                  1 Day / 0 Nights
+                </span>
+              </div>
+              <h2 className="font-display font-bold text-xl text-[#F7FFF7]">
+                One-Day Tour
+              </h2>
+              <p className="text-xs text-[#CED0CE] leading-relaxed">
+                Explore your favourite attractions and return home on the same
+                day with a comfortable, carefully planned sightseeing itinerary.
+              </p>
+              <ul className="space-y-1.5 text-xs text-[#F7FFF7]/90 pt-1">
+                <li>• Same-day departure and return</li>
+                <li>• No overnight accommodation</li>
+                <li>• Time-based attraction selection</li>
+                <li>• Sightseeing completed by approximately 4:30–5:00 PM</li>
+                <li>• Expected home return by approximately 7:00–8:00 PM</li>
+                <li>• Comfortable travelling and sightseeing schedule</li>
+              </ul>
+            </div>
+            <button
+              type="button"
+              onClick={() => handleSelectTourMode("one_day")}
+              className="w-full py-3 px-4 rounded-xl bg-[#FFD60A] text-[#001233] font-bold text-sm hover:bg-[#FFD60A]/90 transition-colors"
+            >
+              Customize One-Day Tour
+            </button>
+          </div>
+
+          {/* Option B — Multi-Day Tour */}
+          <div className="bg-[#2B2D42]/40 border border-[#F7FFF7]/15 hover:border-[#FFD60A]/60 rounded-3xl p-6 flex flex-col justify-between gap-5 transition-colors">
+            <div className="space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-white/10 text-[#F7FFF7]">
+                  2 or More Days
+                </span>
+              </div>
+              <h2 className="font-display font-bold text-xl text-[#F7FFF7]">
+                Multi-Day Tour
+              </h2>
+              <p className="text-xs text-[#CED0CE] leading-relaxed">
+                Explore more destinations and attractions at a relaxed pace with
+                comfortable overnight stays and flexible sightseeing schedules.
+              </p>
+              <ul className="space-y-1.5 text-xs text-[#F7FFF7]/90 pt-1">
+                <li>• Multiple sightseeing days</li>
+                <li>• Overnight accommodation</li>
+                <li>• Flexible attraction selection</li>
+                <li>• Geographically optimized itineraries</li>
+                <li>• Comfortable travel and rest periods</li>
+                <li>• Hotel arrival around 7:00 PM where appropriate</li>
+              </ul>
+            </div>
+            <button
+              type="button"
+              onClick={() => handleSelectTourMode("multi_day")}
+              className="w-full py-3 px-4 rounded-xl bg-[#001233] border-2 border-[#FFD60A] text-[#FFD60A] font-bold text-sm hover:bg-[#FFD60A] hover:text-[#001233] transition-colors"
+            >
+              Customize Multi-Day Tour
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 pt-24 pb-20 space-y-6">
-      <div>
-        <Link
-          to={`/local-tours/${pkg.slug}`}
-          className="inline-flex items-center gap-1.5 text-xs text-[#FFD60A] hover:underline mb-2"
-        >
-          <ArrowLeft className="w-3.5 h-3.5" />
-          Back to {pkg.title}
-        </Link>
-        <h1 className="font-display font-bold text-2xl sm:text-3xl text-[#F7FFF7]">
-          Customize {pkg.title}
-        </h1>
-        <p className="text-xs sm:text-sm text-[#CED0CE] mt-1">
-          Select attractions, vehicle, and accommodation preferences. No advance
-          payment required.
-        </p>
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+        <div>
+          <Link
+            to={`/local-tours/${pkg.slug}`}
+            className="inline-flex items-center gap-1.5 text-xs text-[#FFD60A] hover:underline mb-2"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            Back to {pkg.title}
+          </Link>
+          <h1 className="font-display font-bold text-2xl sm:text-3xl text-[#F7FFF7]">
+            Customize {pkg.title}
+          </h1>
+          <p className="text-xs sm:text-sm text-[#CED0CE] mt-1">
+            Select attractions, vehicle, and accommodation preferences. No
+            advance payment required.
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2 bg-[#2B2D42]/45 border border-white/15 rounded-2xl px-3.5 py-2 text-xs">
+          <span className="text-[#CED0CE]">Tour Mode:</span>
+          <strong className="text-[#FFD60A]">
+            {tourMode === "one_day"
+              ? "One-Day Tour (1D/0N)"
+              : "Multi-Day Tour (2+ Days)"}
+          </strong>
+          <button
+            type="button"
+            onClick={() =>
+              handleSelectTourMode(
+                tourMode === "one_day" ? "multi_day" : "one_day",
+              )
+            }
+            className="ml-1 px-2.5 py-1 rounded-lg bg-white/10 hover:bg-[#FFD60A] hover:text-[#001233] text-[#F7FFF7] font-semibold transition-colors"
+          >
+            Change Tour Type
+          </button>
+        </div>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
@@ -873,6 +1013,69 @@ export default function CustomLocalTourConfigurator({
               onToggleSelect={handleToggleSelect}
               onToggleMustVisit={handleToggleMustVisit}
             />
+
+            {/* Live One-Day Tour Feasibility Summary (Section 11) */}
+            {tourMode === "one_day" && result && !isItineraryStale && (
+              <div
+                className={`rounded-2xl border p-4 text-xs space-y-2 ${
+                  result.recommendMultiDayConversion ||
+                  result.feasibilityStatus === "overloaded_requires_extension" ||
+                  result.feasibilityStatus === "infeasible"
+                    ? "bg-amber-500/10 border-amber-400/40 text-amber-100"
+                    : "bg-emerald-500/10 border-emerald-400/30 text-emerald-100"
+                }`}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="font-bold text-sm">
+                    {result.recommendMultiDayConversion ||
+                    result.feasibilityStatus ===
+                      "overloaded_requires_extension" ||
+                    result.feasibilityStatus === "infeasible"
+                      ? "One-Day Tour — Selection Exceeds Available Time"
+                      : "One-Day Tour"}
+                  </p>
+                  <span className="font-semibold">
+                    Selected attractions: {selectedIds.length}
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[11px]">
+                  <p>
+                    Estimated sightseeing completion:{" "}
+                    <strong>{result.oneDaySightseeingEndTime ?? "—"}</strong>
+                  </p>
+                  <p>
+                    Estimated home arrival:{" "}
+                    <strong>{result.oneDayExpectedDropoffTime ?? "—"}</strong>
+                  </p>
+                  {(result.recommendMultiDayConversion ||
+                    result.feasibilityStatus ===
+                      "overloaded_requires_extension" ||
+                    result.feasibilityStatus === "infeasible") && (
+                    <p>
+                      Latest permitted home arrival:{" "}
+                      <strong>
+                        {result.oneDayLatestDropoffDeadline ?? "20:00"}
+                      </strong>
+                    </p>
+                  )}
+                </div>
+                {!result.recommendMultiDayConversion &&
+                result.feasibilityStatus !== "overloaded_requires_extension" &&
+                result.feasibilityStatus !== "infeasible" ? (
+                  <p className="text-[11px]">
+                    Status: Comfortable within your selected tour duration.
+                  </p>
+                ) : (
+                  <div className="space-y-1 pt-1">
+                    {(result.infeasibilityReasons ?? []).map((reason, idx) => (
+                      <p key={idx} className="text-[11px]">
+                        • {reason}
+                      </p>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
           </section>
 
           {/* 4. Vehicle Preference */}
@@ -1143,65 +1346,6 @@ export default function CustomLocalTourConfigurator({
             </div>
           )}
 
-          {result &&
-            !evalError &&
-            (result.canUpgradeToTwoDays || preferOvernightStay) &&
-            (result.minimumFeasibleDays ?? result.recommendedDays) === 1 && (
-              <div className="bg-[#2B2D42]/45 border border-white/15 rounded-2xl p-4 space-y-2.5 text-xs">
-                <div className="flex items-center justify-between gap-2">
-                  <h3 className="font-bold text-[#F7FFF7]">
-                    Tour Duration Option
-                  </h3>
-                  <span className="text-[11px] text-[#FFD60A] font-semibold">
-                    {preferOvernightStay ? "2 Days / 1 Night" : "1 Day / 0 Nights"}
-                  </span>
-                </div>
-                <p className="text-[11px] text-[#CED0CE]">
-                  Prefer a more relaxed journey? Extend your tour to 2 Days / 1
-                  Night and enjoy an overnight stay without rushing.
-                </p>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setPreferOvernightStay(false);
-                      setAccommodationArrangement("not_required");
-                      setPreferredHotelId(null);
-                      setRoomsRequested(1);
-                      setExtraBedsRequested(0);
-                    }}
-                    className={`text-left rounded-xl border p-3 transition-colors ${
-                      !preferOvernightStay
-                        ? "bg-[#FFD60A]/15 border-[#FFD60A] text-[#F7FFF7]"
-                        : "bg-[#001233]/70 border-white/10 text-[#CED0CE] hover:border-white/25"
-                    }`}
-                  >
-                    <p className="font-bold">Option 1 — One-Day Tour</p>
-                    <p className="text-[11px] opacity-85 mt-0.5">
-                      1 Day / 0 Nights • Same-day return
-                      {!preferOvernightStay && result.proposedDays[0]?.endTime
-                        ? ` (~${result.proposedDays[0].endTime})`
-                        : ""}
-                    </p>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setPreferOvernightStay(true)}
-                    className={`text-left rounded-xl border p-3 transition-colors ${
-                      preferOvernightStay
-                        ? "bg-[#FFD60A]/15 border-[#FFD60A] text-[#F7FFF7]"
-                        : "bg-[#001233]/70 border-white/10 text-[#CED0CE] hover:border-white/25"
-                    }`}
-                  >
-                    <p className="font-bold">Option 2 — Relaxed Two-Day Tour</p>
-                    <p className="text-[11px] opacity-85 mt-0.5">
-                      2 Days / 1 Night • Overnight stay
-                    </p>
-                  </button>
-                </div>
-              </div>
-            )}
-
           {result && !evalError && (
             <CustomItineraryPreview
               result={result}
@@ -1322,7 +1466,7 @@ export default function CustomLocalTourConfigurator({
                     childAges,
                     seniorCitizens,
                     travelPace,
-                    preferOvernightStay,
+                    tourMode: tourMode ?? undefined,
                     vehicleId: effectiveVehicleId,
                     accommodationArrangement:
                       result.overnightNights > 0
@@ -1436,50 +1580,99 @@ export default function CustomLocalTourConfigurator({
           )}
         </div>
       </div>
-      {/* 6th-Attraction Extension Threshold Popup (Section 4) */}
-      {showThresholdPopup && (
+      {/* One-Day Infeasibility Alert Popup (Section 12-14) */}
+      {showInfeasibilityPopup && result && (
         <div
           role="dialog"
           aria-modal="true"
-          aria-labelledby="threshold-modal-title"
+          aria-labelledby="infeasible-modal-title"
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4"
         >
           <div className="max-w-md w-full bg-[#001233] border border-[#FFD60A]/50 rounded-2xl p-6 space-y-4 shadow-2xl">
             <h3
-              id="threshold-modal-title"
+              id="infeasible-modal-title"
               className="font-display font-bold text-lg text-[#FFD60A]"
             >
-              Extend Your Tour for a Comfortable Experience
+              Your Selection Requires More Time
             </h3>
             <p className="text-xs text-[#CED0CE] leading-relaxed">
-              You have selected more than 5 attractions. Visiting all these
-              places in a single day may make your journey rushed and tiring.
+              Your selected attractions cannot be comfortably covered within a
+              one-day tour while allowing sufficient time for travelling,
+              sightseeing, meals, rest and the return journey.
             </p>
             <p className="text-xs text-[#F7FFF7] leading-relaxed">
-              We recommend extending your customized tour to 2 Days / 1 Night so
-              you can enjoy sightseeing comfortably, with sufficient time for
-              travelling, meals and rest.
+              For the comfort of your family and driver, we recommend converting
+              your customized trip into a multi-day tour.
             </p>
-            <div className="flex flex-col sm:flex-row gap-2.5 pt-2">
+            {(result.oneDayExpectedDropoffTime ||
+              (result.infeasibilityReasons?.length ?? 0) > 0) && (
+              <div className="bg-[#2B2D42]/50 border border-white/10 rounded-xl p-3 space-y-1 text-[11px] text-[#CED0CE]">
+                {result.oneDayExpectedDropoffTime && (
+                  <p>
+                    Expected home arrival:{" "}
+                    <strong className="text-[#F7FFF7]">
+                      {result.oneDayExpectedDropoffTime}
+                    </strong>{" "}
+                    (One-day deadline:{" "}
+                    <strong className="text-[#F7FFF7]">
+                      {result.oneDayLatestDropoffDeadline ?? "20:00"}
+                    </strong>
+                    )
+                  </p>
+                )}
+                {(result.oneDayTimingOverrunMinutes ?? 0) > 0 && (
+                  <p>
+                    Additional time required: approximately{" "}
+                    <strong className="text-[#FFD60A]">
+                      {result.oneDayTimingOverrunMinutes} minutes
+                    </strong>
+                  </p>
+                )}
+                {(result.infeasibilityReasons ?? []).map((r, i) => (
+                  <p key={i}>• {r}</p>
+                ))}
+              </div>
+            )}
+            <div className="flex flex-col gap-2 pt-1">
               <button
                 type="button"
-                onClick={() => setShowThresholdPopup(false)}
-                className="flex-1 px-4 py-2.5 rounded-xl bg-[#FFD60A] text-[#001233] text-xs font-bold"
+                onClick={() => handleSelectTourMode("multi_day")}
+                className="w-full px-4 py-2.5 rounded-xl bg-[#FFD60A] text-[#001233] text-xs font-bold"
               >
-                Continue with 2-Day Tour
+                Convert to Multi-Day Tour
               </button>
               <button
                 type="button"
                 onClick={() => {
-                  setShowThresholdPopup(false);
+                  setShowInfeasibilityPopup(false);
                   attractionSectionRef.current?.scrollIntoView({
                     behavior: "smooth",
                   });
                 }}
-                className="flex-1 px-4 py-2.5 rounded-xl bg-white/10 border border-white/20 text-[#F7FFF7] text-xs font-semibold hover:bg-white/15"
+                className="w-full px-4 py-2.5 rounded-xl bg-white/10 border border-white/20 text-[#F7FFF7] text-xs font-semibold hover:bg-white/15"
               >
                 Review Selected Attractions
               </button>
+              {lastAddedAttractionIdRef.current !== null &&
+                !mandatoryIds.has(lastAddedAttractionIdRef.current) &&
+                !mustVisitIds.includes(lastAddedAttractionIdRef.current) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const undoId = lastAddedAttractionIdRef.current;
+                      lastAddedAttractionIdRef.current = null;
+                      setShowInfeasibilityPopup(false);
+                      if (undoId !== null) {
+                        setSelectedIds((prev) =>
+                          prev.filter((id) => id !== undoId),
+                        );
+                      }
+                    }}
+                    className="w-full px-4 py-2 rounded-xl bg-transparent border border-white/10 text-[#CED0CE] text-xs hover:text-[#F7FFF7]"
+                  >
+                    Undo Last Selection
+                  </button>
+                )}
             </div>
           </div>
         </div>

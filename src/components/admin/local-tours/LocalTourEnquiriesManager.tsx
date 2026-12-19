@@ -485,7 +485,20 @@ export default function LocalTourEnquiriesManager({
                     </p>
                     {selectedEnquiry.isCustomized && (
                       <p className="text-[#FFD60A] font-semibold">
-                        Customized Itinerary ({selectedEnquiry.recommendedDays ?? 1}D /{" "}
+                        {(
+                          selectedEnquiry.customItinerarySnapshot as {
+                            requestedTourMode?: string;
+                          } | null
+                        )?.requestedTourMode === "one_day"
+                          ? "One-Day Tour"
+                          : (
+                                selectedEnquiry.customItinerarySnapshot as {
+                                  requestedTourMode?: string;
+                                } | null
+                              )?.requestedTourMode === "multi_day"
+                            ? "Multi-Day Tour"
+                            : "Customized Itinerary"}{" "}
+                        ({selectedEnquiry.recommendedDays ?? 1}D /{" "}
                         {selectedEnquiry.recommendedNights ?? 0}N) •{" "}
                         {selectedEnquiry.pricingCompletenessStatus ?? "pending"}
                       </p>

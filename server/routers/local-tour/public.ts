@@ -1047,6 +1047,7 @@ export const localTourPublicProcedures = {
         seniorCitizens: input.seniorCitizens,
         travelPace: input.travelPace,
         preferOvernightStay: input.preferOvernightStay,
+        tourMode: input.tourMode,
         planningPolicy: resolvedPolicy,
         zoneTravelTimes,
         attractionTravelTimes: [],
@@ -1066,7 +1067,7 @@ export const localTourPublicProcedures = {
       let canRetainOneDayByRemovingOptional = false;
       let oneDayRetainExplanation: string | null = null;
 
-      if (fullEval.recommendedDays > 1) {
+      if (fullEval.recommendedDays > 1 || fullEval.recommendMultiDayConversion) {
         const mustSet = new Set(input.mustVisitAttractionIds);
         const optionalCandidates = input.selectedAttractionIds
           .filter((id) => {
@@ -1109,7 +1110,14 @@ export const localTourPublicProcedures = {
               m?.mapping.visitDurationOverrideMinutes ??
               m?.attraction.estimatedVisitMinutes ??
               0;
-            if (candidateEval.recommendedDays < fullEval.recommendedDays) {
+            if (
+              candidateEval.recommendedDays < fullEval.recommendedDays ||
+              (fullEval.recommendMultiDayConversion &&
+                !candidateEval.recommendMultiDayConversion &&
+                candidateEval.feasibilityStatus !== "infeasible" &&
+                candidateEval.feasibilityStatus !==
+                  "overloaded_requires_extension")
+            ) {
               if (candidateEval.recommendedDays === 1) {
                 canRetainOneDayByRemovingOptional = true;
               }
@@ -1118,7 +1126,10 @@ export const localTourPublicProcedures = {
                 name: m?.attraction.name ?? `Attraction #${candidateId}`,
                 estimatedVisitMinutes: visitMins,
                 resultingDays: candidateEval.recommendedDays,
-                summary: `Removing "${m?.attraction.name ?? "this stop"}" (~${visitMins} mins) reduces the trip to ${candidateEval.recommendedDays} day(s).`,
+                summary:
+                  candidateEval.recommendedDays === 1
+                    ? `Removing "${m?.attraction.name ?? "this stop"}" (~${visitMins} mins) allows a comfortable 1-day tour.`
+                    : `Removing "${m?.attraction.name ?? "this stop"}" (~${visitMins} mins) reduces the trip to ${candidateEval.recommendedDays} day(s).`,
               });
             }
           }
@@ -1150,6 +1161,17 @@ export const localTourPublicProcedures = {
         exceedsOneDayAttractionThreshold:
           fullEval.exceedsOneDayAttractionThreshold,
         overnightSelectionReason: fullEval.overnightSelectionReason,
+        requestedTourMode: fullEval.requestedTourMode,
+        oneDaySightseeingEndTime: fullEval.oneDaySightseeingEndTime ?? null,
+        oneDayLatestSightseeingDeadline:
+          fullEval.oneDayLatestSightseeingDeadline ?? null,
+        oneDayExpectedDropoffTime: fullEval.oneDayExpectedDropoffTime ?? null,
+        oneDayLatestDropoffDeadline:
+          fullEval.oneDayLatestDropoffDeadline ?? null,
+        oneDayTimingOverrunMinutes: fullEval.oneDayTimingOverrunMinutes ?? 0,
+        recommendMultiDayConversion:
+          fullEval.recommendMultiDayConversion ?? false,
+        infeasibilityReasons: fullEval.infeasibilityReasons ?? [],
         selectedAttractionCount: fullEval.selectedAttractionCount,
         scheduledAttractionCount: fullEval.scheduledAttractionCount,
         unscheduledAttractions: fullEval.unscheduledAttractions,
@@ -1298,6 +1320,7 @@ export const localTourPublicProcedures = {
             seniorCitizens: input.seniorCitizens,
             travelPace: input.travelPace,
             preferOvernightStay: Boolean(input.preferOvernightStay),
+            tourMode: input.tourMode ?? null,
             vehicleId: input.vehicleId ?? null,
             arr: input.accommodationArrangement,
             hotelId: input.preferredHotelId ?? null,
@@ -1369,12 +1392,34 @@ export const localTourPublicProcedures = {
 
       if (
         feasibility.feasibilityStatus === "infeasible" ||
-        feasibility.feasibilityStatus === "custom_planning_required"
+        feasibility.feasibilityStatus === "custom_planning_required" ||
+        (input.tourMode === "one_day" &&
+          (feasibility.feasibilityStatus === "overloaded_requires_extension" ||
+            feasibility.recommendMultiDayConversion ||
+            feasibility.recommendedDays !== 1 ||
+            feasibility.overnightNights !== 0 ||
+            feasibility.scheduledAttractionCount !==
+              input.selectedAttractionIds.length))
       ) {
         throw new TRPCError({
           code: "BAD_REQUEST",
           message:
-            "This itinerary cannot be submitted as a standard customized tour. Please revise your selections or use our general Trip Planning Enquiry form.",
+            input.tourMode === "one_day"
+              ? "Your selected attractions exceed the one-day tour limits. Please remove attractions or convert to a Multi-Day Tour before submitting."
+              : "This itinerary cannot be submitted as a standard customized tour. Please revise your selections or use our general Trip Planning Enquiry form.",
+        });
+      }
+
+      if (
+        input.tourMode === "multi_day" &&
+        (feasibility.recommendedDays < 2 ||
+          feasibility.overnightNights < 1 ||
+          feasibility.recommendedDays > pkg.maxDurationDays)
+      ) {
+        throw new TRPCError({
+          code: "BAD_REQUEST",
+          message:
+            "Multi-Day Tour enquiries require at least 2 days and 1 overnight stay within the package duration limit.",
         });
       }
 
@@ -1862,6 +1907,7 @@ async function evaluateAndPriceCustomPackage(
     seniorCitizens: input.seniorCitizens,
     travelPace: input.travelPace,
     preferOvernightStay: input.preferOvernightStay,
+    tourMode: input.tourMode,
     planningPolicy: resolvedPolicy,
     zoneTravelTimes: zoneTravelRows.map((z) => ({
       fromZoneKey: z.fromZoneKey,

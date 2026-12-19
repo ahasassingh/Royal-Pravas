@@ -25,6 +25,11 @@ export interface ResolvedEffectivePolicy {
   targetHotelArrivalMinute: number;
   targetSameDayDropOffMinute: number;
   standardOneDayAttractionThreshold: number;
+  oneDayPreferredSightseeingEndMinute: number;
+  oneDayLatestSightseeingEndMinute: number;
+  oneDayPreferredDropoffMinute: number;
+  oneDayLatestDropoffMinute: number;
+  overnightPreferredHotelArrivalMinute: number;
   effectiveRecommendedAttractionsPerDay: number;
   effectiveMaxAttractionsPerDay: number;
   comfortAdjustmentNotes: string[];

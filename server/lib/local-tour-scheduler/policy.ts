@@ -18,6 +18,11 @@ import type { ResolvedEffectivePolicy } from "./types.js";
  * - Children / Senior Citizens: applies a modest, configurable comfort buffer
  *   (no unsupported medical assumptions) to avoid overly tight back-to-back days.
  */
+function hhmmToMinutes(hhmm: string): number {
+  const [h, m] = hhmm.split(":").map(Number);
+  return (h ?? 0) * 60 + (m ?? 0);
+}
+
 export function resolvePlanningPolicy(params: {
   planningPolicy: Partial<LocalTourPlanningPolicy> | null | undefined;
   maxDurationDays: number;
@@ -146,9 +151,23 @@ export function resolvePlanningPolicy(params: {
     ),
     effectiveMaxDayTotalMinutes: hardDayTotalMinutes,
     targetSightseeingEndMinute: raw.targetSightseeingEndMinute,
-    targetHotelArrivalMinute: raw.targetHotelArrivalMinute,
-    targetSameDayDropOffMinute: raw.targetSameDayDropOffMinute,
+    targetHotelArrivalMinute:
+      raw.overnightPreferredHotelArrivalTime !== "19:00"
+        ? hhmmToMinutes(raw.overnightPreferredHotelArrivalTime)
+        : raw.targetHotelArrivalMinute,
+    targetSameDayDropOffMinute: hhmmToMinutes(raw.oneDayLatestDropoffTime),
     standardOneDayAttractionThreshold: raw.standardOneDayAttractionThreshold,
+    oneDayPreferredSightseeingEndMinute: hhmmToMinutes(
+      raw.oneDayPreferredSightseeingEndTime,
+    ),
+    oneDayLatestSightseeingEndMinute: hhmmToMinutes(
+      raw.oneDayLatestSightseeingEndTime,
+    ),
+    oneDayPreferredDropoffMinute: hhmmToMinutes(raw.oneDayPreferredDropoffTime),
+    oneDayLatestDropoffMinute: hhmmToMinutes(raw.oneDayLatestDropoffTime),
+    overnightPreferredHotelArrivalMinute: hhmmToMinutes(
+      raw.overnightPreferredHotelArrivalTime,
+    ),
     effectiveRecommendedAttractionsPerDay: Math.min(
       recAttractions,
       hardMaxAttractions,

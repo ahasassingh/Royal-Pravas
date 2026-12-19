@@ -294,6 +294,7 @@ describe("Critical Scheduling Correction: Premature 13:40 Hotel Check-In Fix", (
           "Haji Ali Dargah",
         ],
         {
+          tourMode: "multi_day",
           planningPolicy: {
             ...DEFAULT_LOCAL_TOUR_PLANNING_POLICY,
             targetHotelArrivalMinute: 1020,

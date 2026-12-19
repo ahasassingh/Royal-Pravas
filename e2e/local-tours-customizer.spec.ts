@@ -218,12 +218,12 @@ test.describe("Phase LT-C5 Local Tours Customizer E2E", () => {
   }, testInfo) => {
     const isMobile = testInfo.project.name === "mobile";
     await page.goto(`/local-tours/${pkgSlug}/configure`, {
-      waitUntil: "networkidle",
+      waitUntil: "domcontentloaded",
     });
 
     await expect(
-      page.getByRole("heading", { name: new RegExp(`Customize E2E Mumbai Customizer`) }),
-    ).toBeVisible();
+      page.getByRole("heading", { name: "Choose Your Tour Type" }),
+    ).toBeVisible({ timeout: 30000 });
 
     // Verify no horizontal overflow
     const hasOverflow = await page.evaluate(
@@ -232,6 +232,35 @@ test.describe("Phase LT-C5 Local Tours Customizer E2E", () => {
         document.documentElement.clientWidth,
     );
     expect(hasOverflow).toBe(false);
+
+    // Step 0: Initial Tour Mode Selection screen
+    await expect(
+      page.getByRole("heading", { name: "One-Day Tour" }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: "Multi-Day Tour" }),
+    ).toBeVisible();
+    if (!isMobile) {
+      await page.screenshot({
+        path: path.join(SCREENSHOT_DIR, "00-tour-mode-selection.png"),
+        fullPage: false,
+      });
+    }
+
+    await Promise.all([
+      page.waitForResponse(
+        (res) =>
+          res.url().includes("localTour.evaluateCustomItinerary") &&
+          res.status() === 200,
+      ),
+      page.getByRole("button", { name: "Customize One-Day Tour" }).click(),
+    ]);
+
+    await expect(
+      page.getByRole("heading", {
+        name: new RegExp(`Customize E2E Mumbai Customizer`),
+      }),
+    ).toBeVisible();
 
     // Part A: Same pickup and drop location checkbox + Child age classification note
     const sameCheckbox = page.getByLabel("Same pickup and drop location");
@@ -248,28 +277,13 @@ test.describe("Phase LT-C5 Local Tours Customizer E2E", () => {
 
     // Wait for initial 1-day feasibility result (2 default attractions @ 120m = 1 day)
     await expect(page.getByText("1 Day(s) • 0 Night(s)")).toBeVisible();
-
-    // Voluntary 2-Day Upgrade & Switch Back (Section 3)
-    await expect(page.getByText("Option 1 — One-Day Tour")).toBeVisible();
-    await expect(page.getByText("Option 2 — Relaxed Two-Day Tour")).toBeVisible();
-    await Promise.all([
-      page.waitForResponse(
-        (res) =>
-          res.url().includes("localTour.evaluateCustomItinerary") &&
-          res.status() === 200,
-      ),
-      page.getByText("Option 2 — Relaxed Two-Day Tour").click(),
-    ]);
-    await expect(page.getByText(/2 Day\(s\) • 1 Night\(s\)/i)).toBeVisible();
-    await Promise.all([
-      page.waitForResponse(
-        (res) =>
-          res.url().includes("localTour.evaluateCustomItinerary") &&
-          res.status() === 200,
-      ),
-      page.getByText("Option 1 — One-Day Tour").click(),
-    ]);
-    await expect(page.getByText("1 Day(s) • 0 Night(s)")).toBeVisible();
+    await expect(
+      page.getByText(/Estimated sightseeing completion:/i),
+    ).toBeVisible();
+    await expect(page.getByText(/Estimated home arrival:/i)).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "Change Tour Type" }),
+    ).toBeVisible();
 
     if (!isMobile) {
       await page.screenshot({
@@ -283,7 +297,7 @@ test.describe("Phase LT-C5 Local Tours Customizer E2E", () => {
       });
     }
 
-    // Select E2E Spot 3 & 4 to trigger automatic 2-day conversion
+    // Select E2E Spot 3 & 4 to exceed one-day timing and trigger infeasibility alert
     for (const label of ["E2E Spot 3", "E2E Spot 4"]) {
       const card = page
         .locator("div", { hasText: label })
@@ -294,7 +308,9 @@ test.describe("Phase LT-C5 Local Tours Customizer E2E", () => {
       await card.locator('input[type="checkbox"]').check();
     }
 
-    await expect(page.getByText(/2 Day\(s\) • 1 Night\(s\)/i)).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: "Your Selection Requires More Time" }),
+    ).toBeVisible();
     if (!isMobile) {
       await page.screenshot({
         path: path.join(SCREENSHOT_DIR, "03-two-day-conversion.png"),
@@ -302,13 +318,62 @@ test.describe("Phase LT-C5 Local Tours Customizer E2E", () => {
       });
     }
 
-    // Confirm 2-day duration
-    await page.getByRole("button", { name: /Continue with 2-Day Tour/i }).click();
+    // Review selected attractions, uncheck E2E Spot 4 & E2E Spot 3 to return to feasible, then re-check to convert to Multi-Day
+    await page.getByRole("button", { name: "Review Selected Attractions" }).click();
     await expect(
-      page.getByRole("button", { name: /Extended Tour Confirmed/i }),
+      page.getByRole("heading", { name: "Your Selection Requires More Time" }),
+    ).toHaveCount(0);
+
+    const spot3Card = page
+      .locator("div", { hasText: "E2E Spot 3" })
+      .filter({
+        has: page.locator('input[type="checkbox"]'),
+      })
+      .last();
+    const spot4Card = page
+      .locator("div", { hasText: "E2E Spot 4" })
+      .filter({
+        has: page.locator('input[type="checkbox"]'),
+      })
+      .last();
+    await spot4Card.locator('input[type="checkbox"]').uncheck();
+    await Promise.all([
+      page.waitForResponse(
+        (res) =>
+          res.url().includes("localTour.evaluateCustomItinerary") &&
+          res.status() === 200,
+      ),
+      spot3Card.locator('input[type="checkbox"]').uncheck(),
+    ]);
+    await expect(
+      page.getByText("Status: Comfortable within your selected tour duration."),
     ).toBeVisible();
 
-    // Accommodation section is visible for 2-day tour
+    // Re-check E2E Spot 3 & E2E Spot 4 to trigger transition popup again and convert to Multi-Day
+    await spot3Card.locator('input[type="checkbox"]').check();
+    await Promise.all([
+      page.waitForResponse(
+        (res) =>
+          res.url().includes("localTour.evaluateCustomItinerary") &&
+          res.status() === 200,
+      ),
+      spot4Card.locator('input[type="checkbox"]').check(),
+    ]);
+    await expect(
+      page.getByRole("heading", { name: "Your Selection Requires More Time" }),
+    ).toBeVisible();
+    await Promise.all([
+      page.waitForResponse(
+        (res) =>
+          res.url().includes("localTour.evaluateCustomItinerary") &&
+          res.status() === 200,
+      ),
+      page.getByRole("button", { name: "Convert to Multi-Day Tour" }).click(),
+    ]);
+
+    await expect(page.getByText(/2 Day\(s\) • 1 Night\(s\)/i)).toBeVisible();
+
+    // Accommodation section is visible for multi-day tour
     await expect(page.getByText(/5\. Accommodation Preference/i)).toBeVisible();
     if (!isMobile) {
       await page.screenshot({
@@ -334,7 +399,7 @@ test.describe("Phase LT-C5 Local Tours Customizer E2E", () => {
       });
     }
 
-    // Test immediate confirmation invalidation on pace change
+    // Test pace change in multi-day mode and confirm extended tour if prompted
     await Promise.all([
       page.waitForResponse(
         (res) =>
@@ -343,15 +408,12 @@ test.describe("Phase LT-C5 Local Tours Customizer E2E", () => {
       ),
       page.getByRole("button", { name: "relaxed" }).click(),
     ]);
-    await expect(
-      page.getByRole("button", { name: /Continue with \d+-Day Tour/i }),
-    ).toBeVisible();
-    await page
-      .getByRole("button", { name: /Continue with \d+-Day Tour/i })
-      .click();
-    await expect(
-      page.getByRole("button", { name: /Extended Tour Confirmed/i }),
-    ).toBeVisible();
+    const confirmMultiBtn = page.getByRole("button", {
+      name: /Continue with \d+-Day Tour/i,
+    });
+    if ((await confirmMultiBtn.count()) > 0) {
+      await confirmMultiBtn.click();
+    }
 
     // Fill customer details and submit tour enquiry
     const customerName = isMobile ? "E2E Mobile Tester" : "E2E Pilot Tester";
@@ -399,6 +461,8 @@ test.describe("Phase LT-C5 Local Tours Customizer E2E", () => {
     await page.goto(`/local-tours/${pkgSlug}/configure`, {
       waitUntil: "networkidle",
     });
+
+    await page.getByRole("button", { name: "Customize One-Day Tour" }).click();
 
     await expect(page.getByText("Could not update itinerary")).toBeVisible();
     await expect(

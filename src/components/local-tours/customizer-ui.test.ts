@@ -86,7 +86,7 @@ describe("Phase LT-C3 Customer UI Components", () => {
 
   it("renders CustomItineraryPreview with multi-day conversion, accommodation preview, and pricing safety notice", () => {
     const mockResult: PublicFeasibilityResult = {
-      engineVersion: "lt-c6-v1",
+      engineVersion: "lt-c7-v1",
       packageId: 10,
       maxDurationDays: 5,
       feasibilityStatus: "overloaded_requires_extension",

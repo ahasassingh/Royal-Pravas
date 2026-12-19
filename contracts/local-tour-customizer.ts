@@ -136,6 +136,9 @@ export type DriverConstraints = z.infer<typeof driverConstraintsSchema>;
 
 export const DEFAULT_MAX_DURATION_DAYS = 5;
 
+export const TOUR_MODES = ["one_day", "multi_day"] as const;
+export type TourMode = (typeof TOUR_MODES)[number];
+
 export const localTourPlanningPolicySchema = z
   .object({
     comfortableDailyMinutes: z.number().int().min(120).max(840).default(480),
@@ -183,6 +186,26 @@ export const localTourPlanningPolicySchema = z
       .min(1)
       .max(12)
       .default(5),
+    oneDayPreferredSightseeingEndTime: z
+      .string()
+      .regex(TIME_24H_RE, "Preferred sightseeing end time must be HH:MM")
+      .default("16:30"),
+    oneDayLatestSightseeingEndTime: z
+      .string()
+      .regex(TIME_24H_RE, "Latest sightseeing end time must be HH:MM")
+      .default("17:00"),
+    oneDayPreferredDropoffTime: z
+      .string()
+      .regex(TIME_24H_RE, "Preferred drop-off time must be HH:MM")
+      .default("19:00"),
+    oneDayLatestDropoffTime: z
+      .string()
+      .regex(TIME_24H_RE, "Latest drop-off time must be HH:MM")
+      .default("20:00"),
+    overnightPreferredHotelArrivalTime: z
+      .string()
+      .regex(TIME_24H_RE, "Overnight hotel arrival time must be HH:MM")
+      .default("19:00"),
     recommendedAttractionsPerDay: z.number().int().min(1).max(12).default(5),
     maxAttractionsPerDay: z.number().int().min(1).max(15).default(8),
     lunchBreakMinutes: z.number().int().min(0).max(180).default(60),
@@ -216,6 +239,33 @@ export const localTourPlanningPolicySchema = z
         path: ["recommendedAttractionsPerDay"],
         message:
           "Recommended attractions per day cannot exceed maximum attractions per day.",
+      });
+    }
+    if (
+      data.oneDayPreferredSightseeingEndTime >
+      data.oneDayLatestSightseeingEndTime
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["oneDayPreferredSightseeingEndTime"],
+        message:
+          "Preferred sightseeing completion time cannot exceed latest sightseeing completion time.",
+      });
+    }
+    if (data.oneDayPreferredDropoffTime > data.oneDayLatestDropoffTime) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["oneDayPreferredDropoffTime"],
+        message:
+          "Preferred home arrival time cannot exceed latest home arrival time.",
+      });
+    }
+    if (data.oneDayLatestSightseeingEndTime > data.oneDayLatestDropoffTime) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["oneDayLatestSightseeingEndTime"],
+        message:
+          "Latest sightseeing completion time cannot exceed latest home arrival time.",
       });
     }
   });
@@ -280,6 +330,14 @@ export interface LocalTourFeasibilitySnapshot {
     | "voluntary"
     | "attraction_threshold"
     | "operational_constraint";
+  requestedTourMode?: TourMode;
+  oneDaySightseeingEndTime?: string | null;
+  oneDayLatestSightseeingDeadline?: string | null;
+  oneDayExpectedDropoffTime?: string | null;
+  oneDayLatestDropoffDeadline?: string | null;
+  oneDayTimingOverrunMinutes?: number;
+  recommendMultiDayConversion?: boolean;
+  infeasibilityReasons?: string[];
   totalVisitMinutes: number;
   totalTravelMinutes: number;
   totalBreakMinutes: number;
@@ -538,7 +596,7 @@ export const deleteIntercityTravelTimeSchema = z.object({
 // PHASE LT-C2: FEASIBILITY & DAY-WISE SCHEDULING CONTRACTS
 // =============================================================================
 
-export const SCHEDULING_ENGINE_VERSION = "lt-c6-v1" as const;
+export const SCHEDULING_ENGINE_VERSION = "lt-c7-v1" as const;
 export const DEFAULT_DESTINATION_TIMEZONE = "Asia/Kolkata" as const;
 export const MAX_CUSTOM_ATTRACTIONS_PER_SIMULATION = 40 as const;
 
@@ -705,6 +763,7 @@ export const feasibilityInputSchema = z
     seniorCitizens: z.number().int().min(0).max(50).default(0),
     travelPace: z.enum(TRAVEL_PACES).default("balanced"),
     preferOvernightStay: z.boolean().optional(),
+    tourMode: z.enum(TOUR_MODES).optional(),
     planningPolicy: localTourPlanningPolicySchema,
     zoneTravelTimes: z.array(feasibilityZoneTravelInputSchema).default([]),
     attractionTravelTimes: z
@@ -852,6 +911,14 @@ export interface FeasibilityEvaluationResult {
     | "voluntary"
     | "attraction_threshold"
     | "operational_constraint";
+  requestedTourMode?: TourMode;
+  oneDaySightseeingEndTime?: string | null;
+  oneDayLatestSightseeingDeadline?: string | null;
+  oneDayExpectedDropoffTime?: string | null;
+  oneDayLatestDropoffDeadline?: string | null;
+  oneDayTimingOverrunMinutes?: number;
+  recommendMultiDayConversion?: boolean;
+  infeasibilityReasons?: string[];
   selectedAttractionCount: number;
   scheduledAttractionCount: number;
   unscheduledAttractions: UnscheduledAttractionReason[];
@@ -901,6 +968,7 @@ export const simulateFeasibilityInputSchema = z.object({
   seniorCitizens: z.number().int().min(0).max(50).default(0),
   travelPace: z.enum(TRAVEL_PACES).default("balanced"),
   preferOvernightStay: z.boolean().optional(),
+  tourMode: z.enum(TOUR_MODES).optional(),
 });
 export type SimulateFeasibilityInput = z.infer<
   typeof simulateFeasibilityInputSchema
@@ -974,6 +1042,7 @@ export const evaluateCustomItineraryInputSchema = z
     seniorCitizens: z.number().int().min(0).max(50).default(0),
     travelPace: z.enum(TRAVEL_PACES).default("balanced"),
     preferOvernightStay: z.boolean().optional(),
+    tourMode: z.enum(TOUR_MODES).optional(),
     preferredHotelCategory: z.string().trim().max(100).nullable().optional(),
     preferredHotelZone: z.string().trim().max(120).nullable().optional(),
   })
@@ -1069,6 +1138,14 @@ export interface PublicFeasibilityResult {
     | "voluntary"
     | "attraction_threshold"
     | "operational_constraint";
+  requestedTourMode?: TourMode;
+  oneDaySightseeingEndTime?: string | null;
+  oneDayLatestSightseeingDeadline?: string | null;
+  oneDayExpectedDropoffTime?: string | null;
+  oneDayLatestDropoffDeadline?: string | null;
+  oneDayTimingOverrunMinutes?: number;
+  recommendMultiDayConversion?: boolean;
+  infeasibilityReasons?: string[];
   selectedAttractionCount: number;
   scheduledAttractionCount: number;
   unscheduledAttractions: UnscheduledAttractionReason[];
@@ -1183,6 +1260,7 @@ export const calculateCustomPriceInputSchema = z.object({
   seniorCitizens: z.number().int().min(0).max(50).default(0),
   travelPace: z.enum(TRAVEL_PACES).default("balanced"),
   preferOvernightStay: z.boolean().optional(),
+  tourMode: z.enum(TOUR_MODES).optional(),
   vehicleId: z.number().int().positive().nullable().optional(),
   accommodationArrangement: z
     .enum(ACCOMMODATION_ARRANGEMENTS)
@@ -1265,6 +1343,14 @@ export interface CustomPricingResult {
     | "voluntary"
     | "attraction_threshold"
     | "operational_constraint";
+  requestedTourMode?: TourMode;
+  oneDaySightseeingEndTime?: string | null;
+  oneDayLatestSightseeingDeadline?: string | null;
+  oneDayExpectedDropoffTime?: string | null;
+  oneDayLatestDropoffDeadline?: string | null;
+  oneDayTimingOverrunMinutes?: number;
+  recommendMultiDayConversion?: boolean;
+  infeasibilityReasons?: string[];
   vehicleId: number | null;
   vehicleName: string | null;
   vehiclePricingModel: VehiclePricingModel | null;

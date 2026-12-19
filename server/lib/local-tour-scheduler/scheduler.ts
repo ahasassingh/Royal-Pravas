@@ -1448,6 +1448,261 @@ export function evaluateLocalTourFeasibility(
   const basePickupMinute = parseTimeToMinutes(input.preferredPickupTime);
   const drv = policy.rawPolicy.driverConstraints;
 
+  // =========================================================================
+  // PART A: STRICT ONE-DAY TOUR MODE (never auto-converts to overnight!)
+  // =========================================================================
+  if (input.tourMode === "one_day") {
+    interface OneDayCandidateEval {
+      sim: DayBuildResult;
+      sightseeingEndMinute: number;
+      effectiveSightseeingDeadline: number;
+      finalDropoffMinute: number;
+      timingOverrunMinutes: number;
+      driverOk: boolean;
+      comfortOk: boolean;
+      availOk: boolean;
+      fullyFeasible: boolean;
+    }
+
+    const evalOneDay = (seq: NormalizedAttraction[]): OneDayCandidateEval => {
+      const sim = buildDaySchedule({
+        dayNumber: 1,
+        date: input.travelDate,
+        dayAttractions: seq,
+        isFirstDay: true,
+        isLastDay: true,
+        startMinute: basePickupMinute,
+        input,
+        policy,
+        travelCtx,
+      });
+
+      const finalDropoffMinute =
+        basePickupMinute + sim.day.customerDurationMinutes;
+      let lastSightIdx = -1;
+      for (let i = sim.day.blocks.length - 1; i >= 0; i--) {
+        if (sim.day.blocks[i]!.category === "sightseeing") {
+          lastSightIdx = i;
+          break;
+        }
+      }
+      const returnAndBreakMinutes =
+        lastSightIdx >= 0
+          ? sim.day.blocks
+              .slice(lastSightIdx + 1)
+              .reduce((s, b) => s + b.durationMinutes, 0)
+          : 0;
+      const sightseeingEndMinute = finalDropoffMinute - returnAndBreakMinutes;
+      const effectiveSightseeingDeadline = Math.min(
+        policy.oneDayLatestSightseeingEndMinute,
+        policy.oneDayLatestDropoffMinute - returnAndBreakMinutes,
+      );
+
+      const sightOverrun = Math.max(
+        0,
+        sightseeingEndMinute - effectiveSightseeingDeadline,
+      );
+      const dropOverrun = Math.max(
+        0,
+        finalDropoffMinute - policy.oneDayLatestDropoffMinute,
+      );
+      const timingOverrunMinutes = Math.max(sightOverrun, dropOverrun);
+
+      const driverOk =
+        !sim.singleSegmentInfeasible &&
+        sim.day.constraintValidation.withinDriverDutyLimit &&
+        sim.day.constraintValidation.withinDriverDrivingLimit &&
+        sim.day.constraintValidation.withinContinuousDrivingLimit;
+      const comfortOk =
+        input.travelPace === "fast_paced" ||
+        (sim.day.localWorkloadMinutes ?? 0) <=
+          policy.effectiveComfortLocalSightseeingMinutes;
+      const availOk = !sim.availabilityFailure;
+      const fullyFeasible =
+        availOk && driverOk && timingOverrunMinutes === 0 && comfortOk;
+
+      return {
+        sim,
+        sightseeingEndMinute,
+        effectiveSightseeingDeadline,
+        finalDropoffMinute,
+        timingOverrunMinutes,
+        driverOk,
+        comfortOk,
+        availOk,
+        fullyFeasible,
+      };
+    };
+
+    let bestOneDay = evalOneDay(candidates[0]!);
+    for (let c = 1; c < candidates.length; c++) {
+      if (bestOneDay.fullyFeasible) break;
+      const cand = evalOneDay(candidates[c]!);
+      const candScore =
+        (cand.fullyFeasible ? 0 : 1_000_000) +
+        (cand.availOk ? 0 : 100_000) +
+        (cand.driverOk ? 0 : 50_000) +
+        cand.timingOverrunMinutes * 100 +
+        cand.sim.day.travelMinutes;
+      const bestScore =
+        (bestOneDay.fullyFeasible ? 0 : 1_000_000) +
+        (bestOneDay.availOk ? 0 : 100_000) +
+        (bestOneDay.driverOk ? 0 : 50_000) +
+        bestOneDay.timingOverrunMinutes * 100 +
+        bestOneDay.sim.day.travelMinutes;
+      if (candScore < bestScore) {
+        bestOneDay = cand;
+      }
+    }
+
+    const { sim } = bestOneDay;
+    const infeasibilityReasons: string[] = [];
+    if (sim.availabilityFailure) {
+      infeasibilityReasons.push(sim.availabilityFailure.reason);
+    }
+    if (bestOneDay.finalDropoffMinute > policy.oneDayLatestDropoffMinute) {
+      infeasibilityReasons.push(
+        `Expected home arrival (${formatMinutesToTime(bestOneDay.finalDropoffMinute)}) exceeds the ${formatMinutesToTime(policy.oneDayLatestDropoffMinute)} one-day return deadline by ~${bestOneDay.finalDropoffMinute - policy.oneDayLatestDropoffMinute} mins.`,
+      );
+    } else if (
+      bestOneDay.sightseeingEndMinute > bestOneDay.effectiveSightseeingDeadline
+    ) {
+      infeasibilityReasons.push(
+        `Sightseeing finishes at ${formatMinutesToTime(bestOneDay.sightseeingEndMinute)}, exceeding the ${formatMinutesToTime(bestOneDay.effectiveSightseeingDeadline)} window needed for a comfortable return.`,
+      );
+    }
+    if (!bestOneDay.driverOk) {
+      infeasibilityReasons.push(
+        "Driver rest and duty safety limits would be exceeded for a single-day round trip.",
+      );
+    }
+    if (!bestOneDay.comfortOk && infeasibilityReasons.length === 0) {
+      infeasibilityReasons.push(
+        "Daily sightseeing and travel duration exceeds comfortable one-day pacing.",
+      );
+    }
+
+    const agencyVerificationRequired =
+      sim.missingTravelCount > 0 ||
+      sim.lowConfidenceCount > 0 ||
+      normalizedSelected.some((a) => a.openingHoursMode === "unknown");
+
+    const estimationConfidence: EstimationConfidence =
+      sim.missingTravelCount > 0
+        ? "low"
+        : sim.lowConfidenceCount > 0
+          ? "medium"
+          : "high";
+
+    let feasibilityStatus: FeasibilityStatus = "comfortable";
+    if (sim.availabilityFailure || sim.singleSegmentInfeasible) {
+      feasibilityStatus = "infeasible";
+    } else if (
+      !bestOneDay.driverOk ||
+      bestOneDay.timingOverrunMinutes > 0 ||
+      !bestOneDay.comfortOk
+    ) {
+      feasibilityStatus = "overloaded_requires_extension";
+    } else if (agencyVerificationRequired) {
+      feasibilityStatus = "requires_agency_verification";
+    }
+
+    const oneDayWarnings: FeasibilityWarning[] = sim.day.warnings.map((w) => ({
+      code: w.toLowerCase().includes("missing")
+        ? "missing_travel_estimate"
+        : "day_advisory",
+      severity: "warning",
+      message: w,
+      dayNumber: 1,
+    }));
+
+    const unscheduledOneDay: UnscheduledAttractionReason[] =
+      sim.availabilityFailure
+        ? [
+            {
+              attractionId: sim.availabilityFailure.attractionId,
+              name:
+                normalizedSelected.find(
+                  (a) => a.attractionId === sim.availabilityFailure!.attractionId,
+                )?.name ?? "Selected attraction",
+              isMustVisit: false,
+              reasonCode:
+                sim.availabilityFailure.reasonCode === "closed_on_day"
+                  ? "closed_on_all_candidate_days"
+                  : "opening_window_conflict",
+              reason: sim.availabilityFailure.reason,
+            },
+          ]
+        : [];
+
+    const oneDayFingerprint = computeFeasibilityFingerprint({
+      input,
+      resolvedPolicy: policy,
+      proposedDays: [sim.day],
+      recommendedDays: 1,
+      overnightNights: 0,
+    });
+
+    return {
+      engineVersion: SCHEDULING_ENGINE_VERSION,
+      feasibilityStatus,
+      recommendedDays: 1,
+      overnightNights: 0,
+      autoRecommendedDays: 1,
+      minimumFeasibleDays: bestOneDay.fullyFeasible ? 1 : 2,
+      canUpgradeToTwoDays: policy.maxDurationDays >= 2,
+      exceedsOneDayAttractionThreshold: false,
+      overnightSelectionReason: "not_required",
+      requestedTourMode: "one_day",
+      oneDaySightseeingEndTime: formatMinutesToTime(
+        bestOneDay.sightseeingEndMinute,
+      ),
+      oneDayLatestSightseeingDeadline: formatMinutesToTime(
+        bestOneDay.effectiveSightseeingDeadline,
+      ),
+      oneDayExpectedDropoffTime: formatMinutesToTime(
+        bestOneDay.finalDropoffMinute,
+      ),
+      oneDayLatestDropoffDeadline: formatMinutesToTime(
+        policy.oneDayLatestDropoffMinute,
+      ),
+      oneDayTimingOverrunMinutes: bestOneDay.timingOverrunMinutes,
+      recommendMultiDayConversion: !bestOneDay.fullyFeasible,
+      infeasibilityReasons,
+      selectedAttractionCount: input.selectedAttractionIds.length,
+      scheduledAttractionCount: sim.availabilityFailure
+        ? Math.max(0, sim.day.attractionCount - 1)
+        : sim.day.attractionCount,
+      unscheduledAttractions: unscheduledOneDay,
+      totalVisitMinutes: sim.day.visitMinutes,
+      totalTravelMinutes: sim.day.travelMinutes,
+      totalBreakMinutes: sim.day.breakMinutes,
+      totalCustomerDurationMinutes: sim.day.customerDurationMinutes,
+      totalDriverDutyMinutes: sim.day.driverDutyMinutes,
+      totalDriverDrivingMinutes: sim.day.driverDrivingMinutes,
+      requiresAdditionalDriver:
+        drv.requireAdditionalDriverOnExceed &&
+        sim.day.driverDutyMinutes > drv.additionalDriverThresholdMinutes,
+      estimationConfidence,
+      agencyVerificationRequired,
+      reasonsForAdditionalDays: infeasibilityReasons,
+      warnings: oneDayWarnings,
+      resolvedPlanningPolicy: {
+        ...policy.rawPolicy,
+        maxDurationDays: policy.maxDurationDays,
+        effectiveComfortDailyMinutes: policy.effectiveComfortDailyMinutes,
+        effectiveMaxDailyMinutes: policy.effectiveMaxDailyMinutes,
+        effectiveRecommendedAttractionsPerDay:
+          policy.effectiveRecommendedAttractionsPerDay,
+        effectiveMaxAttractionsPerDay: policy.effectiveMaxAttractionsPerDay,
+        comfortAdjustmentNotes: policy.comfortAdjustmentNotes,
+      },
+      proposedDays: [sim.day],
+      itineraryFingerprint: oneDayFingerprint,
+      executionTimeMs: Math.round((performance.now() - startedAt) * 100) / 100,
+    };
+  }
+
   let bestPacked = packAttractionsForSequence({
     ordered: candidates[0]!,
     input,
@@ -1490,7 +1745,9 @@ export function evaluateLocalTourFeasibility(
   } = bestPacked;
 
   const exceedsOneDayAttractionThreshold =
-    normalizedSelected.length > policy.standardOneDayAttractionThreshold;
+    input.tourMode === "multi_day"
+      ? false
+      : normalizedSelected.length > policy.standardOneDayAttractionThreshold;
 
   const baseDaysCount =
     dayBuckets.length === 1 &&
@@ -1500,7 +1757,7 @@ export function evaluateLocalTourFeasibility(
       : dayBuckets.length;
 
   const minimumFeasibleDays =
-    exceedsOneDayAttractionThreshold &&
+    (exceedsOneDayAttractionThreshold || input.tourMode === "multi_day") &&
     baseDaysCount === 1 &&
     policy.maxDurationDays >= 2
       ? 2
@@ -1520,7 +1777,9 @@ export function evaluateLocalTourFeasibility(
     dayBuckets.length === 1 &&
     !requiresOvernightReturnDay &&
     policy.maxDurationDays >= 2 &&
-    (exceedsOneDayAttractionThreshold || input.preferOvernightStay === true)
+    (exceedsOneDayAttractionThreshold ||
+      input.preferOvernightStay === true ||
+      input.tourMode === "multi_day")
   ) {
     const singleDayList = dayBuckets[0]!;
     if (singleDayList.length >= 2) {
@@ -1762,6 +2021,9 @@ export function evaluateLocalTourFeasibility(
     canUpgradeToTwoDays,
     exceedsOneDayAttractionThreshold,
     overnightSelectionReason,
+    requestedTourMode: input.tourMode,
+    recommendMultiDayConversion: false,
+    infeasibilityReasons: [],
     selectedAttractionCount: input.selectedAttractionIds.length,
     scheduledAttractionCount,
     unscheduledAttractions,

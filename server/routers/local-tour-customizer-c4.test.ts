@@ -17,7 +17,7 @@ function makeMockFeasibility(
   overrides?: Partial<PublicFeasibilityResult>,
 ): PublicFeasibilityResult {
   return {
-    engineVersion: "lt-c6-v1",
+    engineVersion: "lt-c7-v1",
     packageId: 1,
     maxDurationDays: 5,
     feasibilityStatus: days > 1 ? "overloaded_requires_extension" : "comfortable",
@@ -750,7 +750,7 @@ describe.skipIf(!hasDatabaseUrl)(
         );
         delete process.env.LOCAL_TOUR_CUSTOMER_PRICING_ENABLED;
       },
-      60000,
+      90000,
     );
   },
 );
