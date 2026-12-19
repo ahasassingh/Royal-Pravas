@@ -68,6 +68,8 @@ interface CustomLocalTourConfiguratorProps {
       pricingType: string;
       isOptional: boolean;
     }>;
+    oneDaySupported?: boolean;
+    oneDayDisabledReason?: string | null;
   };
 }
 
@@ -479,7 +481,6 @@ export default function CustomLocalTourConfigurator({
     preferredHotelCategory,
     preferredHotelId,
     preferredHotelZone,
-    tourMode,
     result,
     roomsRequested,
     selectedAddonIds,
@@ -621,12 +622,23 @@ export default function CustomLocalTourConfigurator({
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
           {/* Option A — One-Day Tour */}
-          <div className="bg-[#2B2D42]/40 border border-[#F7FFF7]/15 hover:border-[#FFD60A]/60 rounded-3xl p-6 flex flex-col justify-between gap-5 transition-colors">
+          <div
+            className={`bg-[#2B2D42]/40 border rounded-3xl p-6 flex flex-col justify-between gap-5 transition-colors ${
+              pkg.oneDaySupported === false
+                ? "border-[#F7FFF7]/10 opacity-75"
+                : "border-[#F7FFF7]/15 hover:border-[#FFD60A]/60"
+            }`}
+          >
             <div className="space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-[#FFD60A]/15 text-[#FFD60A]">
                   1 Day / 0 Nights
                 </span>
+                {pkg.oneDaySupported === false && (
+                  <span className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-amber-500/20 text-amber-200 border border-amber-400/30">
+                    Multi-Day Required
+                  </span>
+                )}
               </div>
               <h2 className="font-display font-bold text-xl text-[#F7FFF7]">
                 One-Day Tour
@@ -643,13 +655,22 @@ export default function CustomLocalTourConfigurator({
                 <li>• Expected home return by approximately 7:00–8:00 PM</li>
                 <li>• Comfortable travelling and sightseeing schedule</li>
               </ul>
+              {pkg.oneDaySupported === false && (
+                <div className="rounded-xl border border-amber-400/35 bg-amber-500/10 p-3 text-xs text-amber-200 leading-relaxed">
+                  {pkg.oneDayDisabledReason ||
+                    "One-Day Tour is not practical for this route from your departure city. Please select Multi-Day Tour."}
+                </div>
+              )}
             </div>
             <button
               type="button"
+              disabled={pkg.oneDaySupported === false}
               onClick={() => handleSelectTourMode("one_day")}
-              className="w-full py-3 px-4 rounded-xl bg-[#FFD60A] text-[#001233] font-bold text-sm hover:bg-[#FFD60A]/90 transition-colors"
+              className="w-full py-3 px-4 rounded-xl bg-[#FFD60A] text-[#001233] font-bold text-sm hover:bg-[#FFD60A]/90 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
             >
-              Customize One-Day Tour
+              {pkg.oneDaySupported === false
+                ? "One-Day Tour Unavailable"
+                : "Customize One-Day Tour"}
             </button>
           </div>
 

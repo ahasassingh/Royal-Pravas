@@ -314,6 +314,8 @@ export default function LocalTourConfigure() {
               departureCity: pkg.departureCity,
               destination: pkg.destination,
               maxDurationDays: pkg.maxDurationDays ?? 5,
+              oneDaySupported: pkg.oneDaySupported ?? true,
+              oneDayDisabledReason: pkg.oneDayDisabledReason ?? null,
               customizableAttractions: pkg.customizableAttractions ?? [],
               customizableHotels: pkg.customizableHotels ?? [],
               vehicles: availableVehicles,

@@ -310,6 +310,11 @@ export default function LocalToursHome() {
                         <div className="absolute top-4 left-4 bg-[#001233]/85 border border-[#F7FFF7]/15 text-[#F7FFF7] px-3 py-1 rounded-full text-xs font-body">
                           From {pkg.departureCity}
                         </div>
+                        {pkg.isCustomizable && (
+                          <div className="absolute top-4 right-4 bg-[#FFD60A]/90 text-[#001233] px-3 py-1 rounded-full text-[11px] font-bold">
+                            Customizable Tour
+                          </div>
+                        )}
                       </Link>
 
                       <div className="flex-1 p-6 flex flex-col justify-between space-y-5">
@@ -352,7 +357,11 @@ export default function LocalToursHome() {
 
                         <div className="pt-4 border-t border-[#F7FFF7]/10 flex items-center justify-between gap-3">
                           <div>
-                            {vehicleQuery?.isLoading ? (
+                            {pkg.isCustomizable ? (
+                              <span className="text-xs text-[#CED0CE]/80">
+                                Personalized quotation
+                              </span>
+                            ) : vehicleQuery?.isLoading ? (
                               <span className="text-xs text-[#CED0CE]/60">
                                 Checking vehicles...
                               </span>
@@ -372,13 +381,23 @@ export default function LocalToursHome() {
                             )}
                           </div>
 
-                          <Link
-                            to={`/local-tours/${pkg.slug}`}
-                            className="inline-flex items-center gap-1.5 text-sm font-body font-semibold text-[#FFD60A] hover:gap-2.5 transition-all"
-                          >
-                            View Details
-                            <ArrowRight className="w-4 h-4" />
-                          </Link>
+                          <div className="flex items-center gap-3">
+                            {pkg.isCustomizable && (
+                              <Link
+                                to={`/local-tours/${pkg.slug}/configure`}
+                                className="inline-flex items-center gap-1.5 text-xs font-body font-bold bg-[#FFD60A] text-[#001233] hover:bg-[#e6c109] px-3 py-1.5 rounded-lg transition-colors"
+                              >
+                                Configure Your Trip
+                              </Link>
+                            )}
+                            <Link
+                              to={`/local-tours/${pkg.slug}`}
+                              className="inline-flex items-center gap-1.5 text-sm font-body font-semibold text-[#FFD60A] hover:gap-2.5 transition-all"
+                            >
+                              View Details
+                              <ArrowRight className="w-4 h-4" />
+                            </Link>
+                          </div>
                         </div>
                       </div>
                     </article>

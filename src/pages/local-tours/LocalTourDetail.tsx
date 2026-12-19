@@ -151,7 +151,7 @@ export default function LocalTourDetail() {
                   {pkg.isCustomizable && (
                     <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#FFD60A]/15 border border-[#FFD60A]/40 text-[#FFD60A]">
                       <Sparkles className="w-3 h-3" />
-                      Customizable Attractions
+                      Customizable Tour
                     </span>
                   )}
                 </div>
@@ -175,7 +175,7 @@ export default function LocalTourDetail() {
                   to={`/local-tours/${pkg.slug}/configure`}
                   className="inline-flex items-center justify-center gap-2 bg-[#FFD60A] text-[#001233] hover:bg-[#e6c109] font-body font-semibold text-sm px-7 py-3.5 rounded-full shadow-lg transition-transform hover:scale-[1.02]"
                 >
-                  Configure This Trip
+                  {pkg.isCustomizable ? "Configure Your Trip" : "Configure This Trip"}
                   <ArrowRight className="w-4 h-4" />
                 </Link>
               </div>
@@ -755,7 +755,12 @@ export default function LocalTourDetail() {
                 )}
               </div>
 
-              {startingPricePaise !== null ? (
+              {pkg.isCustomizable && !pkg.customerPricingEnabled ? (
+                <p className="text-xs text-[#CED0CE]">
+                  Personalized quotation provided after reviewing your selected
+                  attractions, vehicle, and travel dates.
+                </p>
+              ) : startingPricePaise !== null ? (
                 <div className="space-y-1">
                   <p className="text-xs text-[#CED0CE]">
                     Listed vehicle options starting from
@@ -780,7 +785,7 @@ export default function LocalTourDetail() {
                 className="w-full bg-[#FFD60A] text-[#001233] hover:bg-[#e6c109] font-body font-semibold text-sm py-3.5 px-6 rounded-xl inline-flex items-center justify-center gap-2 transition-colors"
               >
                 <Calendar className="w-4 h-4" />
-                Configure Trip
+                {pkg.isCustomizable ? "Configure Your Trip" : "Configure Trip"}
               </Link>
             </div>
           </aside>

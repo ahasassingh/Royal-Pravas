@@ -251,6 +251,7 @@ export const localTourPublicProcedures = {
           cancellationPolicy: schema.localTourPackages.cancellationPolicy,
           isCustomizable: schema.localTourPackages.isCustomizable,
           maxDurationDays: schema.localTourPackages.maxDurationDays,
+          planningPolicy: schema.localTourPackages.planningPolicy,
         })
         .from(schema.localTourPackages)
         .where(
@@ -471,9 +472,14 @@ export const localTourPublicProcedures = {
 
       const customerPricingEnabled = isLocalTourCustomerPricingEnabled();
       const hideCustomPricing = pkg.isCustomizable && !customerPricingEnabled;
+      const parsedPolicy = mergeWithDefaultPlanningPolicy(pkg.planningPolicy);
+      const publicPkg = { ...pkg };
+      delete (publicPkg as { planningPolicy?: unknown }).planningPolicy;
 
       return {
-        ...pkg,
+        ...publicPkg,
+        oneDaySupported: parsedPolicy.oneDaySupported,
+        oneDayDisabledReason: parsedPolicy.oneDayDisabledReason ?? null,
         customerPricingEnabled,
         itineraryDays: days.map((day) => ({
           ...day,

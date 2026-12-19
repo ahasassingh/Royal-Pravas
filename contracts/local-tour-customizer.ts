@@ -213,6 +213,8 @@ export const localTourPlanningPolicySchema = z
     trafficBufferPercent: z.number().int().min(0).max(100).default(20),
     defaultTravelPace: z.enum(TRAVEL_PACES).default("balanced"),
     requireOvernightHotel: z.boolean().default(true),
+    oneDaySupported: z.boolean().default(true),
+    oneDayDisabledReason: z.string().trim().max(400).nullable().optional(),
     driverConstraints: driverConstraintsSchema.default({
       maxDriverDutyMinutes: 660,
       maxDrivingMinutes: 480,

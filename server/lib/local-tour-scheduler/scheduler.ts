@@ -1594,8 +1594,9 @@ export function evaluateLocalTourFeasibility(
           ? "medium"
           : "high";
 
+    const oneDayDisabled = policy.rawPolicy.oneDaySupported === false;
     let feasibilityStatus: FeasibilityStatus = "comfortable";
-    if (sim.availabilityFailure || sim.singleSegmentInfeasible) {
+    if (oneDayDisabled || sim.availabilityFailure || sim.singleSegmentInfeasible) {
       feasibilityStatus = "infeasible";
     } else if (
       !bestOneDay.driverOk ||
@@ -1605,6 +1606,12 @@ export function evaluateLocalTourFeasibility(
       feasibilityStatus = "overloaded_requires_extension";
     } else if (agencyVerificationRequired) {
       feasibilityStatus = "requires_agency_verification";
+    }
+    if (oneDayDisabled) {
+      infeasibilityReasons.unshift(
+        policy.rawPolicy.oneDayDisabledReason?.trim() ||
+          "One-Day Tour is not supported for this route; please select Multi-Day Tour.",
+      );
     }
 
     const oneDayWarnings: FeasibilityWarning[] = sim.day.warnings.map((w) => ({
@@ -1649,7 +1656,7 @@ export function evaluateLocalTourFeasibility(
       recommendedDays: 1,
       overnightNights: 0,
       autoRecommendedDays: 1,
-      minimumFeasibleDays: bestOneDay.fullyFeasible ? 1 : 2,
+      minimumFeasibleDays: !oneDayDisabled && bestOneDay.fullyFeasible ? 1 : 2,
       canUpgradeToTwoDays: policy.maxDurationDays >= 2,
       exceedsOneDayAttractionThreshold: false,
       overnightSelectionReason: "not_required",
@@ -1667,7 +1674,7 @@ export function evaluateLocalTourFeasibility(
         policy.oneDayLatestDropoffMinute,
       ),
       oneDayTimingOverrunMinutes: bestOneDay.timingOverrunMinutes,
-      recommendMultiDayConversion: !bestOneDay.fullyFeasible,
+      recommendMultiDayConversion: oneDayDisabled || !bestOneDay.fullyFeasible,
       infeasibilityReasons,
       selectedAttractionCount: input.selectedAttractionIds.length,
       scheduledAttractionCount: sim.availabilityFailure
