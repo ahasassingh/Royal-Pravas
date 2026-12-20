@@ -44,8 +44,9 @@ export const listPublicPackagesInput = z
     limit: z.number().int().min(1).max(50).default(12),
     departureCity: z.string().trim().min(1).max(120).optional(),
     search: z.string().trim().min(1).max(200).optional(),
+    packageType: z.enum(["all", "fixed", "customizable"]).default("all"),
   })
-  .default({ page: 1, limit: 12 });
+  .default({ page: 1, limit: 12, packageType: "all" });
 
 export const getBySlugInput = z.object({
   slug: z.string().trim().min(1).max(255),

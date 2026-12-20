@@ -26,11 +26,14 @@ import {
   getStartingVehiclePricePaise,
 } from "./utils";
 
-const PAGE_LIMIT = 9;
+const PAGE_LIMIT = 18;
 
 export default function LocalToursHome() {
   const utils = trpc.useUtils();
   const [departureCity, setDepartureCity] = useState("");
+  const [packageType, setPackageType] = useState<
+    "all" | "fixed" | "customizable"
+  >("all");
   const [searchInput, setSearchInput] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [page, setPage] = useState(1);
@@ -57,6 +60,7 @@ export default function LocalToursHome() {
     limit: PAGE_LIMIT,
     departureCity: departureCity || undefined,
     search: debouncedSearch || undefined,
+    packageType,
   });
 
   const packages = packagePage?.items ?? [];
@@ -77,6 +81,7 @@ export default function LocalToursHome() {
 
   const handleClearFilters = () => {
     setDepartureCity("");
+    setPackageType("all");
     setSearchInput("");
     setDebouncedSearch("");
     setPage(1);
@@ -194,9 +199,33 @@ export default function LocalToursHome() {
         className="flex-1 px-6 md:px-12 pb-20 pt-4"
       >
         <div className="max-w-6xl mx-auto space-y-8">
-          {/* City Filter Chips + Result Meta */}
+          {/* Tour Type + City Filter Chips + Result Meta */}
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-[#F7FFF7]/10 pb-5">
             <div className="flex flex-wrap items-center gap-2">
+              {(
+                [
+                  { id: "all", label: "All Tours" },
+                  { id: "fixed", label: "Fixed Tours" },
+                  { id: "customizable", label: "Customizable Tours" },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => {
+                    setPackageType(tab.id);
+                    setPage(1);
+                  }}
+                  className={`px-4 py-1.5 rounded-full text-xs font-body font-semibold transition-colors border ${
+                    packageType === tab.id
+                      ? "bg-[#FFD60A] text-[#001233] border-[#FFD60A]"
+                      : "bg-[#2B2D42]/45 text-[#F7FFF7] border-[#F7FFF7]/15 hover:border-[#FFD60A]/50"
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+              <span className="h-4 w-px bg-[#F7FFF7]/15 mx-1 hidden sm:inline-block" />
               <button
                 type="button"
                 onClick={() => handleSelectCity("")}
@@ -341,16 +370,25 @@ export default function LocalToursHome() {
                           <div className="flex flex-wrap items-center gap-4 text-xs text-[#CED0CE] pt-1">
                             <span className="inline-flex items-center gap-1.5">
                               <Clock className="w-3.5 h-3.5 text-[#FFD60A]" />
-                              {formatDuration(
-                                pkg.durationDays,
-                                pkg.durationNights,
-                              )}
+                              {pkg.isCustomizable
+                                ? "Flexible Duration"
+                                : formatDuration(
+                                    pkg.durationDays,
+                                    pkg.durationNights,
+                                  )}
                             </span>
-                            {formatDistanceKm(pkg.totalDistanceKm) && (
+                            {pkg.isCustomizable ? (
                               <span className="inline-flex items-center gap-1.5">
-                                <Route className="w-3.5 h-3.5 text-[#FFD60A]" />
-                                {formatDistanceKm(pkg.totalDistanceKm)}
+                                <Compass className="w-3.5 h-3.5 text-[#FFD60A]" />
+                                {pkg.attractionCount} Attractions
                               </span>
+                            ) : (
+                              formatDistanceKm(pkg.totalDistanceKm) && (
+                                <span className="inline-flex items-center gap-1.5">
+                                  <Route className="w-3.5 h-3.5 text-[#FFD60A]" />
+                                  {formatDistanceKm(pkg.totalDistanceKm)}
+                                </span>
+                              )
                             )}
                           </div>
                         </div>

@@ -262,6 +262,99 @@ function buildDaySchedule(params: {
     };
   }
 
+  const pushIntercityLeg = (params: {
+    title: string;
+    mins: number;
+    fromZone: string;
+    toZone: string;
+    source: ReturnType<typeof resolveIntercityTravelTime>["source"];
+    isMissing: boolean;
+    note: string | null;
+  }) => {
+    if (
+      params.mins > drv.continuousDrivingLimitMinutes &&
+      params.mins <= drv.maxDrivingMinutes &&
+      drv.requiredDriverRestMinutes > 0
+    ) {
+      const leg1 = Math.ceil(params.mins / 2);
+      const leg2 = params.mins - leg1;
+      pushBlock({
+        category: "intercity_travel",
+        title: `${params.title} (Part 1)`,
+        startMinute: cursor,
+        endMinute: cursor + leg1,
+        durationMinutes: leg1,
+        attractionId: null,
+        fromZone: params.fromZone,
+        toZone: params.toZone,
+        travelEstimateSource: params.source,
+        travelEstimateMissing: params.isMissing,
+        driverDrivingMinutes: leg1,
+        driverDutyMinutes: leg1,
+        isQualifyingDriverRest: false,
+        notes: params.note,
+      });
+      cursor += leg1;
+      pushBlock({
+        category: "rest_break",
+        title: "Mid-Way Highway Rest & Refreshment Break",
+        startMinute: cursor,
+        endMinute: cursor + drv.requiredDriverRestMinutes,
+        durationMinutes: drv.requiredDriverRestMinutes,
+        attractionId: null,
+        fromZone: params.fromZone,
+        toZone: params.toZone,
+        travelEstimateSource: null,
+        travelEstimateMissing: false,
+        driverDrivingMinutes: 0,
+        driverDutyMinutes: drv.requiredDriverRestMinutes,
+        isQualifyingDriverRest: true,
+        notes:
+          "Mandatory driver rest break to keep continuous driving within 4h limit.",
+      });
+      cursor += drv.requiredDriverRestMinutes;
+      continuousDrivingSinceRest = 0;
+      pushBlock({
+        category: "intercity_travel",
+        title: `${params.title} (Part 2)`,
+        startMinute: cursor,
+        endMinute: cursor + leg2,
+        durationMinutes: leg2,
+        attractionId: null,
+        fromZone: params.fromZone,
+        toZone: params.toZone,
+        travelEstimateSource: params.source,
+        travelEstimateMissing: params.isMissing,
+        driverDrivingMinutes: leg2,
+        driverDutyMinutes: leg2,
+        isQualifyingDriverRest: false,
+        notes: params.note,
+      });
+      cursor += leg2;
+      continuousDrivingSinceRest += leg2;
+      return;
+    }
+
+    pushBlock({
+      category: "intercity_travel",
+      title: params.title,
+      startMinute: cursor,
+      endMinute: cursor + params.mins,
+      durationMinutes: params.mins,
+      attractionId: null,
+      fromZone: params.fromZone,
+      toZone: params.toZone,
+      travelEstimateSource: params.source,
+      travelEstimateMissing: params.isMissing,
+      driverDrivingMinutes: params.mins,
+      driverDutyMinutes: params.mins,
+      isQualifyingDriverRest: false,
+      notes: params.note,
+    });
+    cursor += params.mins;
+    continuousDrivingSinceRest += params.mins;
+  };
+
   // 1. Start-of-day pickup / intercity / hotel checkout
   if (isFirstDay) {
     pushBlock({
@@ -288,98 +381,6 @@ function buildDaySchedule(params: {
       entryZoneKey: firstAttr.zoneKey,
       direction: "outbound",
     });
-
-    const pushIntercityLeg = (params: {
-      title: string;
-      mins: number;
-      fromZone: string;
-      toZone: string;
-      source: typeof outbound.source;
-      isMissing: boolean;
-      note: string | null;
-    }) => {
-      if (
-        params.mins > drv.continuousDrivingLimitMinutes &&
-        params.mins <= drv.maxDrivingMinutes &&
-        drv.requiredDriverRestMinutes > 0
-      ) {
-        const leg1 = Math.ceil(params.mins / 2);
-        const leg2 = params.mins - leg1;
-        pushBlock({
-          category: "intercity_travel",
-          title: `${params.title} (Part 1)`,
-          startMinute: cursor,
-          endMinute: cursor + leg1,
-          durationMinutes: leg1,
-          attractionId: null,
-          fromZone: params.fromZone,
-          toZone: params.toZone,
-          travelEstimateSource: params.source,
-          travelEstimateMissing: params.isMissing,
-          driverDrivingMinutes: leg1,
-          driverDutyMinutes: leg1,
-          isQualifyingDriverRest: false,
-          notes: params.note,
-        });
-        cursor += leg1;
-        pushBlock({
-          category: "rest_break",
-          title: "Mid-Way Highway Rest & Refreshment Break",
-          startMinute: cursor,
-          endMinute: cursor + drv.requiredDriverRestMinutes,
-          durationMinutes: drv.requiredDriverRestMinutes,
-          attractionId: null,
-          fromZone: params.fromZone,
-          toZone: params.toZone,
-          travelEstimateSource: null,
-          travelEstimateMissing: false,
-          driverDrivingMinutes: 0,
-          driverDutyMinutes: drv.requiredDriverRestMinutes,
-          isQualifyingDriverRest: true,
-          notes: "Mandatory driver rest break to keep continuous driving within 4h limit.",
-        });
-        cursor += drv.requiredDriverRestMinutes;
-        continuousDrivingSinceRest = 0;
-        pushBlock({
-          category: "intercity_travel",
-          title: `${params.title} (Part 2)`,
-          startMinute: cursor,
-          endMinute: cursor + leg2,
-          durationMinutes: leg2,
-          attractionId: null,
-          fromZone: params.fromZone,
-          toZone: params.toZone,
-          travelEstimateSource: params.source,
-          travelEstimateMissing: params.isMissing,
-          driverDrivingMinutes: leg2,
-          driverDutyMinutes: leg2,
-          isQualifyingDriverRest: false,
-          notes: params.note,
-        });
-        cursor += leg2;
-        continuousDrivingSinceRest += leg2;
-        return;
-      }
-
-      pushBlock({
-        category: "intercity_travel",
-        title: params.title,
-        startMinute: cursor,
-        endMinute: cursor + params.mins,
-        durationMinutes: params.mins,
-        attractionId: null,
-        fromZone: params.fromZone,
-        toZone: params.toZone,
-        travelEstimateSource: params.source,
-        travelEstimateMissing: params.isMissing,
-        driverDrivingMinutes: params.mins,
-        driverDutyMinutes: params.mins,
-        isQualifyingDriverRest: false,
-        notes: params.note,
-      });
-      cursor += params.mins;
-      continuousDrivingSinceRest += params.mins;
-    };
 
     if (outbound.isIntercity) {
       const mins = outbound.estimatedMinutes ?? 0;
@@ -865,23 +866,15 @@ function buildDaySchedule(params: {
         lowConfidenceCount++;
       }
       if (mins > 0 || ret.isMissing) {
-        pushBlock({
-          category: "intercity_travel",
+        pushIntercityLeg({
           title: `Intercity return: ${input.destination} to ${input.dropCity}`,
-          startMinute: cursor,
-          endMinute: cursor + mins,
-          durationMinutes: mins,
-          attractionId: null,
+          mins,
           fromZone: lastAttr.zone,
           toZone: input.dropCity,
-          travelEstimateSource: ret.source,
-          travelEstimateMissing: ret.isMissing,
-          driverDrivingMinutes: mins,
-          driverDutyMinutes: mins,
-          isQualifyingDriverRest: false,
-          notes: ret.note,
+          source: ret.source,
+          isMissing: ret.isMissing,
+          note: ret.note,
         });
-        cursor += mins;
       }
     } else {
       const toDrop = resolveLocalTravelTime(travelCtx, {

@@ -216,6 +216,12 @@ export const localTourPublicProcedures = {
         );
       }
 
+      if (input.packageType === "fixed") {
+        conditions.push(eq(schema.localTourPackages.isCustomizable, false));
+      } else if (input.packageType === "customizable") {
+        conditions.push(eq(schema.localTourPackages.isCustomizable, true));
+      }
+
       if (input.search) {
         const pattern = `%${escapeIlikePattern(input.search)}%`;
         const searchCond = or(
@@ -246,6 +252,7 @@ export const localTourPublicProcedures = {
             heroImage: schema.localTourPackages.heroImage,
             isCustomizable: schema.localTourPackages.isCustomizable,
             maxDurationDays: schema.localTourPackages.maxDurationDays,
+            planningPolicy: schema.localTourPackages.planningPolicy,
             createdAt: schema.localTourPackages.createdAt,
           })
           .from(schema.localTourPackages)
@@ -265,8 +272,47 @@ export const localTourPublicProcedures = {
       const total = countRows[0]?.count ?? 0;
       const totalPages = Math.max(1, Math.ceil(total / input.limit));
 
+      const customIds = items.filter((p) => p.isCustomizable).map((p) => p.id);
+      const attrCountByPkg = new Map<number, number>();
+      if (customIds.length > 0) {
+        const attrCounts = await db
+          .select({
+            packageId: schema.localTourPackageAttractions.packageId,
+            count: sql<number>`count(*)::int`,
+          })
+          .from(schema.localTourPackageAttractions)
+          .innerJoin(
+            schema.localTourAttractions,
+            eq(
+              schema.localTourPackageAttractions.attractionId,
+              schema.localTourAttractions.id,
+            ),
+          )
+          .where(
+            and(
+              inArray(schema.localTourPackageAttractions.packageId, customIds),
+              eq(schema.localTourAttractions.isActive, true),
+            ),
+          )
+          .groupBy(schema.localTourPackageAttractions.packageId);
+        for (const row of attrCounts) {
+          attrCountByPkg.set(row.packageId, row.count);
+        }
+      }
+
+      const enrichedItems = items.map((p) => {
+        const parsed = mergeWithDefaultPlanningPolicy(p.planningPolicy);
+        const rest = { ...p };
+        delete (rest as { planningPolicy?: unknown }).planningPolicy;
+        return {
+          ...rest,
+          attractionCount: attrCountByPkg.get(p.id) ?? 0,
+          oneDaySupported: parsed.oneDaySupported,
+        };
+      });
+
       return {
-        items,
+        items: enrichedItems,
         total,
         page: input.page,
         limit: input.limit,

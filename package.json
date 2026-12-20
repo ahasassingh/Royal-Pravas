@@ -19,7 +19,8 @@
     "db:push": "drizzle-kit push",
     "db:seed:local-tours": "esbuild db/seed-local-tours.ts --bundle --platform=node --format=esm --packages=external --outfile=node_modules/.tmp/seed-local-tours.mjs && node node_modules/.tmp/seed-local-tours.mjs",
     "db:import:mumbai-pilot": "tsx db/import-mumbai-pilot.ts",
-    "db:import:local-tours": "tsx scripts/import-local-tour-catalogues.ts"
+    "db:import:local-tours": "tsx scripts/import-local-tour-catalogues.ts",
+    "db:publish:custom-local-tours": "tsx scripts/publish-custom-local-tours.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.965.0",

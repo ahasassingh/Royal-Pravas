@@ -59,12 +59,18 @@ test.describe("All 7 Local Tour Destinations Parameterized E2E", () => {
 
       const defaultSet = new Set(cat.defaultSelectedNames);
       const mustSet = new Set(cat.mustIncludeNames ?? []);
-      if (attrs.length > 0) {
+      const attrOrder = new Map(
+        cat.attractions.map((a, idx) => [a.name, idx + 1]),
+      );
+      const sortedAttrs = [...attrs].sort(
+        (a, b) => (attrOrder.get(a.name) ?? 999) - (attrOrder.get(b.name) ?? 999),
+      );
+      if (sortedAttrs.length > 0) {
         await db.insert(schema.localTourPackageAttractions).values(
-          attrs.map((a, idx) => ({
+          sortedAttrs.map((a, idx) => ({
             packageId: pkg.id,
             attractionId: a.id,
-            displayOrder: idx + 1,
+            displayOrder: attrOrder.get(a.name) ?? idx + 1,
             isDefaultSelected: defaultSet.has(a.name),
             selectionRules: mustSet.has(a.name)
               ? { mustIncludeByDefault: true }
@@ -133,13 +139,28 @@ test.describe("All 7 Local Tour Destinations Parameterized E2E", () => {
         page.getByRole("button", { name: "Customize Multi-Day Tour" }).click(),
       ]);
 
+      if (cat.destinationKey === "ajanta-ellora") {
+        // Ensure travel date avoids Ajanta Monday closure & Ellora Tuesday closure
+        const dateInput = page.locator('input[type="date"]').first();
+        await Promise.all([
+          page.waitForResponse(
+            (res) =>
+              res.url().includes("localTour.evaluateCustomItinerary") &&
+              res.status() === 200,
+          ),
+          dateInput.fill("2026-12-24"),
+        ]);
+      }
+
       await expect(
         page.getByRole("heading", { name: new RegExp(`Customize E2E`) }),
       ).toBeVisible();
 
       // Verify expected destination attraction appears and no Mumbai leakage
       const firstDefault = cat.defaultSelectedNames[0]!;
-      await expect(page.getByText(firstDefault).first()).toBeVisible();
+      await expect(
+        page.getByRole("heading", { name: firstDefault }),
+      ).toBeVisible();
       if (cat.destinationKey !== "mumbai") {
         await expect(page.getByText("Gateway of India")).toHaveCount(0);
       }

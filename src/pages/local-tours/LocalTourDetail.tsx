@@ -143,7 +143,9 @@ export default function LocalTourDetail() {
                   </span>
                   <span className="inline-flex items-center gap-1.5 text-[#F7FFF7]/90">
                     <Clock className="w-3.5 h-3.5 text-[#FFD60A]" />
-                    {formatDuration(pkg.durationDays, pkg.durationNights)}
+                    {pkg.isCustomizable
+                      ? "Flexible Duration"
+                      : formatDuration(pkg.durationDays, pkg.durationNights)}
                   </span>
                   {formatDistanceKm(pkg.totalDistanceKm) && (
                     <span className="inline-flex items-center gap-1.5 text-[#F7FFF7]/90">
@@ -745,7 +747,9 @@ export default function LocalTourDetail() {
                 <div className="flex justify-between text-[#CED0CE]">
                   <span>Duration</span>
                   <span className="text-[#F7FFF7] font-medium">
-                    {formatDuration(pkg.durationDays, pkg.durationNights)}
+                    {pkg.isCustomizable
+                      ? "Flexible Duration"
+                      : formatDuration(pkg.durationDays, pkg.durationNights)}
                   </span>
                 </div>
                 {formatDistanceKm(pkg.totalDistanceKm) && (
