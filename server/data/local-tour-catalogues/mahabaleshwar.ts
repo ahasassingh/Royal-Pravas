@@ -427,6 +427,14 @@ export const MAHABALESHWAR_CATALOGUE: DestinationCatalogue = {
     {
       originCity: "Pune",
       destination: "Mahabaleshwar & Panchgani",
+      destinationEntryZone: null,
+      estimatedMinutes: 200,
+      estimatedDistanceKm: "120.00",
+      notes: "Default Pune–Mahabaleshwar/Panchgani highway corridor via NH48.",
+    },
+    {
+      originCity: "Pune",
+      destination: "Mahabaleshwar & Panchgani",
       destinationEntryZone: "Panchgani",
       estimatedMinutes: 180,
       estimatedDistanceKm: "105.00",

@@ -46,8 +46,9 @@ export const ENQUIRY_CONFIRMATION_MESSAGE =
 async function fetchActivePackageVehicles(
   db: ReturnType<typeof getDb>,
   packageId: number,
+  includeFleetFallback = false,
 ) {
-  return db
+  const configured = await db
     .select({
       pricingId: schema.localTourVehiclePricing.id,
       vehicleId: schema.localTourVehicles.id,
@@ -95,6 +96,48 @@ async function fetchActivePackageVehicles(
       asc(schema.localTourVehiclePricing.basePricePaise),
       asc(schema.localTourVehicles.id),
     );
+
+  if (configured.length > 0 || !includeFleetFallback) {
+    return configured;
+  }
+
+  const fleet = await db
+    .select()
+    .from(schema.localTourVehicles)
+    .where(eq(schema.localTourVehicles.isActive, true))
+    .orderBy(
+      asc(schema.localTourVehicles.passengerCapacity),
+      asc(schema.localTourVehicles.id),
+    );
+
+  return fleet
+    .filter((v) => !/\b(test|mode|closeout|e2e)\b|testwagonr/i.test(v.name))
+    .map((v) => ({
+      pricingId: 0,
+      vehicleId: v.id,
+      name: v.name,
+      category: v.category,
+      description: v.description,
+      image: v.image,
+      passengerCapacity: v.passengerCapacity,
+      luggageCapacity: v.luggageCapacity,
+      features: v.vehicleFeatures,
+      basePricePaise: 0,
+      includedKm: 0,
+      extraKmRatePaise: 0,
+      driverAllowancePaise: 0,
+      additionalChargesPaise: 0,
+      pricingModel: "per_day",
+      fixedDurationRates: null,
+      overnightVehicleChargePaise: 0,
+      driverOvernightAllowancePaise: 0,
+      minimumChargePaise: 0,
+      parkingChargesPaise: 0,
+      tollChargesPaise: 0,
+      includedChargeLabels: [] as string[],
+      excludedChargeLabels: [] as string[],
+      seasonalPricingApplicable: false,
+    }));
 }
 
 async function fetchActivePackageAddons(
@@ -126,7 +169,10 @@ async function requireActivePackage(
   packageId: number,
 ) {
   const rows = await db
-    .select({ id: schema.localTourPackages.id })
+    .select({
+      id: schema.localTourPackages.id,
+      isCustomizable: schema.localTourPackages.isCustomizable,
+    })
     .from(schema.localTourPackages)
     .where(
       and(
@@ -141,6 +187,7 @@ async function requireActivePackage(
       message: "Local tour package not found.",
     });
   }
+  return rows[0];
 }
 
 function assertCustomizerEnabled() {
@@ -319,7 +366,7 @@ export const localTourPublicProcedures = {
             asc(schema.localTourPackageHotels.id),
           ),
         fetchActivePackageAddons(db, pkg.id),
-        fetchActivePackageVehicles(db, pkg.id),
+        fetchActivePackageVehicles(db, pkg.id, pkg.isCustomizable),
       ]);
 
       const dayIds = days.map((d) => d.id);
@@ -493,7 +540,7 @@ export const localTourPublicProcedures = {
           ? vehicles.map((v) => ({
               ...v,
               basePricePaise: 0,
-              extraKmRatePaise: null,
+              extraKmRatePaise: 0,
               driverAllowancePaise: 0,
               driverOvernightAllowancePaise: 0,
               overnightVehicleChargePaise: 0,
@@ -537,8 +584,27 @@ export const localTourPublicProcedures = {
     .input(packageIdInput)
     .query(async ({ input }) => {
       const db = getDb();
-      await requireActivePackage(db, input.packageId);
-      return fetchActivePackageVehicles(db, input.packageId);
+      const pkg = await requireActivePackage(db, input.packageId);
+      const rows = await fetchActivePackageVehicles(
+        db,
+        input.packageId,
+        pkg.isCustomizable,
+      );
+      if (pkg.isCustomizable && !isLocalTourCustomerPricingEnabled()) {
+        return rows.map((v) => ({
+          ...v,
+          basePricePaise: 0,
+          extraKmRatePaise: 0,
+          driverAllowancePaise: 0,
+          driverOvernightAllowancePaise: 0,
+          overnightVehicleChargePaise: 0,
+          additionalChargesPaise: 0,
+          minimumChargePaise: 0,
+          parkingChargesPaise: 0,
+          tollChargesPaise: 0,
+        }));
+      }
+      return rows;
     }),
 
   getPackageAddons: publicQuery
@@ -1392,6 +1458,7 @@ export const localTourPublicProcedures = {
         pricing,
         attractionSnapshots,
         vehicleName,
+        selectedVehicleHasPricing,
         totalPax,
         returnDate,
       } = await evaluateAndPriceCustomPackage(db, input);
@@ -1469,7 +1536,9 @@ export const localTourPublicProcedures = {
               pickupLocation: `${input.pickupCity.trim()} — ${input.pickupLocation.trim()}`,
               dropLocation: `${input.dropCity.trim()} — ${input.dropLocation.trim()}`,
               travelPace: input.travelPace,
-              selectedVehicleId: input.vehicleId ?? null,
+              selectedVehicleId: selectedVehicleHasPricing
+                ? (input.vehicleId ?? null)
+                : null,
               indicativePricePaise: pricing.completeIndicativeTotalPaise ?? null,
               quotedPricePaise: null,
               isCustomized: true,
@@ -1527,7 +1596,15 @@ export const localTourPublicProcedures = {
               idempotencyPayloadHash: payloadHash,
               notificationStatus: "pending",
               notificationError: null,
-              message: input.message?.trim() || null,
+              message:
+                [
+                  input.message?.trim(),
+                  !selectedVehicleHasPricing && vehicleName
+                    ? `Preferred vehicle: ${vehicleName} (rate pending quotation)`
+                    : null,
+                ]
+                  .filter(Boolean)
+                  .join(" | ") || null,
               status: "new",
             })
             .returning();
@@ -1727,7 +1804,7 @@ async function evaluateAndPriceCustomPackage(
       .where(
         eq(schema.localTourIntercityTravelTimes.destinationKey, destinationKey),
       ),
-    fetchActivePackageVehicles(db, pkg.id),
+    fetchActivePackageVehicles(db, pkg.id, pkg.isCustomizable),
     db
       .select({
         packageHotel: schema.localTourPackageHotels,
@@ -2065,8 +2142,9 @@ async function evaluateAndPriceCustomPackage(
     adults: input.adults,
     children: input.children,
     seniorCitizens: input.seniorCitizens,
-    vehicle: selectedVehicle
-      ? {
+    vehicle:
+      selectedVehicle && selectedVehicle.pricingId > 0
+        ? {
           vehicleId: selectedVehicle.vehicleId,
           name: selectedVehicle.name,
           passengerCapacity: selectedVehicle.passengerCapacity,
@@ -2166,6 +2244,9 @@ async function evaluateAndPriceCustomPackage(
     pricing,
     attractionSnapshots,
     vehicleName: selectedVehicle?.name ?? null,
+    selectedVehicleHasPricing: Boolean(
+      selectedVehicle && selectedVehicle.pricingId > 0,
+    ),
     totalPax,
     returnDate,
   };

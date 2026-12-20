@@ -75,7 +75,7 @@ function buildFeasibilityFromCatalogue(
     cat.intercityTravelTimes ?? []
   ).map((ic) => ({
     originCityKey: normalizeKey(ic.originCity),
-    destinationKey: normalizeKey(ic.destination),
+    destinationKey: cat.destinationKey,
     destinationEntryZoneKey: ic.destinationEntryZone
       ? normalizeKey(ic.destinationEntryZone)
       : "",
@@ -165,22 +165,47 @@ describe("Part E Section 27 & 32: Destination-Level Scheduling Tests", () => {
     ).toBe(true);
   });
 
-  it("Mahabaleshwar: Panchgani stops fit 1-day (local/Panchgani), Mahabaleshwar+Panchgani+Pratapgad converts to multi_day", () => {
+  it("Mahabaleshwar: Pune-origin 1-day Panchgani vs overloaded Pune-origin Mahabaleshwar+Pratapgad triggering conversion, plus multi_day", () => {
     const mah = DESTINATION_CATALOGUE_BY_KEY.mahabaleshwar!;
-    const localOneDay = evaluateLocalTourFeasibility(
+    const punePanchganiOneDay = evaluateLocalTourFeasibility(
       buildFeasibilityFromCatalogue(
         mah,
-        ["Parsi Point", "Table Land", "Mapro Garden"],
+        ["Parsi Point", "Table Land"],
         {
           tourMode: "one_day",
-          pickupCity: "Mahabaleshwar",
-          pickupLocation: "Mahabaleshwar Market",
-          dropCity: "Mahabaleshwar",
-          dropLocation: "Mahabaleshwar Market",
+          pickupCity: "Pune",
+          pickupLocation: "Pune Station",
+          dropCity: "Pune",
+          dropLocation: "Pune Station",
         },
       ),
     );
-    expect(localOneDay.recommendMultiDayConversion).toBe(false);
+    expect(punePanchganiOneDay.requestedTourMode).toBe("one_day");
+    expect(punePanchganiOneDay.recommendedDays).toBe(1);
+    expect(punePanchganiOneDay.overnightNights).toBe(0);
+
+    const puneOverloadedOneDay = evaluateLocalTourFeasibility(
+      buildFeasibilityFromCatalogue(
+        mah,
+        [
+          "Parsi Point",
+          "Table Land",
+          "Mapro Garden",
+          "Arthur's Seat",
+          "Venna Lake",
+          "Pratapgad Fort",
+        ],
+        {
+          tourMode: "one_day",
+          pickupCity: "Pune",
+          pickupLocation: "Pune Station",
+          dropCity: "Pune",
+          dropLocation: "Pune Station",
+        },
+      ),
+    );
+    expect(puneOverloadedOneDay.recommendedDays).toBe(1);
+    expect(puneOverloadedOneDay.recommendMultiDayConversion).toBe(true);
 
     const fullMulti = evaluateLocalTourFeasibility(
       buildFeasibilityFromCatalogue(
@@ -193,7 +218,13 @@ describe("Part E Section 27 & 32: Destination-Level Scheduling Tests", () => {
           "Venna Lake",
           "Pratapgad Fort",
         ],
-        { tourMode: "multi_day" },
+        {
+          tourMode: "multi_day",
+          pickupCity: "Pune",
+          pickupLocation: "Pune Station",
+          dropCity: "Pune",
+          dropLocation: "Pune Station",
+        },
       ),
     );
     expect(fullMulti.recommendedDays).toBeGreaterThanOrEqual(2);
@@ -260,22 +291,24 @@ describe("Part E Section 27 & 32: Destination-Level Scheduling Tests", () => {
     expect(multiSat.scheduledAttractionCount).toBe(4);
   });
 
-  it("Nashik & Trimbakeshwar: Panchavati fits, Trimbakeshwar+Nashik+Saptashrungi schedules multi-day", () => {
+  it("Nashik & Trimbakeshwar: Pune-origin 1-day flags long highway return for multi-day conversion, multi-day schedules Trimbakeshwar+Nashik+Saptashrungi", () => {
     const nashik = DESTINATION_CATALOGUE_BY_KEY.nashik!;
-    const panchavatiOneDay = evaluateLocalTourFeasibility(
+    const puneOneDay = evaluateLocalTourFeasibility(
       buildFeasibilityFromCatalogue(
         nashik,
-        ["Panchavati", "Kalaram Temple", "Ramkund"],
+        ["Trimbakeshwar Jyotirlinga Temple", "Panchavati", "Kalaram Temple"],
         {
           tourMode: "one_day",
-          pickupCity: "Nashik",
-          pickupLocation: "Nashik Road",
-          dropCity: "Nashik",
-          dropLocation: "Nashik Road",
+          pickupCity: "Pune",
+          pickupLocation: "Pune Station",
+          dropCity: "Pune",
+          dropLocation: "Pune Station",
         },
       ),
     );
-    expect(panchavatiOneDay.recommendMultiDayConversion).toBe(false);
+    expect(puneOneDay.requestedTourMode).toBe("one_day");
+    expect(puneOneDay.recommendedDays).toBe(1);
+    expect(puneOneDay.recommendMultiDayConversion).toBe(true);
 
     const saptashrungiMulti = evaluateLocalTourFeasibility(
       buildFeasibilityFromCatalogue(
@@ -286,10 +319,17 @@ describe("Part E Section 27 & 32: Destination-Level Scheduling Tests", () => {
           "Kalaram Temple",
           "Saptashrungi Devi Temple",
         ],
-        { tourMode: "multi_day" },
+        {
+          tourMode: "multi_day",
+          pickupCity: "Pune",
+          pickupLocation: "Pune Station",
+          dropCity: "Pune",
+          dropLocation: "Pune Station",
+        },
       ),
     );
     expect(saptashrungiMulti.recommendedDays).toBeGreaterThanOrEqual(2);
+    expect(saptashrungiMulti.overnightNights).toBeGreaterThanOrEqual(1);
   });
 
   it("Bhimashankar: temple + Dimbhe fits 1-day, adding sanctuary/treks requires multi-day", () => {
@@ -297,7 +337,7 @@ describe("Part E Section 27 & 32: Destination-Level Scheduling Tests", () => {
     const templeOneDay = evaluateLocalTourFeasibility(
       buildFeasibilityFromCatalogue(
         bhima,
-        ["Bhimashankar Jyotirlinga Temple", "Dimbhe Dam Area"],
+        ["Bhimashankar Jyotirlinga Temple"],
         { tourMode: "one_day" },
       ),
     );

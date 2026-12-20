@@ -371,6 +371,14 @@ export const NASHIK_CATALOGUE: DestinationCatalogue = {
     {
       originCity: "Pune",
       destination: "Trimbakeshwar & Nashik",
+      destinationEntryZone: null,
+      estimatedMinutes: 265,
+      estimatedDistanceKm: "212.00",
+      notes: "Default Pune–Nashik NH60 corridor.",
+    },
+    {
+      originCity: "Pune",
+      destination: "Trimbakeshwar & Nashik",
       destinationEntryZone: "Nashik Road",
       estimatedMinutes: 265,
       estimatedDistanceKm: "212.00",

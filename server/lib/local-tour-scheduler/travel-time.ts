@@ -229,14 +229,18 @@ export function resolveIntercityTravelTime(
   params: {
     originCity: string;
     destination: string;
+    destinationKey?: string;
     entryZoneKey?: string | null;
     direction: "outbound" | "return";
   },
 ): TravelTimeResolution & { isIntercity: boolean } {
   const originKey = normalizeDestinationKey(params.originCity);
   const destKey = normalizeDestinationKey(params.destination);
+  const canonicalDestKey = params.destinationKey
+    ? normalizeDestinationKey(params.destinationKey)
+    : destKey;
 
-  if (originKey === destKey) {
+  if (originKey === destKey || originKey === canonicalDestKey) {
     return {
       isIntercity: false,
       estimatedMinutes: 0,
@@ -258,7 +262,9 @@ export function resolveIntercityTravelTime(
   // Match entry zone first, then city-level default ("")
   const candidates = ctx.intercityTravelList.filter(
     (row) =>
-      row.originCityKey === originKey && row.destinationKey === destKey,
+      row.originCityKey === originKey &&
+      (row.destinationKey === destKey ||
+        row.destinationKey === canonicalDestKey),
   );
   const exactZoneMatch = normalizedZone
     ? candidates.find((c) => c.destinationEntryZoneKey === normalizedZone)

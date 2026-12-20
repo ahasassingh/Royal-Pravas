@@ -249,6 +249,14 @@ export const SHIRDI_CATALOGUE: DestinationCatalogue = {
     {
       originCity: "Pune",
       destination: "Shirdi & Shani Shingnapur",
+      destinationEntryZone: null,
+      estimatedMinutes: 230,
+      estimatedDistanceKm: "185.00",
+      notes: "Default Pune–Shirdi highway corridor.",
+    },
+    {
+      originCity: "Pune",
+      destination: "Shirdi & Shani Shingnapur",
       destinationEntryZone: "Shirdi Temple Complex",
       estimatedMinutes: 230,
       estimatedDistanceKm: "185.00",

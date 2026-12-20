@@ -165,6 +165,14 @@ export const BHIMASHANKAR_CATALOGUE: DestinationCatalogue = {
     {
       originCity: "Pune",
       destination: "Bhimashankar",
+      destinationEntryZone: null,
+      estimatedMinutes: 195,
+      estimatedDistanceKm: "112.00",
+      notes: "Default Pune–Bhimashankar ghat corridor via NH60.",
+    },
+    {
+      originCity: "Pune",
+      destination: "Bhimashankar",
       destinationEntryZone: "Bhimashankar Temple Precinct",
       estimatedMinutes: 195,
       estimatedDistanceKm: "112.00",

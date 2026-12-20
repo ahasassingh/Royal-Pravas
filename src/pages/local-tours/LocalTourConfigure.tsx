@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Link, useParams, useSearchParams } from "react-router";
+import { Link, Navigate, useParams, useSearchParams } from "react-router";
 import { toast } from "sonner";
 import {
   ArrowLeft,
@@ -269,6 +269,11 @@ export default function LocalTourConfigure() {
   }
 
   if (pkgIsError || !pkg) {
+    if (slug === "pune-to-mumbai-darshan-custom-pilot") {
+      return (
+        <Navigate to="/local-tours/pune-to-mumbai-darshan/configure" replace />
+      );
+    }
     return (
       <div
         className="min-h-screen flex flex-col"

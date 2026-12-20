@@ -253,7 +253,7 @@ export async function importDestinationCatalogue(
     // 3. Intercity Travel-Time Corridors (preserving agency_verified rows)
     for (const ic of catalogue.intercityTravelTimes) {
       const originCityKey = normalizeKey(ic.originCity);
-      const destinationKey = normalizeKey(ic.destination);
+      const destinationKey = catalogue.destinationKey;
       const entryZoneKey = ic.destinationEntryZone
         ? normalizeKey(ic.destinationEntryZone)
         : "";

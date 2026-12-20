@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link, useParams } from "react-router";
+import { Link, Navigate, useParams } from "react-router";
 import {
   ArrowLeft,
   ArrowRight,
@@ -68,6 +68,9 @@ export default function LocalTourDetail() {
   }
 
   if (isError || !pkg) {
+    if (slug === "pune-to-mumbai-darshan-custom-pilot") {
+      return <Navigate to="/local-tours/pune-to-mumbai-darshan" replace />;
+    }
     return (
       <div
         className="min-h-screen flex flex-col"

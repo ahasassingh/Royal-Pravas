@@ -255,6 +255,14 @@ export const AJANTA_ELLORA_CATALOGUE: DestinationCatalogue = {
     {
       originCity: "Pune",
       destination: "Aurangabad (Ajanta, Ellora & Grishneshwar)",
+      destinationEntryZone: null,
+      estimatedMinutes: 270,
+      estimatedDistanceKm: "235.00",
+      notes: "Default Pune–Chhatrapati Sambhajinagar highway corridor.",
+    },
+    {
+      originCity: "Pune",
+      destination: "Aurangabad (Ajanta, Ellora & Grishneshwar)",
       destinationEntryZone: "Chhatrapati Sambhajinagar City",
       estimatedMinutes: 270,
       estimatedDistanceKm: "235.00",
