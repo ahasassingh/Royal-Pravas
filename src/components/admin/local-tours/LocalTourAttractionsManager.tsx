@@ -30,14 +30,17 @@ import {
 import {
   ArrowDown,
   ArrowUp,
+  CheckCircle2,
   Clock,
   Compass,
+  ExternalLink,
   Loader2,
   MapPin,
   Pencil,
   Play,
   Plus,
   Route,
+  Search,
   Settings,
   Trash2,
   X,
@@ -62,6 +65,32 @@ export default function LocalTourAttractionsManager({
   // =========================================================================
   const [destFilter, setDestFilter] = useState("");
   const [searchTerm, setSearchTerm] = useState("");
+  const [coordFilter, setCoordFilter] = useState<
+    "all" | "missing" | "needs_review" | "agency_verified" | "road_access"
+  >("all");
+  const [coordModalAttr, setCoordModalAttr] = useState<{
+    id: number;
+    name: string;
+    destination: string;
+    latitude: string;
+    longitude: string;
+    coordinateSource: string;
+    coordinateVerificationStatus: "unverified" | "needs_review" | "agency_verified";
+    roadAccessible: boolean;
+    roadAccessLabel: string;
+    roadAccessLatitude: string;
+    roadAccessLongitude: string;
+    sameStopGroupKey: string;
+  } | null>(null);
+  const [foundCandidates, setFoundCandidates] = useState<
+    Array<{
+      source: string;
+      label: string;
+      latitude: number;
+      longitude: number;
+      providerId: string | null;
+    }>
+  >([]);
   const [editingAttrId, setEditingAttrId] = useState<number | null>(null);
   const [attrDest, setAttrDest] = useState("Mumbai");
   const [attrName, setAttrName] = useState("");
@@ -90,6 +119,47 @@ export default function LocalTourAttractionsManager({
     search: searchTerm.trim() || undefined,
     includeInactive: true,
   });
+
+  const coverageQuery =
+    trpc.localTour.admin.getCoordinateCoverageReport.useQuery();
+
+  const searchCandidatesMutation =
+    trpc.localTour.admin.searchAttractionCoordinateCandidates.useMutation({
+      onSuccess: (res) => {
+        setFoundCandidates(res.candidates);
+        if (res.candidates.length === 0) {
+          toast.info("No automatic coordinate candidates found.");
+        }
+      },
+      onError: (err) => toast.error(err.message),
+    });
+
+  const updateCoordsMutation =
+    trpc.localTour.admin.updateAttractionCoordinates.useMutation({
+      onSuccess: async () => {
+        await Promise.all([
+          utils.localTour.admin.listAttractions.invalidate(),
+          utils.localTour.admin.getCoordinateCoverageReport.invalidate(),
+        ]);
+        toast.success("Attraction coordinates updated.");
+        setCoordModalAttr(null);
+        setFoundCandidates([]);
+      },
+      onError: (err) => toast.error(err.message),
+    });
+
+  const clearCoordsMutation =
+    trpc.localTour.admin.clearAttractionCoordinates.useMutation({
+      onSuccess: async () => {
+        await Promise.all([
+          utils.localTour.admin.listAttractions.invalidate(),
+          utils.localTour.admin.getCoordinateCoverageReport.invalidate(),
+        ]);
+        toast.success("Attraction coordinates cleared.");
+        setCoordModalAttr(null);
+      },
+      onError: (err) => toast.error(err.message),
+    });
 
   const createAttrMutation = trpc.localTour.admin.createAttraction.useMutation({
     onSuccess: async () => {
@@ -694,8 +764,68 @@ export default function LocalTourAttractionsManager({
             </div>
           </form>
 
+          {/* Coordinate Coverage Summary */}
+          {coverageQuery.data && (
+            <div className="bg-[#001233]/80 border border-white/15 rounded-2xl p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-xs font-semibold text-[#FFD60A]">
+                  <MapPin className="w-4 h-4" />
+                  <span>
+                    Catalogue Coordinate Coverage:{" "}
+                    {coverageQuery.data.validCoordinatesCount} /{" "}
+                    {coverageQuery.data.totalAttractions} resolved
+                  </span>
+                </div>
+                <div className="flex flex-wrap gap-2 text-[11px] text-[#CED0CE]">
+                  <span>
+                    Verified:{" "}
+                    <strong className="text-emerald-300">
+                      {coverageQuery.data.agencyVerifiedCount}
+                    </strong>
+                  </span>
+                  <span>•</span>
+                  <span>
+                    Needs Review:{" "}
+                    <strong className="text-amber-300">
+                      {coverageQuery.data.needsReviewCount}
+                    </strong>
+                  </span>
+                  <span>•</span>
+                  <span>
+                    Missing:{" "}
+                    <strong className="text-rose-300">
+                      {coverageQuery.data.missingCoordinatesCount}
+                    </strong>
+                  </span>
+                  <span>•</span>
+                  <span>
+                    Road-Access Review:{" "}
+                    <strong className="text-sky-300">
+                      {coverageQuery.data.requiresSeparateRoadAccessCount}
+                    </strong>
+                  </span>
+                </div>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {Object.entries(coverageQuery.data.byDestination).map(
+                  ([dk, st]) => (
+                    <span
+                      key={dk}
+                      className="px-2.5 py-1 rounded-lg bg-white/5 border border-white/10 text-[10px] text-[#CED0CE]"
+                    >
+                      <strong className="text-[#F7FFF7] capitalize">
+                        {dk}
+                      </strong>
+                      : {st.resolved}/{st.total} ({st.verified} verified)
+                    </span>
+                  ),
+                )}
+              </div>
+            </div>
+          )}
+
           {/* Filter & Catalogue List */}
-          <div className="flex flex-wrap gap-3">
+          <div className="flex flex-wrap gap-3 items-center">
             <input
               type="text"
               value={destFilter}
@@ -710,6 +840,30 @@ export default function LocalTourAttractionsManager({
               placeholder="Search attraction or zone..."
               className="bg-[#001233] border border-white/15 rounded-xl px-3.5 py-2 text-xs text-white flex-1 min-w-[200px]"
             />
+            <div className="flex flex-wrap gap-1.5">
+              {(
+                [
+                  { id: "all", label: "All" },
+                  { id: "missing", label: "Missing Coords" },
+                  { id: "needs_review", label: "Needs Review" },
+                  { id: "agency_verified", label: "Agency Verified" },
+                  { id: "road_access", label: "Road-Access Review" },
+                ] as const
+              ).map((f) => (
+                <button
+                  key={f.id}
+                  type="button"
+                  onClick={() => setCoordFilter(f.id)}
+                  className={`px-2.5 py-1.5 rounded-lg text-[11px] font-medium border ${
+                    coordFilter === f.id
+                      ? "bg-[#FFD60A] text-[#001233] border-[#FFD60A]"
+                      : "bg-[#001233] text-[#CED0CE] border-white/15"
+                  }`}
+                >
+                  {f.label}
+                </button>
+              ))}
+            </div>
           </div>
 
           {attractionsQuery.isLoading ? (
@@ -722,7 +876,29 @@ export default function LocalTourAttractionsManager({
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {(attractionsQuery.data ?? []).map((attr) => (
+              {(attractionsQuery.data ?? [])
+                .filter((attr) => {
+                  const hasCoords =
+                    attr.latitude != null && attr.longitude != null;
+                  if (coordFilter === "missing") return !hasCoords;
+                  if (coordFilter === "needs_review")
+                    return (
+                      attr.coordinateVerificationStatus === "needs_review"
+                    );
+                  if (coordFilter === "agency_verified")
+                    return (
+                      attr.coordinateVerificationStatus === "agency_verified"
+                    );
+                  if (coordFilter === "road_access")
+                    return (
+                      attr.transportMode === "ferry_or_non_road" ||
+                      /\b(fort|caves|sanctuary|wildlife|waterfall|trek|peak|island)\b/i.test(
+                        attr.name,
+                      )
+                    );
+                  return true;
+                })
+                .map((attr) => (
                 <div
                   key={attr.id}
                   className="bg-[#2B2D42]/30 border border-white/10 rounded-2xl p-4 space-y-2"
@@ -752,6 +928,60 @@ export default function LocalTourAttractionsManager({
                       <p className="text-xs text-gray-300">
                         {attr.shortDescription}
                       </p>
+                      <div className="flex flex-wrap items-center gap-2 pt-1.5 text-[10px]">
+                        <span
+                          className={`px-2 py-0.5 rounded-full border ${
+                            attr.coordinateVerificationStatus === "agency_verified"
+                              ? "bg-emerald-500/15 border-emerald-400/40 text-emerald-300"
+                              : attr.latitude != null
+                                ? "bg-amber-500/15 border-amber-400/40 text-amber-300"
+                                : "bg-rose-500/15 border-rose-400/40 text-rose-300"
+                          }`}
+                        >
+                          {attr.latitude != null && attr.longitude != null
+                            ? `${Number(attr.latitude).toFixed(4)}, ${Number(attr.longitude).toFixed(4)} (${attr.coordinateVerificationStatus})`
+                            : "Missing coordinates"}
+                        </span>
+                        {attr.latitude != null && attr.longitude != null && (
+                          <a
+                            href={`https://www.openstreetmap.org/?mlat=${attr.latitude}&mlon=${attr.longitude}#map=16/${attr.latitude}/${attr.longitude}`}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1 text-sky-300 hover:underline"
+                          >
+                            <ExternalLink className="w-3 h-3" />
+                            Map
+                          </a>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setFoundCandidates([]);
+                            setCoordModalAttr({
+                              id: attr.id,
+                              name: attr.name,
+                              destination: attr.destination,
+                              latitude: attr.latitude ?? "",
+                              longitude: attr.longitude ?? "",
+                              coordinateSource: attr.coordinateSource ?? "manual",
+                              coordinateVerificationStatus:
+                                (attr.coordinateVerificationStatus as
+                                  | "unverified"
+                                  | "needs_review"
+                                  | "agency_verified") ?? "unverified",
+                              roadAccessible: attr.roadAccessible ?? true,
+                              roadAccessLabel: attr.roadAccessLabel ?? "",
+                              roadAccessLatitude: attr.roadAccessLatitude ?? "",
+                              roadAccessLongitude: attr.roadAccessLongitude ?? "",
+                              sameStopGroupKey: attr.sameStopGroupKey ?? "",
+                            });
+                          }}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white/10 hover:bg-[#FFD60A] hover:text-[#001233] text-[#F7FFF7] font-medium"
+                        >
+                          <MapPin className="w-3 h-3" />
+                          Manage Coords
+                        </button>
+                      </div>
                     </div>
                     <div className="flex items-center gap-1.5 shrink-0">
                       <button
@@ -1589,6 +1819,269 @@ export default function LocalTourAttractionsManager({
                 </button>
               </div>
             ))}
+          </div>
+        </div>
+      )}
+
+      {coordModalAttr && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4"
+        >
+          <div className="max-w-xl w-full bg-[#001233] border border-[#FFD60A]/40 rounded-2xl p-5 space-y-4 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h3 className="font-display font-bold text-base text-[#FFD60A]">
+                  Coordinate &amp; Road-Access Editor
+                </h3>
+                <p className="text-xs text-[#CED0CE]">
+                  {coordModalAttr.name} ({coordModalAttr.destination})
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCoordModalAttr(null)}
+                className="p-1 text-[#CED0CE] hover:text-white"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={searchCandidatesMutation.isPending}
+                onClick={() =>
+                  searchCandidatesMutation.mutate({
+                    attractionId: coordModalAttr.id,
+                  })
+                }
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/15 text-xs text-[#F7FFF7]"
+              >
+                {searchCandidatesMutation.isPending ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin text-[#FFD60A]" />
+                ) : (
+                  <Search className="w-3.5 h-3.5 text-[#FFD60A]" />
+                )}
+                Search Multi-Source Candidates
+              </button>
+              {coordModalAttr.latitude && coordModalAttr.longitude && (
+                <a
+                  href={`https://www.openstreetmap.org/?mlat=${coordModalAttr.latitude}&mlon=${coordModalAttr.longitude}#map=16/${coordModalAttr.latitude}/${coordModalAttr.longitude}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-sky-500/15 text-sky-300 text-xs hover:underline"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" />
+                  Verify on OpenStreetMap
+                </a>
+              )}
+            </div>
+
+            {foundCandidates.length > 0 && (
+              <div className="space-y-1.5 bg-black/25 border border-white/10 rounded-xl p-3 max-h-40 overflow-y-auto">
+                <p className="text-[11px] font-semibold text-[#FFD60A]">
+                  Candidate Matches (Click to populate)
+                </p>
+                {foundCandidates.map((c, idx) => (
+                  <button
+                    key={`${c.source}-${idx}`}
+                    type="button"
+                    onClick={() =>
+                      setCoordModalAttr((prev) =>
+                        prev
+                          ? {
+                              ...prev,
+                              latitude: c.latitude.toFixed(6),
+                              longitude: c.longitude.toFixed(6),
+                              coordinateSource: c.source,
+                              coordinateVerificationStatus: "needs_review",
+                            }
+                          : null,
+                      )
+                    }
+                    className="w-full text-left px-2.5 py-1.5 rounded-lg bg-white/5 hover:bg-[#FFD60A]/20 text-[11px] text-[#F7FFF7] flex items-center justify-between gap-2"
+                  >
+                    <span className="truncate">
+                      <strong>[{c.source}]</strong> {c.label}
+                    </span>
+                    <span className="text-[#FFD60A] shrink-0 font-mono">
+                      {c.latitude.toFixed(4)}, {c.longitude.toFixed(4)}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
+
+            <div className="grid grid-cols-2 gap-3 text-xs">
+              <div>
+                <label className="block text-[#CED0CE] mb-1">Latitude</label>
+                <input
+                  type="text"
+                  value={coordModalAttr.latitude}
+                  onChange={(e) =>
+                    setCoordModalAttr((p) =>
+                      p ? { ...p, latitude: e.target.value } : null,
+                    )
+                  }
+                  placeholder="18.519500"
+                  className="w-full bg-[#001233] border border-white/15 rounded-xl px-3 py-2 text-white"
+                />
+              </div>
+              <div>
+                <label className="block text-[#CED0CE] mb-1">Longitude</label>
+                <input
+                  type="text"
+                  value={coordModalAttr.longitude}
+                  onChange={(e) =>
+                    setCoordModalAttr((p) =>
+                      p ? { ...p, longitude: e.target.value } : null,
+                    )
+                  }
+                  placeholder="73.855300"
+                  className="w-full bg-[#001233] border border-white/15 rounded-xl px-3 py-2 text-white"
+                />
+              </div>
+              <div>
+                <label className="block text-[#CED0CE] mb-1">
+                  Verification Status
+                </label>
+                <select
+                  value={coordModalAttr.coordinateVerificationStatus}
+                  onChange={(e) =>
+                    setCoordModalAttr((p) =>
+                      p
+                        ? {
+                            ...p,
+                            coordinateVerificationStatus: e.target.value as
+                              | "unverified"
+                              | "needs_review"
+                              | "agency_verified",
+                          }
+                        : null,
+                    )
+                  }
+                  className="w-full bg-[#001233] border border-white/15 rounded-xl px-3 py-2 text-white"
+                >
+                  <option value="unverified">Unverified</option>
+                  <option value="needs_review">Needs Review</option>
+                  <option value="agency_verified">Agency Verified</option>
+                </select>
+              </div>
+              <div className="flex items-end pb-2">
+                <label className="inline-flex items-center gap-2 text-xs text-[#F7FFF7] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={coordModalAttr.roadAccessible}
+                    onChange={(e) =>
+                      setCoordModalAttr((p) =>
+                        p ? { ...p, roadAccessible: e.target.checked } : null,
+                      )
+                    }
+                    className="w-4 h-4 accent-[#FFD60A]"
+                  />
+                  Vehicle Road Accessible
+                </label>
+              </div>
+            </div>
+
+            <div className="border-t border-white/10 pt-3 space-y-2 text-xs">
+              <p className="font-semibold text-[#F7FFF7]">
+                Separate Vehicle Access / Parking / Ferry Pier (Optional)
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <input
+                  type="text"
+                  value={coordModalAttr.roadAccessLabel}
+                  onChange={(e) =>
+                    setCoordModalAttr((p) =>
+                      p ? { ...p, roadAccessLabel: e.target.value } : null,
+                    )
+                  }
+                  placeholder="Parking / Pier label"
+                  className="w-full bg-[#001233] border border-white/15 rounded-xl px-3 py-2 text-white"
+                />
+                <input
+                  type="text"
+                  value={coordModalAttr.roadAccessLatitude}
+                  onChange={(e) =>
+                    setCoordModalAttr((p) =>
+                      p ? { ...p, roadAccessLatitude: e.target.value } : null,
+                    )
+                  }
+                  placeholder="Access Lat"
+                  className="w-full bg-[#001233] border border-white/15 rounded-xl px-3 py-2 text-white"
+                />
+                <input
+                  type="text"
+                  value={coordModalAttr.roadAccessLongitude}
+                  onChange={(e) =>
+                    setCoordModalAttr((p) =>
+                      p ? { ...p, roadAccessLongitude: e.target.value } : null,
+                    )
+                  }
+                  placeholder="Access Lon"
+                  className="w-full bg-[#001233] border border-white/15 rounded-xl px-3 py-2 text-white"
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
+              <button
+                type="button"
+                disabled={clearCoordsMutation.isPending}
+                onClick={() =>
+                  clearCoordsMutation.mutate({
+                    attractionId: coordModalAttr.id,
+                  })
+                }
+                className="px-3 py-2 rounded-xl bg-rose-500/15 text-rose-300 text-xs font-semibold hover:bg-rose-500/25"
+              >
+                Clear Invalid Coords
+              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={updateCoordsMutation.isPending}
+                  onClick={() => {
+                    const lat = coordModalAttr.latitude.trim()
+                      ? Number(coordModalAttr.latitude)
+                      : null;
+                    const lon = coordModalAttr.longitude.trim()
+                      ? Number(coordModalAttr.longitude)
+                      : null;
+                    const rLat = coordModalAttr.roadAccessLatitude.trim()
+                      ? Number(coordModalAttr.roadAccessLatitude)
+                      : null;
+                    const rLon = coordModalAttr.roadAccessLongitude.trim()
+                      ? Number(coordModalAttr.roadAccessLongitude)
+                      : null;
+                    updateCoordsMutation.mutate({
+                      attractionId: coordModalAttr.id,
+                      latitude: lat,
+                      longitude: lon,
+                      coordinateSource:
+                        (coordModalAttr.coordinateSource as "manual") ||
+                        "manual",
+                      coordinateVerificationStatus:
+                        coordModalAttr.coordinateVerificationStatus,
+                      roadAccessible: coordModalAttr.roadAccessible,
+                      roadAccessLabel:
+                        coordModalAttr.roadAccessLabel.trim() || null,
+                      roadAccessLatitude: rLat,
+                      roadAccessLongitude: rLon,
+                      sameStopGroupKey:
+                        coordModalAttr.sameStopGroupKey.trim() || null,
+                    });
+                  }}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#FFD60A] text-[#001233] font-bold text-xs"
+                >
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  Save Coordinates
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       )}

@@ -1522,6 +1522,27 @@ export const localTourAttractions = pgTable(
 export type LocalTourAttraction = typeof localTourAttractions.$inferSelect;
 export type InsertLocalTourAttraction = typeof localTourAttractions.$inferInsert;
 
+// Non-personal attraction-to-attraction route cache (shared across serverless instances)
+export const localTourRouteCache = pgTable(
+  "local_tour_route_cache",
+  {
+    cacheKey: varchar("cache_key", { length: 255 }).primaryKey(),
+    provider: varchar("provider", { length: 30 }).notNull(),
+    profile: varchar("profile", { length: 30 }).notNull(),
+    distanceMetres: integer("distance_metres"),
+    durationSeconds: integer("duration_seconds"),
+    status: varchar("status", { length: 30 }).notNull(),
+    expiresAt: timestamp("expires_at").notNull(),
+    updatedAt: timestamp("updated_at")
+      .defaultNow()
+      .notNull()
+      .$onUpdate(() => new Date()),
+  },
+  (table) => [
+    index("idx_lt_route_cache_expires").on(table.expiresAt),
+  ],
+);
+
 // Junction table linking packages to reusable destination-level attractions
 export const localTourPackageAttractions = pgTable(
   "local_tour_package_attractions",

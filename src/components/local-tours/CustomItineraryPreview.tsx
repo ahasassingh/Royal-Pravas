@@ -287,7 +287,13 @@ export default function CustomItineraryPreview({
           <span className="text-[11px] text-[#CED0CE]">
             Total Tour Time: ~{result.totalCustomerDurationMinutes} mins (~
             {result.proposedDays.reduce((s, d) => s + d.travelMinutes, 0)} mins
-            driving • {result.recommendedDays} day
+            driving
+            {result.proposedDays.some((d) =>
+              d.blocks.some((b) => b.travelEstimateMissing),
+            )
+              ? " • partial, pending verification"
+              : ""}{" "}
+            • {result.recommendedDays} day
             {result.recommendedDays > 1 ? "s" : ""})
           </span>
         </div>
@@ -364,12 +370,14 @@ export default function CustomItineraryPreview({
                             {b.startTime}–{b.endTime} (indicative)
                             {b.travelEstimateMissing
                               ? " • Pending agency verification"
-                              : b.notes?.includes("Road-based") ||
-                                  b.notes?.includes("Road route")
-                                ? " • Road-based estimate"
-                                : b.notes?.includes("Approximate")
-                                  ? " • Approximate travel time"
-                                  : ""}
+                              : b.notes?.includes("Agency-verified")
+                                ? " • Agency-adjusted travel estimate"
+                                : b.notes?.includes("Road-based") ||
+                                    b.notes?.includes("Road route")
+                                  ? " • Road-based travel estimate"
+                                  : b.notes?.includes("Approximate")
+                                    ? " • Approximate travel time"
+                                    : ""}
                           </p>
                         </div>
                       </div>

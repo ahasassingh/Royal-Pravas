@@ -20,6 +20,15 @@ import {
   upsertZoneTravelTimeSchema,
 } from "../../../contracts/local-tour-customizer.js";
 import { evaluateLocalTourFeasibility } from "../../lib/local-tour-scheduler/index.js";
+import { auditAttractionCoordinates } from "../../lib/location-services/attraction-resolver.js";
+import {
+  gatherOrsCandidates,
+  searchOverpassAttractions,
+  searchWikidataAttractions,
+} from "../../lib/location-services/multi-source-geocoder.js";
+import { OrsGeocodingProvider } from "../../lib/location-services/providers/ors/geocoding.js";
+import { isGeocodingProviderConfigured } from "../../lib/location-services/provider-factory.js";
+import { invalidateSharedRouteCache } from "../../lib/location-services/route-cache.js";
 
 function isUniqueConstraintError(err: unknown): boolean {
   if (!err || typeof err !== "object") return false;
@@ -136,6 +145,152 @@ export const adminAttractionProcedures = {
         }
         throw err;
       }
+    }),
+
+  getCoordinateCoverageReport: localToursAdminQuery.query(async () => {
+    const db = getDb();
+    return auditAttractionCoordinates(db);
+  }),
+
+  searchAttractionCoordinateCandidates: localToursAdminQuery
+    .input(z.object({ attractionId: z.number().int().positive() }))
+    .mutation(async ({ input }) => {
+      const db = getDb();
+      const [attr] = await db
+        .select()
+        .from(schema.localTourAttractions)
+        .where(eq(schema.localTourAttractions.id, input.attractionId))
+        .limit(1);
+      if (!attr) {
+        throw new TRPCError({
+          code: "NOT_FOUND",
+          message: "Attraction not found.",
+        });
+      }
+
+      const orsPromise = isGeocodingProviderConfigured()
+        ? gatherOrsCandidates({
+            name: attr.name,
+            zone: attr.zone,
+            destination: attr.destination,
+            geocoder: new OrsGeocodingProvider({ skipQuota: true }),
+          })
+        : Promise.resolve([]);
+
+      const [orsCands, overpassCands, wikiCands] = await Promise.all([
+        orsPromise,
+        searchOverpassAttractions({
+          name: attr.name,
+          destinationKey: attr.destinationKey,
+        }),
+        searchWikidataAttractions({
+          name: attr.name,
+          destination: attr.destination,
+        }),
+      ]);
+
+      return {
+        attractionId: attr.id,
+        name: attr.name,
+        destination: attr.destination,
+        candidates: [...wikiCands, ...overpassCands, ...orsCands].slice(0, 12),
+      };
+    }),
+
+  updateAttractionCoordinates: localToursAdminQuery
+    .input(
+      z.object({
+        attractionId: z.number().int().positive(),
+        latitude: z.number().min(-90).max(90).nullable(),
+        longitude: z.number().min(-180).max(180).nullable(),
+        coordinateSource: z
+          .enum([
+            "unknown",
+            "agency_verified",
+            "ors_geocoded",
+            "osm_overpass",
+            "wikidata",
+            "nominatim",
+            "manual",
+          ])
+          .default("manual"),
+        coordinateVerificationStatus: z
+          .enum(["unverified", "needs_review", "agency_verified"])
+          .default("needs_review"),
+        roadAccessible: z.boolean().default(true),
+        roadAccessLabel: z.string().trim().max(255).nullable().optional(),
+        roadAccessLatitude: z.number().min(-90).max(90).nullable().optional(),
+        roadAccessLongitude: z
+          .number()
+          .min(-180)
+          .max(180)
+          .nullable()
+          .optional(),
+        sameStopGroupKey: z.string().trim().max(120).nullable().optional(),
+      }),
+    )
+    .mutation(async ({ input }) => {
+      const db = getDb();
+      const [updated] = await db
+        .update(schema.localTourAttractions)
+        .set({
+          latitude:
+            input.latitude != null ? input.latitude.toFixed(6) : null,
+          longitude:
+            input.longitude != null ? input.longitude.toFixed(6) : null,
+          coordinateSource: input.coordinateSource,
+          coordinateVerificationStatus: input.coordinateVerificationStatus,
+          coordinateResolvedAt: new Date(),
+          roadAccessible: input.roadAccessible,
+          roadAccessLabel: input.roadAccessLabel ?? null,
+          roadAccessLatitude:
+            input.roadAccessLatitude != null
+              ? input.roadAccessLatitude.toFixed(6)
+              : null,
+          roadAccessLongitude:
+            input.roadAccessLongitude != null
+              ? input.roadAccessLongitude.toFixed(6)
+              : null,
+          sameStopGroupKey: input.sameStopGroupKey ?? null,
+        })
+        .where(eq(schema.localTourAttractions.id, input.attractionId))
+        .returning();
+
+      if (!updated) {
+        throw new TRPCError({
+          code: "NOT_FOUND",
+          message: "Attraction not found.",
+        });
+      }
+      await invalidateSharedRouteCache(db);
+      return updated;
+    }),
+
+  clearAttractionCoordinates: localToursAdminQuery
+    .input(z.object({ attractionId: z.number().int().positive() }))
+    .mutation(async ({ input }) => {
+      const db = getDb();
+      const [updated] = await db
+        .update(schema.localTourAttractions)
+        .set({
+          latitude: null,
+          longitude: null,
+          coordinateSource: "unknown",
+          coordinateVerificationStatus: "unverified",
+          coordinateProviderId: null,
+          coordinateResolvedAt: null,
+        })
+        .where(eq(schema.localTourAttractions.id, input.attractionId))
+        .returning();
+
+      if (!updated) {
+        throw new TRPCError({
+          code: "NOT_FOUND",
+          message: "Attraction not found.",
+        });
+      }
+      await invalidateSharedRouteCache(db);
+      return updated;
     }),
 
   updateAttraction: localToursAdminQuery

@@ -218,8 +218,8 @@ describe("Phase LT-R1: Location Services & Zero-Minute Travel Bug Fix", () => {
       limit: 5,
     });
 
-    expect(capturedUrl).toContain("focus.point.lat=18.5204");
-    expect(capturedUrl).toContain("focus.point.lon=73.8567");
+    expect(capturedUrl).toContain("focus.point.lat=18.51");
+    expect(capturedUrl).toContain("focus.point.lon=73.85");
     expect(suggestions).toHaveLength(1);
     expect(suggestions[0]?.latitude).toBe(18.5074);
     expect(suggestions[0]?.longitude).toBe(73.8077);

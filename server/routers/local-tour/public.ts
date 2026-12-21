@@ -14,6 +14,11 @@ import {
   isGeocodingProviderConfigured,
 } from "../../lib/location-services/provider-factory.js";
 import {
+  buildRouteCacheKey,
+  getSharedAttractionRouteCache,
+  setSharedAttractionRouteCache,
+} from "../../lib/location-services/route-cache.js";
+import {
   buildLocalTourWhatsAppUrl,
   notifier,
 } from "../../lib/notifier.js";
@@ -2079,113 +2084,210 @@ async function evaluateAndPriceCustomPackage(
           });
         }
 
-        const matrix = await routingProvider.getMatrix({
-          origins: matrixNodes.map((n) => n.point),
-          destinations: matrixNodes.map((n) => n.point),
-          profile: "driving-car",
-        });
+        // 1. Check PostgreSQL shared route cache for non-personal attraction-to-attraction pairs
+        const attrPairKeyMap = new Map<
+          string,
+          {
+            fromId: number;
+            toId: number;
+            fromPt: (typeof attrEndpoints)[number]["point"];
+            toPt: (typeof attrEndpoints)[number]["point"];
+          }
+        >();
+        for (const fromItem of attrEndpoints) {
+          for (const toItem of attrEndpoints) {
+            if (fromItem.attr.id === toItem.attr.id) continue;
+            const coordVer = `${fromItem.attr.updatedAt.getTime()}_${toItem.attr.updatedAt.getTime()}`;
+            const ck = buildRouteCacheKey({
+              provider: "ors",
+              profile: "driving-car",
+              origin: fromItem.point,
+              destination: toItem.point,
+              coordinateVersion: coordVer,
+            });
+            attrPairKeyMap.set(ck, {
+              fromId: fromItem.attr.id,
+              toId: toItem.attr.id,
+              fromPt: fromItem.point,
+              toPt: toItem.point,
+            });
+          }
+        }
 
-        const toMins = (durSec: number | null, status: string) =>
-          status === "same_location"
-            ? 0
-            : durSec != null
-              ? Math.max(1, Math.round(durSec / 60))
-              : null;
-        const toKm = (distM: number | null) =>
-          distM != null ? Math.round((distM / 1000) * 10) / 10 : null;
+        const sharedHits = await getSharedAttractionRouteCache(db, [
+          ...attrPairKeyMap.keys(),
+        ]);
+        const uncachedAttrIds = new Set<number>();
+        for (const [ck, pair] of attrPairKeyMap.entries()) {
+          const hit = sharedHits.get(ck);
+          if (hit && hit.status === "ok" && hit.durationSeconds != null) {
+            dynamicAttractionRoutes.push({
+              fromAttractionId: pair.fromId,
+              toAttractionId: pair.toId,
+              estimatedMinutes: Math.max(
+                1,
+                Math.round(hit.durationSeconds / 60),
+              ),
+              estimatedDistanceKm:
+                hit.distanceMetres != null
+                  ? Math.round((hit.distanceMetres / 1000) * 10) / 10
+                  : null,
+              estimateSource: "cached_route",
+              verificationStatus: "approximate",
+            });
+          } else {
+            uncachedAttrIds.add(pair.fromId);
+            uncachedAttrIds.add(pair.toId);
+          }
+        }
 
-        for (let r = 0; r < matrixNodes.length; r++) {
-          const fromNode = matrixNodes[r]!;
-          for (let c = 0; c < matrixNodes.length; c++) {
-            if (r === c) continue;
-            const toNode = matrixNodes[c]!;
-            const cell = matrix.entries[r]?.[c];
-            if (
-              !cell ||
-              cell.status === "unreachable" ||
-              cell.status === "unavailable"
-            ) {
-              continue;
+        const needsCustomerEndpoints =
+          hasConfirmedCoordinates(input.pickupResolvedLocation) ||
+          hasConfirmedCoordinates(input.dropResolvedLocation) ||
+          hasHotel;
+
+        if (needsCustomerEndpoints || uncachedAttrIds.size > 0) {
+          const matrix = await routingProvider.getMatrix({
+            origins: matrixNodes.map((n) => n.point),
+            destinations: matrixNodes.map((n) => n.point),
+            profile: "driving-car",
+          });
+
+          const toMins = (durSec: number | null, status: string) =>
+            status === "same_location"
+              ? 0
+              : durSec != null
+                ? Math.max(1, Math.round(durSec / 60))
+                : null;
+          const toKm = (distM: number | null) =>
+            distM != null ? Math.round((distM / 1000) * 10) / 10 : null;
+
+          const newSharedEntries: Array<{
+            cacheKey: string;
+            provider: string;
+            profile: string;
+            distanceMetres: number | null;
+            durationSeconds: number | null;
+            status: string;
+          }> = [];
+
+          for (let r = 0; r < matrixNodes.length; r++) {
+            const fromNode = matrixNodes[r]!;
+            for (let c = 0; c < matrixNodes.length; c++) {
+              if (r === c) continue;
+              const toNode = matrixNodes[c]!;
+              const cell = matrix.entries[r]?.[c];
+              if (
+                !cell ||
+                cell.status === "unreachable" ||
+                cell.status === "unavailable"
+              ) {
+                continue;
+              }
+              const mins = toMins(cell.durationSeconds, cell.status);
+              const distKm = toKm(cell.distanceMetres);
+
+              if (
+                fromNode.kind === "pickup" &&
+                toNode.kind === "attraction" &&
+                toNode.attractionId
+              ) {
+                dynamicEndpointRoutes.push({
+                  direction: "pickup_to_attraction",
+                  attractionId: toNode.attractionId,
+                  durationMinutes: mins,
+                  distanceKm: distKm,
+                  estimateSource: "provider_routing",
+                  status: cell.status,
+                  verificationRequired: cell.verificationRequired,
+                  notes: cell.notes ?? null,
+                });
+              } else if (
+                fromNode.kind === "attraction" &&
+                fromNode.attractionId &&
+                toNode.kind === "drop"
+              ) {
+                dynamicEndpointRoutes.push({
+                  direction: "attraction_to_drop",
+                  attractionId: fromNode.attractionId,
+                  durationMinutes: mins,
+                  distanceKm: distKm,
+                  estimateSource: "provider_routing",
+                  status: cell.status,
+                  verificationRequired: cell.verificationRequired,
+                  notes: cell.notes ?? null,
+                });
+              } else if (
+                fromNode.kind === "hotel" &&
+                toNode.kind === "attraction" &&
+                toNode.attractionId
+              ) {
+                dynamicEndpointRoutes.push({
+                  direction: "hotel_to_attraction",
+                  attractionId: toNode.attractionId,
+                  durationMinutes: mins,
+                  distanceKm: distKm,
+                  estimateSource: "provider_routing",
+                  status: cell.status,
+                  verificationRequired: cell.verificationRequired,
+                  notes: cell.notes ?? null,
+                });
+              } else if (
+                fromNode.kind === "attraction" &&
+                fromNode.attractionId &&
+                toNode.kind === "hotel"
+              ) {
+                dynamicEndpointRoutes.push({
+                  direction: "attraction_to_hotel",
+                  attractionId: fromNode.attractionId,
+                  durationMinutes: mins,
+                  distanceKm: distKm,
+                  estimateSource: "provider_routing",
+                  status: cell.status,
+                  verificationRequired: cell.verificationRequired,
+                  notes: cell.notes ?? null,
+                });
+              } else if (
+                fromNode.kind === "attraction" &&
+                toNode.kind === "attraction" &&
+                fromNode.attractionId &&
+                toNode.attractionId &&
+                mins !== null &&
+                (uncachedAttrIds.has(fromNode.attractionId) ||
+                  uncachedAttrIds.has(toNode.attractionId))
+              ) {
+                dynamicAttractionRoutes.push({
+                  fromAttractionId: fromNode.attractionId,
+                  toAttractionId: toNode.attractionId,
+                  estimatedMinutes: mins,
+                  estimatedDistanceKm: distKm,
+                  estimateSource: "cached_route",
+                  verificationStatus: "approximate",
+                });
+                const fromAttrObj = mappingByAttrId.get(fromNode.attractionId)?.attraction;
+                const toAttrObj = mappingByAttrId.get(toNode.attractionId)?.attraction;
+                if (fromAttrObj && toAttrObj) {
+                  newSharedEntries.push({
+                    cacheKey: buildRouteCacheKey({
+                      provider: "ors",
+                      profile: "driving-car",
+                      origin: fromNode.point,
+                      destination: toNode.point,
+                      coordinateVersion: `${fromAttrObj.updatedAt.getTime()}_${toAttrObj.updatedAt.getTime()}`,
+                    }),
+                    provider: "ors",
+                    profile: "driving-car",
+                    distanceMetres: cell.distanceMetres,
+                    durationSeconds: cell.durationSeconds,
+                    status: cell.status,
+                  });
+                }
+              }
             }
-            const mins = toMins(cell.durationSeconds, cell.status);
-            const distKm = toKm(cell.distanceMetres);
+          }
 
-            if (
-              fromNode.kind === "pickup" &&
-              toNode.kind === "attraction" &&
-              toNode.attractionId
-            ) {
-              dynamicEndpointRoutes.push({
-                direction: "pickup_to_attraction",
-                attractionId: toNode.attractionId,
-                durationMinutes: mins,
-                distanceKm: distKm,
-                estimateSource: "provider_routing",
-                status: cell.status,
-                verificationRequired: cell.verificationRequired,
-                notes: cell.notes ?? null,
-              });
-            } else if (
-              fromNode.kind === "attraction" &&
-              fromNode.attractionId &&
-              toNode.kind === "drop"
-            ) {
-              dynamicEndpointRoutes.push({
-                direction: "attraction_to_drop",
-                attractionId: fromNode.attractionId,
-                durationMinutes: mins,
-                distanceKm: distKm,
-                estimateSource: "provider_routing",
-                status: cell.status,
-                verificationRequired: cell.verificationRequired,
-                notes: cell.notes ?? null,
-              });
-            } else if (
-              fromNode.kind === "hotel" &&
-              toNode.kind === "attraction" &&
-              toNode.attractionId
-            ) {
-              dynamicEndpointRoutes.push({
-                direction: "hotel_to_attraction",
-                attractionId: toNode.attractionId,
-                durationMinutes: mins,
-                distanceKm: distKm,
-                estimateSource: "provider_routing",
-                status: cell.status,
-                verificationRequired: cell.verificationRequired,
-                notes: cell.notes ?? null,
-              });
-            } else if (
-              fromNode.kind === "attraction" &&
-              fromNode.attractionId &&
-              toNode.kind === "hotel"
-            ) {
-              dynamicEndpointRoutes.push({
-                direction: "attraction_to_hotel",
-                attractionId: fromNode.attractionId,
-                durationMinutes: mins,
-                distanceKm: distKm,
-                estimateSource: "provider_routing",
-                status: cell.status,
-                verificationRequired: cell.verificationRequired,
-                notes: cell.notes ?? null,
-              });
-            } else if (
-              fromNode.kind === "attraction" &&
-              toNode.kind === "attraction" &&
-              fromNode.attractionId &&
-              toNode.attractionId &&
-              mins !== null
-            ) {
-              dynamicAttractionRoutes.push({
-                fromAttractionId: fromNode.attractionId,
-                toAttractionId: toNode.attractionId,
-                estimatedMinutes: mins,
-                estimatedDistanceKm: distKm,
-                estimateSource: "cached_route",
-                verificationStatus: "approximate",
-              });
-            }
+          if (newSharedEntries.length > 0) {
+            await setSharedAttractionRouteCache(db, newSharedEntries);
           }
         }
       }

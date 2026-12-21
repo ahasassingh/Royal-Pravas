@@ -225,9 +225,11 @@ export default function LocationAutocomplete({
     navigator.geolocation.getCurrentPosition(
       async (pos) => {
         const { latitude, longitude, accuracy } = pos.coords;
-        setGpsAccuracyMetres(
-          Number.isFinite(accuracy) ? Math.round(accuracy) : null,
-        );
+        const roundedAcc = Number.isFinite(accuracy)
+          ? Math.round(accuracy)
+          : null;
+        setGpsAccuracyMetres(roundedAcc);
+        const isCoarseDesktopGps = roundedAcc !== null && roundedAcc > 1500;
         let top: SuggestionItem | undefined;
         try {
           const res = await utils.locations.reverseGeocode.fetch({
@@ -250,6 +252,9 @@ export default function LocationAutocomplete({
               ),
               latitude,
               longitude,
+              customerConfirmed: !isCoarseDesktopGps,
+              precision: isCoarseDesktopGps ? "locality" : top.precision,
+              confidence: isCoarseDesktopGps ? "low" : top.confidence,
             }
           : {
               enteredAddress: fallbackLabel,
@@ -259,9 +264,9 @@ export default function LocationAutocomplete({
               providerName: null,
               providerLocationId: null,
               source: "browser_geolocation",
-              precision: "exact",
-              confidence: "medium",
-              customerConfirmed: true,
+              precision: isCoarseDesktopGps ? "locality" : "exact",
+              confidence: isCoarseDesktopGps ? "low" : "medium",
+              customerConfirmed: !isCoarseDesktopGps,
               resolvedAt: new Date().toISOString(),
               landmark: null,
               locality: null,
@@ -270,6 +275,11 @@ export default function LocationAutocomplete({
             };
         onTextChange(resolved.enteredAddress);
         onResolvedChange(resolved);
+        if (isCoarseDesktopGps && roundedAcc !== null) {
+          setErrorMessage(
+            `Approximate location detected (±${(roundedAcc / 1000).toFixed(1)} km). Please confirm or refine with a nearby landmark.`,
+          );
+        }
         setIsOpen(false);
         setIsLocating(false);
       },
@@ -513,12 +523,12 @@ export default function LocationAutocomplete({
             disabled={isLocating}
             data-testid={`${testIdPrefix}-use-current`}
             onClick={handleUseCurrentLocation}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-[11px] text-[#F7FFF7] disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#FFD60A]/15 hover:bg-[#FFD60A]/25 border border-[#FFD60A]/40 text-[11px] font-semibold text-[#FFD60A] disabled:opacity-50"
           >
             {isLocating ? (
-              <Loader2 className="w-3 h-3 animate-spin text-[#FFD60A]" />
+              <Loader2 className="w-3.5 h-3.5 animate-spin text-[#FFD60A]" />
             ) : (
-              <Crosshair className="w-3 h-3 text-[#FFD60A]" />
+              <Crosshair className="w-3.5 h-3.5 text-[#FFD60A]" />
             )}
             Use My Current Location
           </button>
