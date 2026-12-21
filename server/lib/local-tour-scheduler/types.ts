@@ -49,6 +49,13 @@ export interface TravelLookupContext {
   zoneTravelMap: Map<string, FeasibilityZoneTravelInput>;
   intercityTravelList: FeasibilityIntercityTravelInput[];
   resolvedEndpointRouteMap: Map<string, ResolvedEndpointRouteInput>;
+  dynamicAttractionTravelMap: Map<
+    string,
+    {
+      estimatedMinutes: number;
+      estimatedDistanceKm: number | null;
+    }
+  >;
   trafficBufferPercent: number;
 }
 

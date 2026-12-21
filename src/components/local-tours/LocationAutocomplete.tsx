@@ -88,6 +88,9 @@ export default function LocationAutocomplete({
   const [isOpen, setIsOpen] = useState(false);
   const [isSearching, setIsSearching] = useState(false);
   const [isLocating, setIsLocating] = useState(false);
+  const [gpsAccuracyMetres, setGpsAccuracyMetres] = useState<number | null>(
+    null,
+  );
   const [activeIndex, setActiveIndex] = useState(-1);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -221,47 +224,54 @@ export default function LocationAutocomplete({
     setIsLocating(true);
     navigator.geolocation.getCurrentPosition(
       async (pos) => {
+        const { latitude, longitude, accuracy } = pos.coords;
+        setGpsAccuracyMetres(
+          Number.isFinite(accuracy) ? Math.round(accuracy) : null,
+        );
+        let top: SuggestionItem | undefined;
         try {
-          const { latitude, longitude } = pos.coords;
           const res = await utils.locations.reverseGeocode.fetch({
             latitude,
             longitude,
           });
-          suppressNextSearchRef.current = true;
-          const top = res.candidates[0];
-          const label =
-            top?.formattedAddress ||
-            top?.label ||
-            `Current Location (${latitude.toFixed(4)}, ${longitude.toFixed(4)})`;
-          const resolved: NormalizedLocation = top
-            ? candidateToNormalizedLocation(top, label, "browser_geolocation")
-            : {
-                enteredAddress: label,
-                formattedAddress: label,
-                latitude,
-                longitude,
-                providerName: null,
-                providerLocationId: null,
-                source: "browser_geolocation",
-                precision: "exact",
-                confidence: "medium",
-                customerConfirmed: true,
-                resolvedAt: new Date().toISOString(),
-                landmark: null,
-                locality: null,
-                city: cityBias || null,
-                postalCode: null,
-              };
-          onTextChange(resolved.enteredAddress);
-          onResolvedChange(resolved);
-          setIsOpen(false);
+          top = res.candidates[0];
         } catch {
-          setErrorMessage(
-            "Unable to look up the address for your GPS coordinates. Please search or enter your address manually.",
-          );
-        } finally {
-          setIsLocating(false);
+          // Reverse geocoding is optional; proceed directly with GPS coordinates
         }
+        suppressNextSearchRef.current = true;
+        const fallbackLabel = `GPS Location (${latitude.toFixed(4)}, ${longitude.toFixed(4)})`;
+        const label = top?.formattedAddress || top?.label || fallbackLabel;
+        const resolved: NormalizedLocation = top
+          ? {
+              ...candidateToNormalizedLocation(
+                top,
+                label,
+                "browser_geolocation",
+              ),
+              latitude,
+              longitude,
+            }
+          : {
+              enteredAddress: fallbackLabel,
+              formattedAddress: fallbackLabel,
+              latitude,
+              longitude,
+              providerName: null,
+              providerLocationId: null,
+              source: "browser_geolocation",
+              precision: "exact",
+              confidence: "medium",
+              customerConfirmed: true,
+              resolvedAt: new Date().toISOString(),
+              landmark: null,
+              locality: null,
+              city: cityBias || null,
+              postalCode: null,
+            };
+        onTextChange(resolved.enteredAddress);
+        onResolvedChange(resolved);
+        setIsOpen(false);
+        setIsLocating(false);
       },
       (geoErr) => {
         setIsLocating(false);
@@ -401,7 +411,10 @@ export default function LocationAutocomplete({
             className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-300"
           >
             <CheckCircle2 className="w-3 h-3" />
-            Location pinned
+            {resolvedLocation?.source === "browser_geolocation" &&
+            gpsAccuracyMetres != null
+              ? `GPS pinned (±${gpsAccuracyMetres}m)`
+              : "Location pinned"}
           </span>
         ) : (
           <span

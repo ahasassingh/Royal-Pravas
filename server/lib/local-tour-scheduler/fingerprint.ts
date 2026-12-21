@@ -81,6 +81,12 @@ export function computeFeasibilityFingerprint(params: {
           `${r.direction}:${r.attractionId}:${r.status}:${r.estimateSource}:${r.durationMinutes ?? "null"}`,
       )
       .sort(),
+    dynAttrRoutes: [...(params.input.dynamicAttractionRoutes ?? [])]
+      .map(
+        (r) =>
+          `${r.fromAttractionId}->${r.toAttractionId}:${r.estimatedMinutes}:${r.estimateSource}`,
+      )
+      .sort(),
     pax: {
       a: params.input.adults,
       c: params.input.children,

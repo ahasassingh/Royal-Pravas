@@ -76,6 +76,8 @@ export const normalizedRouteEndpointSchema = z.object({
   label: z.string().trim().min(1).max(200),
   latitude: z.number().min(-90).max(90),
   longitude: z.number().min(-180).max(180),
+  stopGroupKey: z.string().trim().max(120).nullable().optional(),
+  sameStopConfirmed: z.boolean().optional(),
 });
 
 export type NormalizedRouteEndpoint = z.infer<

@@ -285,8 +285,9 @@ export default function CustomItineraryPreview({
             Proposed Day-Wise Itinerary (Indicative Timings)
           </h3>
           <span className="text-[11px] text-[#CED0CE]">
-            Total Tour Time: ~{result.totalCustomerDurationMinutes} mins (
-            {result.recommendedDays} day
+            Total Tour Time: ~{result.totalCustomerDurationMinutes} mins (~
+            {result.proposedDays.reduce((s, d) => s + d.travelMinutes, 0)} mins
+            driving • {result.recommendedDays} day
             {result.recommendedDays > 1 ? "s" : ""})
           </span>
         </div>
@@ -362,8 +363,13 @@ export default function CustomItineraryPreview({
                           <p className="text-[11px] text-[#CED0CE]/80">
                             {b.startTime}–{b.endTime} (indicative)
                             {b.travelEstimateMissing
-                              ? " • Travel time pending agency confirmation"
-                              : ""}
+                              ? " • Pending agency verification"
+                              : b.notes?.includes("Road-based") ||
+                                  b.notes?.includes("Road route")
+                                ? " • Road-based estimate"
+                                : b.notes?.includes("Approximate")
+                                  ? " • Approximate travel time"
+                                  : ""}
                           </p>
                         </div>
                       </div>

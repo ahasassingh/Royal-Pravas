@@ -6,6 +6,11 @@ import { getOrsRoutingBaseUrl } from "../../../env.js";
 import { LOCATION_SERVICE_CONFIG } from "../../config.js";
 import { LocationServiceError } from "../../errors.js";
 import { deduplicateRequest } from "../../request-deduplication.js";
+import {
+  buildRouteCacheKey,
+  getCachedRouteEstimate,
+  setCachedRouteEstimate,
+} from "../../route-cache.js";
 import type {
   RouteMatrixRequest,
   RouteMatrixResult,
@@ -51,6 +56,29 @@ function validateEndpoint(ep: NormalizedRouteEndpoint, role: string) {
     );
   }
 }
+
+function isConfirmedSameStop(
+  a: NormalizedRouteEndpoint,
+  b: NormalizedRouteEndpoint,
+): boolean {
+  if (
+    a.stopGroupKey &&
+    b.stopGroupKey &&
+    a.stopGroupKey.trim().toLowerCase() === b.stopGroupKey.trim().toLowerCase()
+  ) {
+    return true;
+  }
+  if (
+    a.sameStopConfirmed &&
+    b.sameStopConfirmed &&
+    haversineMetres(a, b) <= 5
+  ) {
+    return true;
+  }
+  return false;
+}
+
+const ORS_MATRIX_MAX_CHUNK_SIDE = 20;
 
 export class OrsRoutingProvider implements RoutingProvider {
   readonly name = "ors";
@@ -177,117 +205,223 @@ export class OrsRoutingProvider implements RoutingProvider {
       validateEndpoint(d, `destination[${i}]`),
     );
 
-    const allPoints = [...request.origins, ...request.destinations];
-    const sources = request.origins.map((_, i) => i);
-    const destinations = request.destinations.map(
-      (_, i) => request.origins.length + i,
-    );
     const nowIso = new Date().toISOString();
-
-    const dedupKey = `matrix:${allPoints
-      .map((p) => `${p.latitude.toFixed(4)},${p.longitude.toFixed(4)}`)
-      .join("|")}:${sources.length}x${destinations.length}`;
-
-    return deduplicateRequest(
-      dedupKey,
-      LOCATION_SERVICE_CONFIG.dedupCacheTtlMs,
-      async () => {
-        const url = `${getOrsRoutingBaseUrl()}/matrix/driving-car`;
-        const raw = await callOrsApi({
-          method: "POST",
-          url,
-          body: {
-            locations: allPoints.map((p) => [p.longitude, p.latitude]),
-            sources,
-            destinations,
-            metrics: ["distance", "duration"],
-          },
-          fetchImpl: this.fetchImpl,
-          skipQuota: this.skipQuota,
-        });
-
-        const parsed = orsMatrixResponseSchema.safeParse(raw);
-        if (!parsed.success || !parsed.data.durations) {
-          throw new LocationServiceError(
-            "MALFORMED_RESPONSE",
-            "Malformed matrix response from OpenRouteService.",
-            { provider: "ors" },
-          );
+    const entries: NormalizedRouteEstimate[][] = request.origins.map((origin) =>
+      request.destinations.map((dest) => {
+        if (isConfirmedSameStop(origin, dest)) {
+          return {
+            origin,
+            destination: dest,
+            distanceMetres: 0,
+            durationSeconds: 0,
+            profile: "driving-car",
+            provider: "ors",
+            estimateSource: "provider_routing",
+            confidence: "high",
+            retrievedAt: nowIso,
+            trafficAware: false,
+            status: "same_location",
+            verificationRequired: false,
+            notes: "Confirmed same physical stop; no vehicle movement required.",
+          };
         }
-
-        const durations = parsed.data.durations;
-        const distances = parsed.data.distances;
-
-        const entries: NormalizedRouteEstimate[][] = request.origins.map(
-          (origin, rIdx) =>
-            request.destinations.map((dest, cIdx) => {
-              if (
-                haversineMetres(origin, dest) <=
-                LOCATION_SERVICE_CONFIG.sameLocationThresholdMetres
-              ) {
-                return {
-                  origin,
-                  destination: dest,
-                  distanceMetres: 0,
-                  durationSeconds: 0,
-                  profile: "driving-car",
-                  provider: "ors",
-                  estimateSource: "provider_routing",
-                  confidence: "high",
-                  retrievedAt: nowIso,
-                  trafficAware: false,
-                  status: "same_location",
-                  verificationRequired: false,
-                  notes: "Same physical location.",
-                };
-              }
-
-              const dur = durations[rIdx]?.[cIdx] ?? null;
-              const dist = distances?.[rIdx]?.[cIdx] ?? null;
-              if (dur === null || dur === undefined) {
-                return {
-                  origin,
-                  destination: dest,
-                  distanceMetres: dist !== null ? Math.round(dist) : null,
-                  durationSeconds: null,
-                  profile: "driving-car",
-                  provider: "ors",
-                  estimateSource: "unknown",
-                  confidence: "low",
-                  retrievedAt: nowIso,
-                  trafficAware: false,
-                  status: "unreachable",
-                  verificationRequired: true,
-                  notes: "Route unreachable or unavailable in ORS matrix.",
-                };
-              }
-
-              return {
-                origin,
-                destination: dest,
-                distanceMetres: dist !== null ? Math.round(dist) : null,
-                durationSeconds: Math.round(dur),
-                profile: "driving-car",
-                provider: "ors",
-                estimateSource: "provider_routing",
-                confidence: "medium",
-                retrievedAt: nowIso,
-                trafficAware: false,
-                status: "ok",
-                verificationRequired: false,
-                notes: "Matrix road estimate via OpenRouteService (non-traffic-aware).",
-              };
-            }),
+        const cached = getCachedRouteEstimate(
+          buildRouteCacheKey({
+            provider: "ors",
+            profile: "driving-car",
+            origin,
+            destination: dest,
+          }),
         );
-
+        if (cached) {
+          return { ...cached, origin, destination: dest };
+        }
         return {
-          provider: "ors",
+          origin,
+          destination: dest,
+          distanceMetres: null,
+          durationSeconds: null,
           profile: "driving-car",
+          provider: "ors",
+          estimateSource: "unknown",
+          confidence: "low",
           retrievedAt: nowIso,
           trafficAware: false,
-          entries,
+          status: "unavailable",
+          verificationRequired: true,
+          notes: "Pending matrix lookup.",
         };
-      },
+      }),
     );
+
+    // Collect uncached pairs and batch into <=20x20 chunks (<=40 locations per ORS call)
+    const missingOriginIndices = new Set<number>();
+    const missingDestIndices = new Set<number>();
+    for (let r = 0; r < request.origins.length; r++) {
+      for (let c = 0; c < request.destinations.length; c++) {
+        if (entries[r]![c]!.status === "unavailable") {
+          missingOriginIndices.add(r);
+          missingDestIndices.add(c);
+        }
+      }
+    }
+
+    if (missingOriginIndices.size === 0 || missingDestIndices.size === 0) {
+      return {
+        provider: "ors",
+        profile: "driving-car",
+        retrievedAt: nowIso,
+        trafficAware: false,
+        entries,
+      };
+    }
+
+    const origList = [...missingOriginIndices];
+    const destList = [...missingDestIndices];
+
+    for (let oStart = 0; oStart < origList.length; oStart += ORS_MATRIX_MAX_CHUNK_SIDE) {
+      const oChunk = origList.slice(oStart, oStart + ORS_MATRIX_MAX_CHUNK_SIDE);
+      for (let dStart = 0; dStart < destList.length; dStart += ORS_MATRIX_MAX_CHUNK_SIDE) {
+        const dChunk = destList.slice(dStart, dStart + ORS_MATRIX_MAX_CHUNK_SIDE);
+
+        // Deduplicate physical coordinates within chunk while maintaining index mappings
+        const uniqueCoords: NormalizedRouteEndpoint[] = [];
+        const coordKeyToIdx = new Map<string, number>();
+        const registerPoint = (pt: NormalizedRouteEndpoint): number => {
+          const key = `${pt.latitude.toFixed(6)},${pt.longitude.toFixed(6)}`;
+          const existing = coordKeyToIdx.get(key);
+          if (existing !== undefined) return existing;
+          const idx = uniqueCoords.length;
+          uniqueCoords.push(pt);
+          coordKeyToIdx.set(key, idx);
+          return idx;
+        };
+
+        const sourceIndices = oChunk.map((origIdx) =>
+          registerPoint(request.origins[origIdx]!),
+        );
+        const destIndices = dChunk.map((destIdx) =>
+          registerPoint(request.destinations[destIdx]!),
+        );
+
+        const dedupKey = `matrix:${uniqueCoords
+          .map((p) => `${p.latitude.toFixed(4)},${p.longitude.toFixed(4)}`)
+          .join("|")}:${sourceIndices.join(",")}:${destIndices.join(",")}`;
+
+        try {
+          const chunkResult = await deduplicateRequest(
+            dedupKey,
+            LOCATION_SERVICE_CONFIG.dedupCacheTtlMs,
+            async () => {
+              const url = `${getOrsRoutingBaseUrl()}/matrix/driving-car`;
+              const raw = await callOrsApi({
+                method: "POST",
+                url,
+                body: {
+                  locations: uniqueCoords.map((p) => [p.longitude, p.latitude]),
+                  sources: sourceIndices,
+                  destinations: destIndices,
+                  metrics: ["distance", "duration"],
+                },
+                fetchImpl: this.fetchImpl,
+                skipQuota: this.skipQuota,
+              });
+
+              const parsed = orsMatrixResponseSchema.safeParse(raw);
+              if (!parsed.success || !parsed.data.durations) {
+                throw new LocationServiceError(
+                  "MALFORMED_RESPONSE",
+                  "Malformed matrix response from OpenRouteService.",
+                  { provider: "ors" },
+                );
+              }
+              return parsed.data;
+            },
+          );
+
+          for (let rLocal = 0; rLocal < oChunk.length; rLocal++) {
+            const rGlobal = oChunk[rLocal]!;
+            const origin = request.origins[rGlobal]!;
+            for (let cLocal = 0; cLocal < dChunk.length; cLocal++) {
+              const cGlobal = dChunk[cLocal]!;
+              const dest = request.destinations[cGlobal]!;
+              const dur = chunkResult.durations?.[rLocal]?.[cLocal] ?? null;
+              const dist = chunkResult.distances?.[rLocal]?.[cLocal] ?? null;
+
+              const cell: NormalizedRouteEstimate =
+                dur === null || dur === undefined
+                  ? {
+                      origin,
+                      destination: dest,
+                      distanceMetres: dist !== null ? Math.round(dist) : null,
+                      durationSeconds: null,
+                      profile: "driving-car",
+                      provider: "ors",
+                      estimateSource: "unknown",
+                      confidence: "low",
+                      retrievedAt: nowIso,
+                      trafficAware: false,
+                      status: "unreachable",
+                      verificationRequired: true,
+                      notes: "Route unreachable or unavailable in ORS matrix.",
+                    }
+                  : {
+                      origin,
+                      destination: dest,
+                      distanceMetres: dist !== null ? Math.round(dist) : null,
+                      durationSeconds: Math.round(dur),
+                      profile: "driving-car",
+                      provider: "ors",
+                      estimateSource: "provider_routing",
+                      confidence: "medium",
+                      retrievedAt: nowIso,
+                      trafficAware: false,
+                      status: "ok",
+                      verificationRequired: false,
+                      notes:
+                        "Matrix road estimate via OpenRouteService (non-traffic-aware).",
+                    };
+
+              entries[rGlobal]![cGlobal] = cell;
+              if (cell.status === "ok") {
+                setCachedRouteEstimate(
+                  buildRouteCacheKey({
+                    provider: "ors",
+                    profile: "driving-car",
+                    origin,
+                    destination: dest,
+                  }),
+                  cell,
+                );
+              }
+            }
+          }
+        } catch (err) {
+          // Partial matrix failure: only this chunk stays unavailable; preserve other chunks
+          const note =
+            err instanceof Error
+              ? `Matrix chunk unavailable (${err.message}).`
+              : "Matrix chunk unavailable.";
+          for (const rGlobal of oChunk) {
+            for (const cGlobal of dChunk) {
+              entries[rGlobal]![cGlobal] = {
+                ...entries[rGlobal]![cGlobal]!,
+                status: "unavailable",
+                verificationRequired: true,
+                notes: note,
+              };
+            }
+          }
+        }
+      }
+    }
+
+    return {
+      provider: "ors",
+      profile: "driving-car",
+      retrievedAt: nowIso,
+      trafficAware: false,
+      entries,
+    };
   }
 }

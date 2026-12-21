@@ -682,6 +682,16 @@ export const localTourHotels = pgTable(
     ).$type<LocalTourHotelContactInfo>(),
     amenities: jsonb("amenities").$type<string[]>().notNull().default([]),
     isActive: boolean("is_active").notNull().default(true),
+    latitude: numeric("latitude", { precision: 9, scale: 6 }),
+    longitude: numeric("longitude", { precision: 9, scale: 6 }),
+    coordinateSource: varchar("coordinate_source", { length: 30 })
+      .notNull()
+      .default("unknown"),
+    coordinateVerificationStatus: varchar("coordinate_verification_status", {
+      length: 30,
+    })
+      .notNull()
+      .default("unverified"),
     createdAt: timestamp("created_at").defaultNow().notNull(),
     updatedAt: timestamp("updated_at")
       .defaultNow()
@@ -1430,6 +1440,27 @@ export const localTourAttractions = pgTable(
     zoneKey: varchar("zone_key", { length: 120 }).notNull(),
     latitude: numeric("latitude", { precision: 9, scale: 6 }),
     longitude: numeric("longitude", { precision: 9, scale: 6 }),
+    coordinateSource: varchar("coordinate_source", { length: 30 })
+      .notNull()
+      .default("unknown"),
+    coordinateVerificationStatus: varchar("coordinate_verification_status", {
+      length: 30,
+    })
+      .notNull()
+      .default("unverified"),
+    coordinateProviderId: varchar("coordinate_provider_id", { length: 200 }),
+    coordinateResolvedAt: timestamp("coordinate_resolved_at"),
+    roadAccessible: boolean("road_accessible").notNull().default(true),
+    roadAccessLabel: varchar("road_access_label", { length: 255 }),
+    roadAccessLatitude: numeric("road_access_latitude", {
+      precision: 9,
+      scale: 6,
+    }),
+    roadAccessLongitude: numeric("road_access_longitude", {
+      precision: 9,
+      scale: 6,
+    }),
+    sameStopGroupKey: varchar("same_stop_group_key", { length: 120 }),
     estimatedVisitMinutes: integer("estimated_visit_minutes").notNull(),
     openingHoursMode: varchar("opening_hours_mode", { length: 30 })
       .notNull()

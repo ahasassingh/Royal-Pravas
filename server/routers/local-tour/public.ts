@@ -28,6 +28,7 @@ import {
   submitCustomEnquiryInputSchema,
   type CalculateCustomPriceInput,
   type CustomPricingResult,
+  type FeasibilityAttractionTravelInput,
   type PublicFeasibilityResult,
   type PublicPackageAttractionItem,
   type PublicPackageHotelOption,
@@ -1996,6 +1997,7 @@ async function evaluateAndPriceCustomPackage(
   const resolvedPolicy = mergeWithDefaultPlanningPolicy(pkg.planningPolicy);
 
   const dynamicEndpointRoutes: ResolvedEndpointRouteInput[] = [];
+  const dynamicAttractionRoutes: FeasibilityAttractionTravelInput[] = [];
   if (
     isLocalTourDynamicRoutingEnabled() &&
     isGeocodingProviderConfigured()
@@ -2004,93 +2006,118 @@ async function evaluateAndPriceCustomPackage(
       const routingProvider = createRoutingProvider();
       const selectedWithCoords = input.selectedAttractionIds
         .map((id) => mappingByAttrId.get(id)?.attraction)
-        .filter(
-          (a): a is NonNullable<typeof a> =>
-            Boolean(a && a.latitude != null && a.longitude != null),
-        );
+        .filter((a): a is NonNullable<typeof a> => {
+          if (!a) return false;
+          const lat = a.roadAccessLatitude ?? a.latitude;
+          const lon = a.roadAccessLongitude ?? a.longitude;
+          return lat != null && lon != null;
+        });
 
       if (selectedWithCoords.length > 0) {
-        const destCoords = selectedWithCoords.map((a) => ({
-          label: a.name,
-          latitude: Number(a.latitude),
-          longitude: Number(a.longitude),
+        const attrEndpoints = selectedWithCoords.map((a) => ({
+          attr: a,
+          point: {
+            label: a.roadAccessLabel ?? a.name,
+            latitude: Number(a.roadAccessLatitude ?? a.latitude),
+            longitude: Number(a.roadAccessLongitude ?? a.longitude),
+            stopGroupKey: a.sameStopGroupKey ?? null,
+          },
         }));
 
-        if (
-          normalizeDestinationKey(input.pickupCity) === destinationKey &&
-          hasConfirmedCoordinates(input.pickupResolvedLocation)
-        ) {
-          const matrix = await routingProvider.getMatrix({
-            origins: [
-              {
-                label: input.pickupLocation,
-                latitude: input.pickupResolvedLocation.latitude,
-                longitude: input.pickupResolvedLocation.longitude,
-              },
-            ],
-            destinations: destCoords,
-            profile: "driving-car",
+        const hasHotel =
+          selectedHotel?.hotel.latitude != null &&
+          selectedHotel?.hotel.longitude != null;
+
+        const matrixNodes: Array<{
+          kind: "pickup" | "drop" | "hotel" | "attraction";
+          attractionId?: number;
+          point: {
+            label: string;
+            latitude: number;
+            longitude: number;
+            stopGroupKey?: string | null;
+          };
+        }> = [];
+
+        if (hasConfirmedCoordinates(input.pickupResolvedLocation)) {
+          const pickupLoc = input.pickupResolvedLocation;
+          matrixNodes.push({
+            kind: "pickup",
+            point: {
+              label: input.pickupLocation,
+              latitude: pickupLoc.latitude,
+              longitude: pickupLoc.longitude,
+            },
           });
-          selectedWithCoords.forEach((attr, idx) => {
-            const cell = matrix.entries[0]?.[idx];
-            if (cell && cell.status !== "unreachable" && cell.status !== "unavailable") {
-              const isSame = cell.status === "same_location";
-              const mins =
-                isSame
-                  ? 0
-                  : cell.durationSeconds != null
-                    ? Math.max(1, Math.round(cell.durationSeconds / 60))
-                    : null;
-              const distKm =
-                cell.distanceMetres != null
-                  ? Math.round((cell.distanceMetres / 1000) * 10) / 10
-                  : null;
-              dynamicEndpointRoutes.push({
-                direction: "pickup_to_attraction",
-                attractionId: attr.id,
-                durationMinutes: mins,
-                distanceKm: distKm,
-                estimateSource: "provider_routing",
-                status: cell.status,
-                verificationRequired: cell.verificationRequired,
-                notes: cell.notes ?? null,
-              });
-            }
+        }
+        if (hasConfirmedCoordinates(input.dropResolvedLocation)) {
+          const dropLoc = input.dropResolvedLocation;
+          matrixNodes.push({
+            kind: "drop",
+            point: {
+              label: input.dropLocation,
+              latitude: dropLoc.latitude,
+              longitude: dropLoc.longitude,
+            },
+          });
+        }
+        if (hasHotel && selectedHotel) {
+          matrixNodes.push({
+            kind: "hotel",
+            point: {
+              label: selectedHotel.hotel.name,
+              latitude: Number(selectedHotel.hotel.latitude),
+              longitude: Number(selectedHotel.hotel.longitude),
+            },
+          });
+        }
+        for (const item of attrEndpoints) {
+          matrixNodes.push({
+            kind: "attraction",
+            attractionId: item.attr.id,
+            point: item.point,
           });
         }
 
-        if (
-          normalizeDestinationKey(input.dropCity) === destinationKey &&
-          hasConfirmedCoordinates(input.dropResolvedLocation)
-        ) {
-          const matrix = await routingProvider.getMatrix({
-            origins: destCoords,
-            destinations: [
-              {
-                label: input.dropLocation,
-                latitude: input.dropResolvedLocation.latitude,
-                longitude: input.dropResolvedLocation.longitude,
-              },
-            ],
-            profile: "driving-car",
-          });
-          selectedWithCoords.forEach((attr, idx) => {
-            const cell = matrix.entries[idx]?.[0];
-            if (cell && cell.status !== "unreachable" && cell.status !== "unavailable") {
-              const isSame = cell.status === "same_location";
-              const mins =
-                isSame
-                  ? 0
-                  : cell.durationSeconds != null
-                    ? Math.max(1, Math.round(cell.durationSeconds / 60))
-                    : null;
-              const distKm =
-                cell.distanceMetres != null
-                  ? Math.round((cell.distanceMetres / 1000) * 10) / 10
-                  : null;
+        const matrix = await routingProvider.getMatrix({
+          origins: matrixNodes.map((n) => n.point),
+          destinations: matrixNodes.map((n) => n.point),
+          profile: "driving-car",
+        });
+
+        const toMins = (durSec: number | null, status: string) =>
+          status === "same_location"
+            ? 0
+            : durSec != null
+              ? Math.max(1, Math.round(durSec / 60))
+              : null;
+        const toKm = (distM: number | null) =>
+          distM != null ? Math.round((distM / 1000) * 10) / 10 : null;
+
+        for (let r = 0; r < matrixNodes.length; r++) {
+          const fromNode = matrixNodes[r]!;
+          for (let c = 0; c < matrixNodes.length; c++) {
+            if (r === c) continue;
+            const toNode = matrixNodes[c]!;
+            const cell = matrix.entries[r]?.[c];
+            if (
+              !cell ||
+              cell.status === "unreachable" ||
+              cell.status === "unavailable"
+            ) {
+              continue;
+            }
+            const mins = toMins(cell.durationSeconds, cell.status);
+            const distKm = toKm(cell.distanceMetres);
+
+            if (
+              fromNode.kind === "pickup" &&
+              toNode.kind === "attraction" &&
+              toNode.attractionId
+            ) {
               dynamicEndpointRoutes.push({
-                direction: "attraction_to_drop",
-                attractionId: attr.id,
+                direction: "pickup_to_attraction",
+                attractionId: toNode.attractionId,
                 durationMinutes: mins,
                 distanceKm: distKm,
                 estimateSource: "provider_routing",
@@ -2098,8 +2125,68 @@ async function evaluateAndPriceCustomPackage(
                 verificationRequired: cell.verificationRequired,
                 notes: cell.notes ?? null,
               });
+            } else if (
+              fromNode.kind === "attraction" &&
+              fromNode.attractionId &&
+              toNode.kind === "drop"
+            ) {
+              dynamicEndpointRoutes.push({
+                direction: "attraction_to_drop",
+                attractionId: fromNode.attractionId,
+                durationMinutes: mins,
+                distanceKm: distKm,
+                estimateSource: "provider_routing",
+                status: cell.status,
+                verificationRequired: cell.verificationRequired,
+                notes: cell.notes ?? null,
+              });
+            } else if (
+              fromNode.kind === "hotel" &&
+              toNode.kind === "attraction" &&
+              toNode.attractionId
+            ) {
+              dynamicEndpointRoutes.push({
+                direction: "hotel_to_attraction",
+                attractionId: toNode.attractionId,
+                durationMinutes: mins,
+                distanceKm: distKm,
+                estimateSource: "provider_routing",
+                status: cell.status,
+                verificationRequired: cell.verificationRequired,
+                notes: cell.notes ?? null,
+              });
+            } else if (
+              fromNode.kind === "attraction" &&
+              fromNode.attractionId &&
+              toNode.kind === "hotel"
+            ) {
+              dynamicEndpointRoutes.push({
+                direction: "attraction_to_hotel",
+                attractionId: fromNode.attractionId,
+                durationMinutes: mins,
+                distanceKm: distKm,
+                estimateSource: "provider_routing",
+                status: cell.status,
+                verificationRequired: cell.verificationRequired,
+                notes: cell.notes ?? null,
+              });
+            } else if (
+              fromNode.kind === "attraction" &&
+              toNode.kind === "attraction" &&
+              fromNode.attractionId &&
+              toNode.attractionId &&
+              mins !== null
+            ) {
+              dynamicAttractionRoutes.push({
+                fromAttractionId: fromNode.attractionId,
+                toAttractionId: toNode.attractionId,
+                estimatedMinutes: mins,
+                estimatedDistanceKm: distKm,
+                estimateSource: "cached_route",
+                verificationStatus: "approximate",
+              });
             }
-          });
+          }
         }
       }
     } catch {
@@ -2126,6 +2213,17 @@ async function evaluateAndPriceCustomPackage(
         attraction.latitude != null ? Number(attraction.latitude) : null,
       longitude:
         attraction.longitude != null ? Number(attraction.longitude) : null,
+      roadAccessible: attraction.roadAccessible,
+      roadAccessLabel: attraction.roadAccessLabel ?? null,
+      roadAccessLatitude:
+        attraction.roadAccessLatitude != null
+          ? Number(attraction.roadAccessLatitude)
+          : null,
+      roadAccessLongitude:
+        attraction.roadAccessLongitude != null
+          ? Number(attraction.roadAccessLongitude)
+          : null,
+      sameStopGroupKey: attraction.sameStopGroupKey ?? null,
       estimatedVisitMinutes: attraction.estimatedVisitMinutes,
       visitDurationOverrideMinutes:
         mapping.visitDurationOverrideMinutes ?? null,
@@ -2169,6 +2267,7 @@ async function evaluateAndPriceCustomPackage(
     dropLocation: input.dropLocation,
     dropResolvedLocation: input.dropResolvedLocation ?? null,
     resolvedEndpointRoutes: dynamicEndpointRoutes,
+    dynamicAttractionRoutes,
     adults: input.adults,
     children: input.children,
     childAges: input.childAges,
@@ -2216,6 +2315,14 @@ async function evaluateAndPriceCustomPackage(
           name: selectedHotel?.hotel.name ?? hotelRows[0]?.hotel.name ?? null,
           zone: preferredZone,
           zoneKey: normalizeZoneKey(preferredZone),
+          latitude:
+            selectedHotel?.hotel.latitude != null
+              ? Number(selectedHotel.hotel.latitude)
+              : null,
+          longitude:
+            selectedHotel?.hotel.longitude != null
+              ? Number(selectedHotel.hotel.longitude)
+              : null,
         }
       : null,
   });

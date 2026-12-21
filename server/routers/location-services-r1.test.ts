@@ -502,43 +502,31 @@ describe("Phase LT-R1: Location Services & Zero-Minute Travel Bug Fix", () => {
     expect(firstTravel?.travelEstimateSource).toBe("provider_routing");
     expect(firstTravel?.travelEstimateMissing).toBe(false);
 
-    // Genuine same-location (within 30m of Shaniwar Wada)
+    // Confirmed same-location stop (via resolvedEndpointRoutes status: "same_location")
     const sameLocInput = buildPuneDarshanInput({
       selectedAttractionIds: [101],
-      pickupResolvedLocation: {
-        enteredAddress: "Shaniwar Wada Gate, Pune",
-        formattedAddress: "Shaniwar Wada Gate, Pune",
-        latitude: 18.5195,
-        longitude: 73.8553,
-        providerName: "ors",
-        providerLocationId: "osm:sw",
-        source: "autocomplete",
-        precision: "exact",
-        confidence: "high",
-        customerConfirmed: true,
-        resolvedAt: new Date().toISOString(),
-        city: "Pune",
-        locality: "Shaniwar Peth",
-        landmark: "Shaniwar Wada",
-        postalCode: "411030",
-      },
-      dropResolvedLocation: {
-        enteredAddress: "Shaniwar Wada Gate, Pune",
-        formattedAddress: "Shaniwar Wada Gate, Pune",
-        latitude: 18.5195,
-        longitude: 73.8553,
-        providerName: "ors",
-        providerLocationId: "osm:sw",
-        source: "autocomplete",
-        precision: "exact",
-        confidence: "high",
-        customerConfirmed: true,
-        resolvedAt: new Date().toISOString(),
-        city: "Pune",
-        locality: "Shaniwar Peth",
-        landmark: "Shaniwar Wada",
-        postalCode: "411030",
-      },
+      resolvedEndpointRoutes: [
+        {
+          direction: "pickup_to_attraction",
+          attractionId: 101,
+          durationMinutes: 0,
+          distanceKm: 0,
+          estimateSource: "provider_routing",
+          status: "same_location",
+          verificationRequired: false,
+          notes: "Confirmed same physical stop.",
+        },
+        {
+          direction: "attraction_to_drop",
+          attractionId: 101,
+          durationMinutes: 0,
+          distanceKm: 0,
+          estimateSource: "provider_routing",
+          status: "same_location",
+          verificationRequired: false,
+          notes: "Confirmed same physical stop.",
+        },
+      ],
     });
     const resSame = evaluateLocalTourFeasibility(sameLocInput);
     const sameTransfer = resSame.proposedDays[0]?.blocks.find(

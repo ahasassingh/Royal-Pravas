@@ -649,6 +649,11 @@ export const feasibilityAttractionInputSchema = z.object({
   zoneKey: z.string().trim().min(1).max(120),
   latitude: z.number().min(-90).max(90).nullable().optional(),
   longitude: z.number().min(-180).max(180).nullable().optional(),
+  roadAccessible: z.boolean().optional(),
+  roadAccessLabel: z.string().trim().max(255).nullable().optional(),
+  roadAccessLatitude: z.number().min(-90).max(90).nullable().optional(),
+  roadAccessLongitude: z.number().min(-180).max(180).nullable().optional(),
+  sameStopGroupKey: z.string().trim().max(120).nullable().optional(),
   estimatedVisitMinutes: z.number().int().min(1).max(1440),
   visitDurationOverrideMinutes: z
     .number()
@@ -736,7 +741,13 @@ export const feasibilityHotelLocationInputSchema = z
   .optional();
 
 export const resolvedEndpointRouteInputSchema = z.object({
-  direction: z.enum(["pickup_to_attraction", "attraction_to_drop"]),
+  direction: z.enum([
+    "pickup_to_attraction",
+    "attraction_to_drop",
+    "attraction_to_hotel",
+    "hotel_to_attraction",
+    "hotel_to_drop",
+  ]),
   attractionId: z.number().int().positive(),
   durationMinutes: z.number().int().min(0).nullable(),
   distanceKm: z.number().min(0).nullable(),
@@ -800,6 +811,9 @@ export const feasibilityInputSchema = z
       .default([]),
     resolvedEndpointRoutes: z
       .array(resolvedEndpointRouteInputSchema)
+      .optional(),
+    dynamicAttractionRoutes: z
+      .array(feasibilityAttractionTravelInputSchema)
       .optional(),
     hotelLocation: feasibilityHotelLocationInputSchema,
   })

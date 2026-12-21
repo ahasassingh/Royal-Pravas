@@ -19,6 +19,7 @@ import { computeFeasibilityFingerprint } from "./fingerprint.js";
 import { resolvePlanningPolicy } from "./policy.js";
 import {
   buildTravelLookupContext,
+  getEffectiveAttractionRoadPoint,
   resolveEndpointTravelTime,
   resolveIntercityTravelTime,
   resolveLocalTravelTime,
@@ -385,22 +386,38 @@ function buildDaySchedule(params: {
     });
 
     if (outbound.isIntercity) {
-      const mins = outbound.estimatedMinutes ?? 0;
-      if (outbound.isMissing) {
+      const preOutbound = travelCtx.resolvedEndpointRouteMap.get(
+        `pickup_to_attraction:${firstAttr.attractionId}`,
+      );
+      const effectiveOutbound =
+        preOutbound &&
+        preOutbound.status === "ok" &&
+        preOutbound.estimateSource === "provider_routing" &&
+        preOutbound.durationMinutes != null
+          ? resolveEndpointTravelTime(travelCtx, {
+              direction: "pickup_to_attraction",
+              attraction: firstAttr,
+              endpointCity: input.pickupCity,
+              endpointResolvedLocation: input.pickupResolvedLocation,
+            })
+          : outbound;
+
+      const mins = effectiveOutbound.estimatedMinutes ?? 0;
+      if (effectiveOutbound.isMissing) {
         missingTravelCount++;
-        if (outbound.note) warnings.push(outbound.note);
-      } else if (outbound.confidence === "low") {
+        if (effectiveOutbound.note) warnings.push(effectiveOutbound.note);
+      } else if (effectiveOutbound.confidence === "low") {
         lowConfidenceCount++;
       }
-      if (mins > 0 || outbound.isMissing) {
+      if (mins > 0 || effectiveOutbound.isMissing) {
         pushIntercityLeg({
-          title: `Intercity travel: ${input.pickupCity} to ${input.destination}`,
+          title: `Intercity travel: ${input.pickupCity} to ${firstAttr.name}`,
           mins,
           fromZone: input.pickupCity,
           toZone: firstAttr.zone,
-          source: outbound.source,
-          isMissing: outbound.isMissing,
-          note: outbound.note,
+          source: effectiveOutbound.source,
+          isMissing: effectiveOutbound.isMissing,
+          note: effectiveOutbound.note,
         });
         if (mins >= 120 && policy.rawPolicy.otherRestMinutes > 0) {
           const breakfastMins = Math.max(
@@ -514,13 +531,19 @@ function buildDaySchedule(params: {
     });
     cursor += HOTEL_CHECKOUT_MINUTES;
 
-    const fromHotel = resolveLocalTravelTime(travelCtx, {
-      fromZoneKey: hotelZoneKey ?? firstAttr.zoneKey,
-      toZoneKey: firstAttr.zoneKey,
-      fromLat: input.hotelLocation?.latitude,
-      fromLon: input.hotelLocation?.longitude,
-      toLat: firstAttr.latitude,
-      toLon: firstAttr.longitude,
+    const hotelCoords =
+      input.hotelLocation?.latitude != null &&
+      input.hotelLocation?.longitude != null
+        ? {
+            latitude: input.hotelLocation.latitude,
+            longitude: input.hotelLocation.longitude,
+          }
+        : null;
+    const fromHotel = resolveEndpointTravelTime(travelCtx, {
+      direction: "hotel_to_attraction",
+      attraction: firstAttr,
+      endpointCity: hotelZoneKey ?? firstAttr.zoneKey,
+      endpointCoords: hotelCoords,
     });
     if (fromHotel.isMissing) {
       missingTravelCount++;
@@ -556,15 +579,19 @@ function buildDaySchedule(params: {
     const attr = dayAttractions[i]!;
     if (i > 0) {
       const prev = dayAttractions[i - 1]!;
+      const prevPt = getEffectiveAttractionRoadPoint(prev);
+      const nextPt = getEffectiveAttractionRoadPoint(attr);
       const leg = resolveLocalTravelTime(travelCtx, {
         fromAttractionId: prev.attractionId,
         toAttractionId: attr.attractionId,
         fromZoneKey: prev.zoneKey,
         toZoneKey: attr.zoneKey,
-        fromLat: prev.latitude,
-        fromLon: prev.longitude,
-        toLat: attr.latitude,
-        toLon: attr.longitude,
+        fromLat: prevPt.lat,
+        fromLon: prevPt.lon,
+        toLat: nextPt.lat,
+        toLon: nextPt.lon,
+        fromStopGroupKey: prev.sameStopGroupKey ?? null,
+        toStopGroupKey: attr.sameStopGroupKey ?? null,
       });
       if (leg.isMissing) {
         missingTravelCount++;
@@ -772,13 +799,19 @@ function buildDaySchedule(params: {
   // 3. End-of-day hotel check-in or drop-off/intercity return
   const lastAttr = dayAttractions[dayAttractions.length - 1]!;
   if (!isLastDay) {
-    const toHotel = resolveLocalTravelTime(travelCtx, {
-      fromZoneKey: lastAttr.zoneKey,
-      toZoneKey: hotelZoneKey ?? lastAttr.zoneKey,
-      fromLat: lastAttr.latitude,
-      fromLon: lastAttr.longitude,
-      toLat: input.hotelLocation?.latitude,
-      toLon: input.hotelLocation?.longitude,
+    const hotelCoords =
+      input.hotelLocation?.latitude != null &&
+      input.hotelLocation?.longitude != null
+        ? {
+            latitude: input.hotelLocation.latitude,
+            longitude: input.hotelLocation.longitude,
+          }
+        : null;
+    const toHotel = resolveEndpointTravelTime(travelCtx, {
+      direction: "attraction_to_hotel",
+      attraction: lastAttr,
+      endpointCity: hotelZoneKey ?? lastAttr.zoneKey,
+      endpointCoords: hotelCoords,
     });
     if (toHotel.isMissing) {
       missingTravelCount++;
@@ -836,7 +869,23 @@ function buildDaySchedule(params: {
     });
 
     if (ret.isIntercity) {
-      const mins = ret.estimatedMinutes ?? 0;
+      const preReturn = travelCtx.resolvedEndpointRouteMap.get(
+        `attraction_to_drop:${lastAttr.attractionId}`,
+      );
+      const effectiveRet =
+        preReturn &&
+        preReturn.status === "ok" &&
+        preReturn.estimateSource === "provider_routing" &&
+        preReturn.durationMinutes != null
+          ? resolveEndpointTravelTime(travelCtx, {
+              direction: "attraction_to_drop",
+              attraction: lastAttr,
+              endpointCity: input.dropCity,
+              endpointResolvedLocation: input.dropResolvedLocation,
+            })
+          : ret;
+
+      const mins = effectiveRet.estimatedMinutes ?? 0;
       if (
         mins > 0 &&
         continuousDrivingSinceRest + mins > drv.continuousDrivingLimitMinutes &&
@@ -861,21 +910,21 @@ function buildDaySchedule(params: {
         cursor += drv.requiredDriverRestMinutes;
         continuousDrivingSinceRest = 0;
       }
-      if (ret.isMissing) {
+      if (effectiveRet.isMissing) {
         missingTravelCount++;
-        if (ret.note) warnings.push(ret.note);
-      } else if (ret.confidence === "low") {
+        if (effectiveRet.note) warnings.push(effectiveRet.note);
+      } else if (effectiveRet.confidence === "low") {
         lowConfidenceCount++;
       }
-      if (mins > 0 || ret.isMissing) {
+      if (mins > 0 || effectiveRet.isMissing) {
         pushIntercityLeg({
           title: `Intercity return: ${input.destination} to ${input.dropCity}`,
           mins,
           fromZone: lastAttr.zone,
           toZone: input.dropCity,
-          source: ret.source,
-          isMissing: ret.isMissing,
-          note: ret.note,
+          source: effectiveRet.source,
+          isMissing: effectiveRet.isMissing,
+          note: effectiveRet.note,
         });
       }
     } else {
@@ -1523,6 +1572,7 @@ export function evaluateLocalTourFeasibility(
     zoneTravelTimes: input.zoneTravelTimes,
     intercityTravelTimes: input.intercityTravelTimes,
     resolvedEndpointRoutes: input.resolvedEndpointRoutes ?? [],
+    dynamicAttractionRoutes: input.dynamicAttractionRoutes ?? [],
     trafficBufferPercent: policy.rawPolicy.trafficBufferPercent,
   });
 
