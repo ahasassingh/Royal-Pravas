@@ -4,7 +4,15 @@ import { and, asc, desc, eq, ilike, inArray, or, sql } from "drizzle-orm";
 import * as schema from "../../../db/schema.js";
 import { publicQuery } from "../../middleware.js";
 import { getDb } from "../../queries/connection.js";
-import { isLocalTourCustomerPricingEnabled } from "../../lib/env.js";
+import {
+  isLocalTourCustomerPricingEnabled,
+  isLocalTourDynamicRoutingEnabled,
+} from "../../lib/env.js";
+import { hasConfirmedCoordinates } from "../../../contracts/location-services.js";
+import {
+  createRoutingProvider,
+  isGeocodingProviderConfigured,
+} from "../../lib/location-services/provider-factory.js";
 import {
   buildLocalTourWhatsAppUrl,
   notifier,
@@ -24,6 +32,7 @@ import {
   type PublicPackageAttractionItem,
   type PublicPackageHotelOption,
   type PublicRemovalSuggestion,
+  type ResolvedEndpointRouteInput,
   type VehiclePricingModel,
 } from "../../../contracts/local-tour-customizer.js";
 import { computeCustomItineraryPricing } from "./custom-pricing-engine.js";
@@ -1430,8 +1439,20 @@ export const localTourPublicProcedures = {
             pickupTime: input.preferredPickupTime,
             pickupCity: input.pickupCity.trim().toLowerCase(),
             pickupLocation: input.pickupLocation.trim().toLowerCase(),
+            pickupCoords: hasConfirmedCoordinates(input.pickupResolvedLocation)
+              ? [
+                  Number(input.pickupResolvedLocation.latitude.toFixed(5)),
+                  Number(input.pickupResolvedLocation.longitude.toFixed(5)),
+                ]
+              : null,
             dropCity: input.dropCity.trim().toLowerCase(),
             dropLocation: input.dropLocation.trim().toLowerCase(),
+            dropCoords: hasConfirmedCoordinates(input.dropResolvedLocation)
+              ? [
+                  Number(input.dropResolvedLocation.latitude.toFixed(5)),
+                  Number(input.dropResolvedLocation.longitude.toFixed(5)),
+                ]
+              : null,
             adults: input.adults,
             children: input.children,
             childAges: input.childAges,
@@ -1627,6 +1648,8 @@ export const localTourPublicProcedures = {
               agencyVerificationRequired: feasibility.agencyVerificationRequired,
               customItinerarySnapshot: {
                 ...feasibility,
+                pickupResolvedLocation: input.pickupResolvedLocation ?? null,
+                dropResolvedLocation: input.dropResolvedLocation ?? null,
                 travellerBreakdown: {
                   adults: input.adults,
                   children: input.children,
@@ -1971,6 +1994,119 @@ async function evaluateAndPriceCustomPackage(
     null;
 
   const resolvedPolicy = mergeWithDefaultPlanningPolicy(pkg.planningPolicy);
+
+  const dynamicEndpointRoutes: ResolvedEndpointRouteInput[] = [];
+  if (
+    isLocalTourDynamicRoutingEnabled() &&
+    isGeocodingProviderConfigured()
+  ) {
+    try {
+      const routingProvider = createRoutingProvider();
+      const selectedWithCoords = input.selectedAttractionIds
+        .map((id) => mappingByAttrId.get(id)?.attraction)
+        .filter(
+          (a): a is NonNullable<typeof a> =>
+            Boolean(a && a.latitude != null && a.longitude != null),
+        );
+
+      if (selectedWithCoords.length > 0) {
+        const destCoords = selectedWithCoords.map((a) => ({
+          label: a.name,
+          latitude: Number(a.latitude),
+          longitude: Number(a.longitude),
+        }));
+
+        if (
+          normalizeDestinationKey(input.pickupCity) === destinationKey &&
+          hasConfirmedCoordinates(input.pickupResolvedLocation)
+        ) {
+          const matrix = await routingProvider.getMatrix({
+            origins: [
+              {
+                label: input.pickupLocation,
+                latitude: input.pickupResolvedLocation.latitude,
+                longitude: input.pickupResolvedLocation.longitude,
+              },
+            ],
+            destinations: destCoords,
+            profile: "driving-car",
+          });
+          selectedWithCoords.forEach((attr, idx) => {
+            const cell = matrix.entries[0]?.[idx];
+            if (cell && cell.status !== "unreachable" && cell.status !== "unavailable") {
+              const isSame = cell.status === "same_location";
+              const mins =
+                isSame
+                  ? 0
+                  : cell.durationSeconds != null
+                    ? Math.max(1, Math.round(cell.durationSeconds / 60))
+                    : null;
+              const distKm =
+                cell.distanceMetres != null
+                  ? Math.round((cell.distanceMetres / 1000) * 10) / 10
+                  : null;
+              dynamicEndpointRoutes.push({
+                direction: "pickup_to_attraction",
+                attractionId: attr.id,
+                durationMinutes: mins,
+                distanceKm: distKm,
+                estimateSource: "provider_routing",
+                status: cell.status,
+                verificationRequired: cell.verificationRequired,
+                notes: cell.notes ?? null,
+              });
+            }
+          });
+        }
+
+        if (
+          normalizeDestinationKey(input.dropCity) === destinationKey &&
+          hasConfirmedCoordinates(input.dropResolvedLocation)
+        ) {
+          const matrix = await routingProvider.getMatrix({
+            origins: destCoords,
+            destinations: [
+              {
+                label: input.dropLocation,
+                latitude: input.dropResolvedLocation.latitude,
+                longitude: input.dropResolvedLocation.longitude,
+              },
+            ],
+            profile: "driving-car",
+          });
+          selectedWithCoords.forEach((attr, idx) => {
+            const cell = matrix.entries[idx]?.[0];
+            if (cell && cell.status !== "unreachable" && cell.status !== "unavailable") {
+              const isSame = cell.status === "same_location";
+              const mins =
+                isSame
+                  ? 0
+                  : cell.durationSeconds != null
+                    ? Math.max(1, Math.round(cell.durationSeconds / 60))
+                    : null;
+              const distKm =
+                cell.distanceMetres != null
+                  ? Math.round((cell.distanceMetres / 1000) * 10) / 10
+                  : null;
+              dynamicEndpointRoutes.push({
+                direction: "attraction_to_drop",
+                attractionId: attr.id,
+                durationMinutes: mins,
+                distanceKm: distKm,
+                estimateSource: "provider_routing",
+                status: cell.status,
+                verificationRequired: cell.verificationRequired,
+                notes: cell.notes ?? null,
+              });
+            }
+          });
+        }
+      }
+    } catch {
+      // Gracefully fall back to DB/coordinate/pending-verification estimates
+    }
+  }
+
   const fullEval = evaluateLocalTourFeasibility({
     packageId: pkg.id,
     destination: pkg.destination,
@@ -2028,8 +2164,11 @@ async function evaluateAndPriceCustomPackage(
     preferredPickupTime: input.preferredPickupTime,
     pickupCity: input.pickupCity,
     pickupLocation: input.pickupLocation,
+    pickupResolvedLocation: input.pickupResolvedLocation ?? null,
     dropCity: input.dropCity,
     dropLocation: input.dropLocation,
+    dropResolvedLocation: input.dropResolvedLocation ?? null,
+    resolvedEndpointRoutes: dynamicEndpointRoutes,
     adults: input.adults,
     children: input.children,
     childAges: input.childAges,

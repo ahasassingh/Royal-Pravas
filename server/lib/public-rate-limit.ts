@@ -3,7 +3,12 @@ import { lt, sql } from "drizzle-orm";
 import * as schema from "../../db/schema.js";
 import { getDb } from "../queries/connection.js";
 
-export type PublicRateLimitNamespace = "lt_eval" | "lt_submit";
+export type PublicRateLimitNamespace =
+  | "lt_eval"
+  | "lt_submit"
+  | "loc_autocomplete"
+  | "loc_geocode"
+  | "loc_reverse";
 
 export interface PublicRateLimitResult {
   allowed: boolean;

@@ -3,6 +3,7 @@ import type {
   FeasibilityIntercityTravelInput,
   FeasibilityZoneTravelInput,
   LocalTourPlanningPolicy,
+  ResolvedEndpointRouteInput,
   TravelPace,
 } from "../../../contracts/local-tour-customizer.js";
 
@@ -47,6 +48,7 @@ export interface TravelLookupContext {
   >;
   zoneTravelMap: Map<string, FeasibilityZoneTravelInput>;
   intercityTravelList: FeasibilityIntercityTravelInput[];
+  resolvedEndpointRouteMap: Map<string, ResolvedEndpointRouteInput>;
   trafficBufferPercent: number;
 }
 

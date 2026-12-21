@@ -1,0 +1,612 @@
+import { useEffect, useId, useRef, useState } from "react";
+import {
+  CheckCircle2,
+  Compass,
+  Crosshair,
+  Edit3,
+  Loader2,
+  MapPin,
+  X,
+} from "lucide-react";
+import { trpc } from "@/providers/trpc";
+import {
+  hasConfirmedCoordinates,
+  type NormalizedLocation,
+} from "../../../contracts/location-services";
+
+interface SuggestionItem {
+  providerName: string;
+  providerLocationId: string | null;
+  label: string;
+  formattedAddress: string;
+  latitude: number;
+  longitude: number;
+  precision: NormalizedLocation["precision"];
+  confidence: NormalizedLocation["confidence"];
+  source: NormalizedLocation["source"];
+  locality: string | null;
+  city: string | null;
+  region: string | null;
+  postalCode: string | null;
+}
+
+interface LocationAutocompleteProps {
+  label: string;
+  placeholder?: string;
+  cityBias: string;
+  textValue: string;
+  resolvedLocation: NormalizedLocation | null;
+  onTextChange: (nextText: string) => void;
+  onResolvedChange: (loc: NormalizedLocation | null) => void;
+  disabled?: boolean;
+  testIdPrefix?: string;
+}
+
+const DEBOUNCE_MS = 550;
+const MIN_QUERY_LENGTH = 3;
+
+function candidateToNormalizedLocation(
+  item: SuggestionItem,
+  enteredAddress: string,
+  sourceOverride?: NormalizedLocation["source"],
+): NormalizedLocation {
+  return {
+    enteredAddress,
+    formattedAddress: item.formattedAddress || item.label,
+    latitude: item.latitude,
+    longitude: item.longitude,
+    providerName: item.providerName,
+    providerLocationId: item.providerLocationId,
+    source: sourceOverride ?? item.source,
+    precision: item.precision,
+    confidence: item.confidence,
+    customerConfirmed: true,
+    resolvedAt: new Date().toISOString(),
+    landmark: null,
+    locality: item.locality,
+    city: item.city,
+    postalCode: item.postalCode,
+  };
+}
+
+export default function LocationAutocomplete({
+  label,
+  placeholder = "Search landmark, area, hotel, or address...",
+  cityBias,
+  textValue,
+  resolvedLocation,
+  onTextChange,
+  onResolvedChange,
+  disabled = false,
+  testIdPrefix = "location",
+}: LocationAutocompleteProps) {
+  const utils = trpc.useUtils();
+  const inputId = useId();
+  const listboxId = useId();
+
+  const [suggestions, setSuggestions] = useState<SuggestionItem[]>([]);
+  const [isOpen, setIsOpen] = useState(false);
+  const [isSearching, setIsSearching] = useState(false);
+  const [isLocating, setIsLocating] = useState(false);
+  const [activeIndex, setActiveIndex] = useState(-1);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  const [showManualFallback, setShowManualFallback] = useState(false);
+  const [manualStreet, setManualStreet] = useState("");
+  const [manualLandmark, setManualLandmark] = useState("");
+  const [manualLocality, setManualLocality] = useState("");
+  const [manualCity, setManualCity] = useState(cityBias || "");
+  const [manualPostalCode, setManualPostalCode] = useState("");
+  const [isResolvingManual, setIsResolvingManual] = useState(false);
+
+  const seqRef = useRef(0);
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const suppressNextSearchRef = useRef(false);
+
+  useEffect(() => {
+    setManualCity((prev) => prev || cityBias);
+  }, [cityBias]);
+
+  // Close dropdown on outside click
+  useEffect(() => {
+    const handleOutside = (e: MouseEvent) => {
+      if (
+        containerRef.current &&
+        !containerRef.current.contains(e.target as Node)
+      ) {
+        setIsOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handleOutside);
+    return () => document.removeEventListener("mousedown", handleOutside);
+  }, []);
+
+  // Debounced autocomplete search with stale cancellation
+  useEffect(() => {
+    if (disabled) return;
+    if (suppressNextSearchRef.current) {
+      suppressNextSearchRef.current = false;
+      return;
+    }
+
+    const q = textValue.trim();
+    if (q.length < MIN_QUERY_LENGTH) {
+      setSuggestions([]);
+      setIsOpen(false);
+      setIsSearching(false);
+      return;
+    }
+
+    // If text already matches the resolved location enteredAddress/formattedAddress, don't re-query
+    if (
+      resolvedLocation &&
+      (resolvedLocation.enteredAddress.trim().toLowerCase() === q.toLowerCase() ||
+        resolvedLocation.formattedAddress?.trim().toLowerCase() ===
+          q.toLowerCase())
+    ) {
+      return;
+    }
+
+    const seq = ++seqRef.current;
+    const timer = window.setTimeout(async () => {
+      setIsSearching(true);
+      setErrorMessage(null);
+      try {
+        const res = await utils.locations.autocomplete.fetch({
+          query: q,
+          pickupCity: cityBias.trim() || undefined,
+          limit: 6,
+        });
+        if (seq !== seqRef.current) return;
+        setSuggestions(res.suggestions);
+        setIsOpen(res.suggestions.length > 0);
+        setActiveIndex(-1);
+        if (!res.serviceAvailable && res.suggestions.length === 0) {
+          setErrorMessage(
+            "Address suggestions are currently unavailable. You can use Current Location or enter your address manually.",
+          );
+        }
+      } catch {
+        if (seq !== seqRef.current) return;
+        setSuggestions([]);
+        setIsOpen(false);
+        setErrorMessage(
+          "Could not fetch address suggestions. You can still enter your address manually.",
+        );
+      } finally {
+        if (seq === seqRef.current) {
+          setIsSearching(false);
+        }
+      }
+    }, DEBOUNCE_MS);
+
+    return () => window.clearTimeout(timer);
+  }, [cityBias, disabled, resolvedLocation, textValue, utils]);
+
+  const handleInputChange = (next: string) => {
+    setErrorMessage(null);
+    onTextChange(next);
+    // Invalidate confirmed coordinates whenever user edits the text
+    if (
+      resolvedLocation &&
+      resolvedLocation.enteredAddress.trim().toLowerCase() !==
+        next.trim().toLowerCase()
+    ) {
+      onResolvedChange(null);
+    }
+  };
+
+  const handleSelectSuggestion = (item: SuggestionItem) => {
+    suppressNextSearchRef.current = true;
+    setIsOpen(false);
+    setSuggestions([]);
+    setErrorMessage(null);
+    const chosenLabel = item.formattedAddress || item.label;
+    onTextChange(chosenLabel);
+    onResolvedChange(
+      candidateToNormalizedLocation(item, chosenLabel, "autocomplete"),
+    );
+  };
+
+  const handleUseCurrentLocation = () => {
+    if (disabled) return;
+    if (typeof navigator === "undefined" || !navigator.geolocation) {
+      setErrorMessage(
+        "Browser geolocation is not supported on this device. Please search or enter your address manually.",
+      );
+      return;
+    }
+
+    setErrorMessage(null);
+    setIsLocating(true);
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        try {
+          const { latitude, longitude } = pos.coords;
+          const res = await utils.locations.reverseGeocode.fetch({
+            latitude,
+            longitude,
+          });
+          suppressNextSearchRef.current = true;
+          const top = res.candidates[0];
+          const label =
+            top?.formattedAddress ||
+            top?.label ||
+            `Current Location (${latitude.toFixed(4)}, ${longitude.toFixed(4)})`;
+          const resolved: NormalizedLocation = top
+            ? candidateToNormalizedLocation(top, label, "browser_geolocation")
+            : {
+                enteredAddress: label,
+                formattedAddress: label,
+                latitude,
+                longitude,
+                providerName: null,
+                providerLocationId: null,
+                source: "browser_geolocation",
+                precision: "exact",
+                confidence: "medium",
+                customerConfirmed: true,
+                resolvedAt: new Date().toISOString(),
+                landmark: null,
+                locality: null,
+                city: cityBias || null,
+                postalCode: null,
+              };
+          onTextChange(resolved.enteredAddress);
+          onResolvedChange(resolved);
+          setIsOpen(false);
+        } catch {
+          setErrorMessage(
+            "Unable to look up the address for your GPS coordinates. Please search or enter your address manually.",
+          );
+        } finally {
+          setIsLocating(false);
+        }
+      },
+      (geoErr) => {
+        setIsLocating(false);
+        if (geoErr.code === geoErr.PERMISSION_DENIED) {
+          setErrorMessage(
+            "Location permission was denied. Please search for your pickup/drop point or use Manual Address.",
+          );
+        } else if (geoErr.code === geoErr.TIMEOUT) {
+          setErrorMessage(
+            "Location detection timed out. Please search for your address or enter it manually.",
+          );
+        } else {
+          setErrorMessage(
+            "Could not detect your current location. Please search or enter your address manually.",
+          );
+        }
+      },
+      {
+        enableHighAccuracy: true,
+        timeout: 10000,
+        maximumAge: 60000,
+      },
+    );
+  };
+
+  const handleResolveManualAddress = async () => {
+    const parts = [
+      manualStreet.trim(),
+      manualLandmark.trim(),
+      manualLocality.trim(),
+      manualCity.trim() || cityBias.trim(),
+      manualPostalCode.trim(),
+    ].filter(Boolean);
+
+    if (parts.length === 0) {
+      setErrorMessage("Please enter at least a landmark, locality, or street.");
+      return;
+    }
+
+    const combined = parts.join(", ");
+    setIsResolvingManual(true);
+    setErrorMessage(null);
+    suppressNextSearchRef.current = true;
+    onTextChange(combined);
+
+    try {
+      const geo = await utils.locations.geocode.fetch({
+        address: combined,
+        pickupCity: (manualCity.trim() || cityBias.trim()) || undefined,
+      });
+      const top = geo.candidates[0];
+      if (top) {
+        onResolvedChange({
+          ...candidateToNormalizedLocation(top, combined, "manual_confirmed"),
+          landmark: manualLandmark.trim() || null,
+          locality: manualLocality.trim() || top.locality,
+          city: manualCity.trim() || top.city || cityBias || null,
+          postalCode: manualPostalCode.trim() || top.postalCode,
+        });
+      } else {
+        onResolvedChange({
+          enteredAddress: combined,
+          formattedAddress: combined,
+          latitude: null,
+          longitude: null,
+          providerName: null,
+          providerLocationId: null,
+          source: "manual_unverified",
+          precision: "approximate",
+          confidence: "low",
+          customerConfirmed: true,
+          resolvedAt: new Date().toISOString(),
+          landmark: manualLandmark.trim() || null,
+          locality: manualLocality.trim() || null,
+          city: manualCity.trim() || cityBias || null,
+          postalCode: manualPostalCode.trim() || null,
+        });
+      }
+      setShowManualFallback(false);
+    } catch {
+      onResolvedChange({
+        enteredAddress: combined,
+        formattedAddress: combined,
+        latitude: null,
+        longitude: null,
+        providerName: null,
+        providerLocationId: null,
+        source: "manual_unverified",
+        precision: "approximate",
+        confidence: "low",
+        customerConfirmed: true,
+        resolvedAt: new Date().toISOString(),
+        landmark: manualLandmark.trim() || null,
+        locality: manualLocality.trim() || null,
+        city: manualCity.trim() || cityBias || null,
+        postalCode: manualPostalCode.trim() || null,
+      });
+      setShowManualFallback(false);
+    } finally {
+      setIsResolvingManual(false);
+    }
+  };
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (!isOpen || suggestions.length === 0) return;
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      setActiveIndex((prev) => (prev + 1) % suggestions.length);
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      setActiveIndex((prev) =>
+        prev <= 0 ? suggestions.length - 1 : prev - 1,
+      );
+    } else if (e.key === "Enter" && activeIndex >= 0) {
+      e.preventDefault();
+      const chosen = suggestions[activeIndex];
+      if (chosen) handleSelectSuggestion(chosen);
+    } else if (e.key === "Escape") {
+      setIsOpen(false);
+    }
+  };
+
+  const confirmedCoords = hasConfirmedCoordinates(resolvedLocation);
+
+  return (
+    <div ref={containerRef} className="space-y-2 relative">
+      <div className="flex items-center justify-between gap-2">
+        <label
+          htmlFor={inputId}
+          className="block text-[#CED0CE] text-xs font-medium"
+        >
+          {label}
+        </label>
+        {confirmedCoords ? (
+          <span
+            data-testid={`${testIdPrefix}-status-confirmed`}
+            className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-300"
+          >
+            <CheckCircle2 className="w-3 h-3" />
+            Location pinned
+          </span>
+        ) : (
+          <span
+            data-testid={`${testIdPrefix}-status-unconfirmed`}
+            className="inline-flex items-center gap-1 text-[10px] text-amber-300/90"
+          >
+            <Compass className="w-3 h-3" />
+            Select suggestion or pin location
+          </span>
+        )}
+      </div>
+
+      <div className="relative">
+        <MapPin className="w-3.5 h-3.5 text-[#FFD60A] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+        <input
+          id={inputId}
+          type="text"
+          role="combobox"
+          aria-expanded={isOpen}
+          aria-controls={listboxId}
+          aria-autocomplete="list"
+          disabled={disabled}
+          value={textValue}
+          onChange={(e) => handleInputChange(e.target.value)}
+          onKeyDown={handleKeyDown}
+          onFocus={() => {
+            if (suggestions.length > 0) setIsOpen(true);
+          }}
+          placeholder={placeholder}
+          data-testid={`${testIdPrefix}-input`}
+          className="w-full bg-[#001233] border border-white/15 rounded-xl pl-8 pr-8 py-2 text-xs text-[#F7FFF7] placeholder:text-[#CED0CE]/50 focus:outline-none focus:border-[#FFD60A]/60 disabled:opacity-60"
+        />
+        {isSearching ? (
+          <Loader2 className="w-3.5 h-3.5 text-[#FFD60A] animate-spin absolute right-3 top-1/2 -translate-y-1/2" />
+        ) : (
+          textValue.length > 0 &&
+          !disabled && (
+            <button
+              type="button"
+              aria-label={`Clear ${label}`}
+              data-testid={`${testIdPrefix}-clear`}
+              onClick={() => {
+                onTextChange("");
+                onResolvedChange(null);
+                setSuggestions([]);
+                setIsOpen(false);
+                setErrorMessage(null);
+              }}
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#CED0CE]/70 hover:text-[#F7FFF7]"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )
+        )}
+
+        {isOpen && suggestions.length > 0 && (
+          <div
+            id={listboxId}
+            role="listbox"
+            data-testid={`${testIdPrefix}-suggestions`}
+            className="absolute z-40 left-0 right-0 mt-1 bg-[#001233] border border-[#FFD60A]/40 rounded-xl shadow-2xl overflow-hidden max-h-60 overflow-y-auto"
+          >
+            {suggestions.map((s, idx) => (
+              <button
+                key={`${s.providerLocationId ?? s.label}-${idx}`}
+                type="button"
+                role="option"
+                aria-selected={idx === activeIndex}
+                data-testid={`${testIdPrefix}-suggestion-${idx}`}
+                onClick={() => handleSelectSuggestion(s)}
+                className={`w-full text-left px-3 py-2 text-xs border-b border-white/5 last:border-b-0 transition-colors ${
+                  idx === activeIndex
+                    ? "bg-[#FFD60A]/20 text-[#FFD60A]"
+                    : "text-[#F7FFF7] hover:bg-white/5"
+                }`}
+              >
+                <p className="font-medium truncate">{s.label}</p>
+                {s.formattedAddress && s.formattedAddress !== s.label && (
+                  <p className="text-[10px] text-[#CED0CE]/75 truncate">
+                    {s.formattedAddress}
+                  </p>
+                )}
+              </button>
+            ))}
+            <div className="px-3 py-1.5 bg-black/30 text-[10px] text-[#CED0CE]/70 border-t border-white/10">
+              Address search by OpenStreetMap / OpenRouteService (HeiGIT)
+            </div>
+          </div>
+        )}
+      </div>
+
+      {!disabled && (
+        <div className="flex flex-wrap items-center gap-2 pt-0.5">
+          <button
+            type="button"
+            disabled={isLocating}
+            data-testid={`${testIdPrefix}-use-current`}
+            onClick={handleUseCurrentLocation}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-[11px] text-[#F7FFF7] disabled:opacity-50"
+          >
+            {isLocating ? (
+              <Loader2 className="w-3 h-3 animate-spin text-[#FFD60A]" />
+            ) : (
+              <Crosshair className="w-3 h-3 text-[#FFD60A]" />
+            )}
+            Use My Current Location
+          </button>
+
+          <button
+            type="button"
+            data-testid={`${testIdPrefix}-manual-toggle`}
+            onClick={() => setShowManualFallback((prev) => !prev)}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-[11px] text-[#CED0CE]"
+          >
+            <Edit3 className="w-3 h-3 text-[#FFD60A]" />
+            {showManualFallback ? "Hide Manual Address" : "Enter Address Manually"}
+          </button>
+        </div>
+      )}
+
+      {showManualFallback && !disabled && (
+        <div
+          data-testid={`${testIdPrefix}-manual-panel`}
+          className="bg-[#001233]/80 border border-white/15 rounded-xl p-3 space-y-2.5 text-xs"
+        >
+          <p className="text-[11px] font-semibold text-[#FFD60A]">
+            Manual Address Details
+          </p>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <input
+              type="text"
+              value={manualStreet}
+              onChange={(e) => setManualStreet(e.target.value)}
+              placeholder="House / Building / Street"
+              data-testid={`${testIdPrefix}-manual-street`}
+              className="w-full bg-[#001233] border border-white/15 rounded-lg px-2.5 py-1.5 text-xs text-[#F7FFF7]"
+            />
+            <input
+              type="text"
+              value={manualLandmark}
+              onChange={(e) => setManualLandmark(e.target.value)}
+              placeholder="Nearby Landmark"
+              data-testid={`${testIdPrefix}-manual-landmark`}
+              className="w-full bg-[#001233] border border-white/15 rounded-lg px-2.5 py-1.5 text-xs text-[#F7FFF7]"
+            />
+            <input
+              type="text"
+              value={manualLocality}
+              onChange={(e) => setManualLocality(e.target.value)}
+              placeholder="Locality / Area (e.g. Kothrud)"
+              data-testid={`${testIdPrefix}-manual-locality`}
+              className="w-full bg-[#001233] border border-white/15 rounded-lg px-2.5 py-1.5 text-xs text-[#F7FFF7]"
+            />
+            <div className="grid grid-cols-2 gap-2">
+              <input
+                type="text"
+                value={manualCity}
+                onChange={(e) => setManualCity(e.target.value)}
+                placeholder="City"
+                data-testid={`${testIdPrefix}-manual-city`}
+                className="w-full bg-[#001233] border border-white/15 rounded-lg px-2.5 py-1.5 text-xs text-[#F7FFF7]"
+              />
+              <input
+                type="text"
+                value={manualPostalCode}
+                onChange={(e) => setManualPostalCode(e.target.value)}
+                placeholder="PIN Code"
+                data-testid={`${testIdPrefix}-manual-pin`}
+                className="w-full bg-[#001233] border border-white/15 rounded-lg px-2.5 py-1.5 text-xs text-[#F7FFF7]"
+              />
+            </div>
+          </div>
+          <div className="flex items-center justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setShowManualFallback(false)}
+              className="px-2.5 py-1 rounded-lg text-[11px] text-[#CED0CE] hover:text-[#F7FFF7]"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={isResolvingManual}
+              data-testid={`${testIdPrefix}-manual-apply`}
+              onClick={() => void handleResolveManualAddress()}
+              className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-[#FFD60A] text-[#001233] font-semibold text-[11px] disabled:opacity-50"
+            >
+              {isResolvingManual && (
+                <Loader2 className="w-3 h-3 animate-spin" />
+              )}
+              Use This Address
+            </button>
+          </div>
+        </div>
+      )}
+
+      {errorMessage && (
+        <p
+          role="alert"
+          data-testid={`${testIdPrefix}-error`}
+          className="text-[11px] text-amber-300"
+        >
+          {errorMessage}
+        </p>
+      )}
+    </div>
+  );
+}

@@ -28,8 +28,10 @@ import type {
   TravelPace,
 } from "../../../contracts/local-tour-customizer";
 import { TRAVEL_PACES } from "../../../contracts/local-tour-customizer";
+import type { NormalizedLocation } from "../../../contracts/location-services";
 import AttractionSelector from "./AttractionSelector";
 import CustomItineraryPreview from "./CustomItineraryPreview";
+import LocationAutocomplete from "./LocationAutocomplete";
 import SafeTourImage from "@/pages/local-tours/SafeTourImage";
 import {
   addDaysToIsoDate,
@@ -110,6 +112,12 @@ export default function CustomLocalTourConfigurator({
   const [savedDropLocation, setSavedDropLocation] = useState(
     `${pkg.departureCity || "Pune"} Drop-off Point`,
   );
+  const [pickupResolvedLocation, setPickupResolvedLocation] =
+    useState<NormalizedLocation | null>(null);
+  const [dropResolvedLocation, setDropResolvedLocation] =
+    useState<NormalizedLocation | null>(null);
+  const [savedDropResolvedLocation, setSavedDropResolvedLocation] =
+    useState<NormalizedLocation | null>(null);
 
   const [adults, setAdults] = useState(2);
   const [children, setChildren] = useState(0);
@@ -270,9 +278,11 @@ export default function CustomLocalTourConfigurator({
     children,
     dropCity,
     dropLocation,
+    dropResolvedLocation,
     mustVisitIds,
     pickupCity,
     pickupLocation,
+    pickupResolvedLocation,
     pickupTime,
     preferredHotelZone,
     selectedIds,
@@ -305,8 +315,10 @@ export default function CustomLocalTourConfigurator({
           preferredPickupTime: pickupTime,
           pickupCity: pickupCity.trim(),
           pickupLocation: pickupLocation.trim(),
+          pickupResolvedLocation,
           dropCity: dropCity.trim(),
           dropLocation: dropLocation.trim(),
+          dropResolvedLocation,
           adults,
           children,
           childAges,
@@ -368,10 +380,12 @@ export default function CustomLocalTourConfigurator({
     children,
     dropCity,
     dropLocation,
+    dropResolvedLocation,
     inputsValid,
     mustVisitIds,
     pickupCity,
     pickupLocation,
+    pickupResolvedLocation,
     pickupTime,
     pkg.id,
     preferredHotelZone,
@@ -405,8 +419,10 @@ export default function CustomLocalTourConfigurator({
           preferredPickupTime: pickupTime,
           pickupCity: pickupCity.trim(),
           pickupLocation: pickupLocation.trim(),
+          pickupResolvedLocation,
           dropCity: dropCity.trim(),
           dropLocation: dropLocation.trim(),
+          dropResolvedLocation,
           adults,
           children,
           childAges,
@@ -469,6 +485,7 @@ export default function CustomLocalTourConfigurator({
     confirmation?.confirmedFingerprint,
     dropCity,
     dropLocation,
+    dropResolvedLocation,
     effectiveVehicleId,
     extraBedsRequested,
     inputsValid,
@@ -476,6 +493,7 @@ export default function CustomLocalTourConfigurator({
     mustVisitIds,
     pickupCity,
     pickupLocation,
+    pickupResolvedLocation,
     pickupTime,
     pkg.id,
     preferredHotelCategory,
@@ -795,19 +813,26 @@ export default function CustomLocalTourConfigurator({
                   className="w-full bg-[#001233] border border-white/15 rounded-xl px-3 py-2 text-[#F7FFF7]"
                 />
               </div>
-              <div>
-                <label className="block text-[#CED0CE] mb-1">
-                  Pickup Location
-                </label>
-                <input
-                  type="text"
-                  value={pickupLocation}
-                  onChange={(e) => {
-                    const next = e.target.value;
+              <div className="sm:col-span-2">
+                <LocationAutocomplete
+                  label="Pickup Location"
+                  placeholder="Search pickup landmark, society, hotel, or station..."
+                  cityBias={pickupCity}
+                  textValue={pickupLocation}
+                  resolvedLocation={pickupResolvedLocation}
+                  testIdPrefix="pickup-location"
+                  onTextChange={(next) => {
                     setPickupLocation(next);
-                    if (samePickupAndDrop) setDropLocation(next);
+                    if (samePickupAndDrop) {
+                      setDropLocation(next);
+                    }
                   }}
-                  className="w-full bg-[#001233] border border-white/15 rounded-xl px-3 py-2 text-[#F7FFF7]"
+                  onResolvedChange={(loc) => {
+                    setPickupResolvedLocation(loc);
+                    if (samePickupAndDrop) {
+                      setDropResolvedLocation(loc ? { ...loc } : null);
+                    }
+                  }}
                 />
               </div>
               <div className="sm:col-span-2">
@@ -815,17 +840,25 @@ export default function CustomLocalTourConfigurator({
                   <input
                     type="checkbox"
                     checked={samePickupAndDrop}
+                    data-testid="same-pickup-drop-checkbox"
                     onChange={(e) => {
                       const checked = e.target.checked;
                       setSamePickupAndDrop(checked);
                       if (checked) {
                         setSavedDropCity(dropCity);
                         setSavedDropLocation(dropLocation);
+                        setSavedDropResolvedLocation(dropResolvedLocation);
                         setDropCity(pickupCity);
                         setDropLocation(pickupLocation);
+                        setDropResolvedLocation(
+                          pickupResolvedLocation
+                            ? { ...pickupResolvedLocation }
+                            : null,
+                        );
                       } else {
                         setDropCity(savedDropCity);
                         setDropLocation(savedDropLocation);
+                        setDropResolvedLocation(savedDropResolvedLocation);
                       }
                     }}
                     className="w-4 h-4 accent-[#FFD60A]"
@@ -857,18 +890,22 @@ export default function CustomLocalTourConfigurator({
                       className="w-full bg-[#001233] border border-white/15 rounded-xl px-3 py-2 text-[#F7FFF7]"
                     />
                   </div>
-                  <div>
-                    <label className="block text-[#CED0CE] mb-1">
-                      Drop Location
-                    </label>
-                    <input
-                      type="text"
-                      value={dropLocation}
-                      onChange={(e) => {
-                        setDropLocation(e.target.value);
-                        setSavedDropLocation(e.target.value);
+                  <div className="sm:col-span-2">
+                    <LocationAutocomplete
+                      label="Drop Location"
+                      placeholder="Search drop landmark, society, hotel, or station..."
+                      cityBias={dropCity}
+                      textValue={dropLocation}
+                      resolvedLocation={dropResolvedLocation}
+                      testIdPrefix="drop-location"
+                      onTextChange={(next) => {
+                        setDropLocation(next);
+                        setSavedDropLocation(next);
                       }}
-                      className="w-full bg-[#001233] border border-white/15 rounded-xl px-3 py-2 text-[#F7FFF7]"
+                      onResolvedChange={(loc) => {
+                        setDropResolvedLocation(loc);
+                        setSavedDropResolvedLocation(loc);
+                      }}
                     />
                   </div>
                 </>
@@ -1480,8 +1517,10 @@ export default function CustomLocalTourConfigurator({
                     preferredPickupTime: pickupTime,
                     pickupCity: pickupCity.trim(),
                     pickupLocation: pickupLocation.trim(),
+                    pickupResolvedLocation,
                     dropCity: dropCity.trim(),
                     dropLocation: dropLocation.trim(),
+                    dropResolvedLocation,
                     adults,
                     children,
                     childAges,

@@ -5,8 +5,13 @@ import {
   type FeasibilityAttractionTravelInput,
   type FeasibilityIntercityTravelInput,
   type FeasibilityZoneTravelInput,
+  type ResolvedEndpointRouteInput,
   type ResolvedTravelSource,
 } from "../../../contracts/local-tour-customizer.js";
+import {
+  hasConfirmedCoordinates,
+  type NormalizedLocation,
+} from "../../../contracts/location-services.js";
 import type { NormalizedAttraction, TravelLookupContext } from "./types.js";
 
 const EARTH_RADIUS_KM = 6371;
@@ -14,6 +19,7 @@ const ROAD_DETOUR_FACTOR = 1.35;
 const CONSERVATIVE_LOCAL_SPEED_KMH = 24;
 const CONSERVATIVE_INTERCITY_SPEED_KMH = 48;
 const MIN_COORDINATE_TRAVEL_MINUTES = 10;
+const SAME_LOCATION_THRESHOLD_KM = 0.03; // 30 metres
 
 export interface TravelTimeResolution {
   estimatedMinutes: number | null;
@@ -48,6 +54,7 @@ export function buildTravelLookupContext(params: {
   attractionTravelTimes: FeasibilityAttractionTravelInput[];
   zoneTravelTimes: FeasibilityZoneTravelInput[];
   intercityTravelTimes: FeasibilityIntercityTravelInput[];
+  resolvedEndpointRoutes?: ResolvedEndpointRouteInput[];
   trafficBufferPercent: number;
 }): TravelLookupContext {
   const attractionMap = new Map(
@@ -81,11 +88,20 @@ export function buildTravelLookupContext(params: {
     );
   }
 
+  const resolvedEndpointRouteMap = new Map<string, ResolvedEndpointRouteInput>();
+  for (const route of params.resolvedEndpointRoutes ?? []) {
+    resolvedEndpointRouteMap.set(
+      `${route.direction}:${route.attractionId}`,
+      route,
+    );
+  }
+
   return {
     attractionMap,
     attractionTravelMap,
     zoneTravelMap,
     intercityTravelList: params.intercityTravelTimes,
+    resolvedEndpointRouteMap,
     trafficBufferPercent: params.trafficBufferPercent,
   };
 }
@@ -184,6 +200,18 @@ export function resolveLocalTravelTime(
       params.toLat,
       params.toLon,
     );
+    if (straightKm <= SAME_LOCATION_THRESHOLD_KM) {
+      return {
+        estimatedMinutes: 0,
+        straightLineKm: 0,
+        estimatedRoadKm: 0,
+        source: "same_location",
+        confidence: "high",
+        agencyVerificationRequired: false,
+        isMissing: false,
+        note: "Origin and destination are at the same location (<= 30m).",
+      };
+    }
     const roadKm = Math.round(straightKm * ROAD_DETOUR_FACTOR * 10) / 10;
     const rawMins = Math.max(
       MIN_COORDINATE_TRAVEL_MINUTES,
@@ -217,6 +245,93 @@ export function resolveLocalTravelTime(
     isMissing: true,
     note: `Missing travel-time estimate (${fromKey ?? "origin"} -> ${toKey ?? "destination"}); agency verification required.`,
   };
+}
+
+/**
+ * Resolves same-city endpoint travel (`pickup -> first attraction` or `last attraction -> drop`)
+ * using pre-resolved provider routing first, then genuine same-location check (<= 30m),
+ * then zone/coordinate fallback. Never coerces unknown travel time into 0 minutes.
+ */
+export function resolveEndpointTravelTime(
+  ctx: TravelLookupContext,
+  params: {
+    direction: "pickup_to_attraction" | "attraction_to_drop";
+    attraction: NormalizedAttraction;
+    endpointCity: string;
+    endpointResolvedLocation?: NormalizedLocation | null;
+  },
+): TravelTimeResolution {
+  const preResolved = ctx.resolvedEndpointRouteMap.get(
+    `${params.direction}:${params.attraction.attractionId}`,
+  );
+  if (preResolved) {
+    if (preResolved.status === "same_location") {
+      return {
+        estimatedMinutes: 0,
+        straightLineKm: 0,
+        estimatedRoadKm: 0,
+        source: "same_location",
+        confidence: "high",
+        agencyVerificationRequired: false,
+        isMissing: false,
+        note: preResolved.notes ?? "Pickup/drop is at the same location as the attraction.",
+      };
+    }
+    if (preResolved.status === "ok" && preResolved.durationMinutes != null) {
+      const buffered =
+        preResolved.estimateSource === "provider_routing"
+          ? Math.max(
+              1,
+              Math.round(
+                preResolved.durationMinutes * (1 + ctx.trafficBufferPercent / 100),
+              ),
+            )
+          : preResolved.durationMinutes;
+      return {
+        estimatedMinutes: buffered,
+        straightLineKm: null,
+        estimatedRoadKm: preResolved.distanceKm,
+        source:
+          preResolved.estimateSource === "provider_routing"
+            ? "provider_routing"
+            : "coordinate_estimate",
+        confidence:
+          preResolved.estimateSource === "provider_routing" ? "high" : "medium",
+        agencyVerificationRequired: preResolved.verificationRequired,
+        isMissing: false,
+        note:
+          preResolved.notes ??
+          `Road route estimate (${buffered} mins incl. ${ctx.trafficBufferPercent}% buffer).`,
+      };
+    }
+  }
+
+  const endpointCoords = hasConfirmedCoordinates(params.endpointResolvedLocation)
+    ? params.endpointResolvedLocation
+    : null;
+  const endpointLat = endpointCoords ? endpointCoords.latitude : null;
+  const endpointLon = endpointCoords ? endpointCoords.longitude : null;
+
+  return resolveLocalTravelTime(
+    ctx,
+    params.direction === "pickup_to_attraction"
+      ? {
+          fromZoneKey: params.endpointCity,
+          toZoneKey: params.attraction.zoneKey,
+          fromLat: endpointLat,
+          fromLon: endpointLon,
+          toLat: params.attraction.latitude,
+          toLon: params.attraction.longitude,
+        }
+      : {
+          fromZoneKey: params.attraction.zoneKey,
+          toZoneKey: params.endpointCity,
+          fromLat: params.attraction.latitude,
+          fromLon: params.attraction.longitude,
+          toLat: endpointLat,
+          toLon: endpointLon,
+        },
+  );
 }
 
 /**

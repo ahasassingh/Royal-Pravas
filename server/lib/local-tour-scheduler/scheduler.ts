@@ -1,3 +1,4 @@
+import type { z } from "zod";
 import {
   DEFAULT_DESTINATION_TIMEZONE,
   SCHEDULING_ENGINE_VERSION,
@@ -18,6 +19,7 @@ import { computeFeasibilityFingerprint } from "./fingerprint.js";
 import { resolvePlanningPolicy } from "./policy.js";
 import {
   buildTravelLookupContext,
+  resolveEndpointTravelTime,
   resolveIntercityTravelTime,
   resolveLocalTravelTime,
 } from "./travel-time.js";
@@ -430,11 +432,11 @@ function buildDaySchedule(params: {
       }
     } else {
       // Same-city pickup -> first attraction local travel
-      const localStart = resolveLocalTravelTime(travelCtx, {
-        fromZoneKey: input.pickupCity,
-        toZoneKey: firstAttr.zoneKey,
-        toLat: firstAttr.latitude,
-        toLon: firstAttr.longitude,
+      const localStart = resolveEndpointTravelTime(travelCtx, {
+        direction: "pickup_to_attraction",
+        attraction: firstAttr,
+        endpointCity: input.pickupCity,
+        endpointResolvedLocation: input.pickupResolvedLocation,
       });
       if (localStart.isMissing) {
         missingTravelCount++;
@@ -877,11 +879,11 @@ function buildDaySchedule(params: {
         });
       }
     } else {
-      const toDrop = resolveLocalTravelTime(travelCtx, {
-        fromZoneKey: lastAttr.zoneKey,
-        toZoneKey: input.dropCity,
-        fromLat: lastAttr.latitude,
-        fromLon: lastAttr.longitude,
+      const toDrop = resolveEndpointTravelTime(travelCtx, {
+        direction: "attraction_to_drop",
+        attraction: lastAttr,
+        endpointCity: input.dropCity,
+        endpointResolvedLocation: input.dropResolvedLocation,
       });
       if (toDrop.isMissing) {
         missingTravelCount++;
@@ -1488,7 +1490,7 @@ function packAttractionsForSequence(params: {
  * Pure deterministic feasibility & day-wise scheduling engine.
  */
 export function evaluateLocalTourFeasibility(
-  rawInput: FeasibilityInput,
+  rawInput: FeasibilityInput | z.input<typeof feasibilityInputSchema>,
 ): FeasibilityEvaluationResult {
   const startedAt = performance.now();
   const input = feasibilityInputSchema.parse(rawInput);
@@ -1520,6 +1522,7 @@ export function evaluateLocalTourFeasibility(
     attractionTravelTimes: input.attractionTravelTimes,
     zoneTravelTimes: input.zoneTravelTimes,
     intercityTravelTimes: input.intercityTravelTimes,
+    resolvedEndpointRoutes: input.resolvedEndpointRoutes ?? [],
     trafficBufferPercent: policy.rawPolicy.trafficBufferPercent,
   });
 

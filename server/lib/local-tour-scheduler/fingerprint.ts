@@ -45,8 +45,42 @@ export function computeFeasibilityFingerprint(params: {
     pickupTime: params.input.preferredPickupTime,
     pickupCity: params.input.pickupCity.trim().toLowerCase(),
     pickupLoc: params.input.pickupLocation.trim().toLowerCase(),
+    pickupResolved: params.input.pickupResolvedLocation
+      ? {
+          lat:
+            params.input.pickupResolvedLocation.latitude != null
+              ? Number(params.input.pickupResolvedLocation.latitude.toFixed(5))
+              : null,
+          lon:
+            params.input.pickupResolvedLocation.longitude != null
+              ? Number(params.input.pickupResolvedLocation.longitude.toFixed(5))
+              : null,
+          src: params.input.pickupResolvedLocation.source,
+          prec: params.input.pickupResolvedLocation.precision,
+        }
+      : null,
     dropCity: params.input.dropCity.trim().toLowerCase(),
     dropLoc: params.input.dropLocation.trim().toLowerCase(),
+    dropResolved: params.input.dropResolvedLocation
+      ? {
+          lat:
+            params.input.dropResolvedLocation.latitude != null
+              ? Number(params.input.dropResolvedLocation.latitude.toFixed(5))
+              : null,
+          lon:
+            params.input.dropResolvedLocation.longitude != null
+              ? Number(params.input.dropResolvedLocation.longitude.toFixed(5))
+              : null,
+          src: params.input.dropResolvedLocation.source,
+          prec: params.input.dropResolvedLocation.precision,
+        }
+      : null,
+    endpointRoutes: [...(params.input.resolvedEndpointRoutes ?? [])]
+      .map(
+        (r) =>
+          `${r.direction}:${r.attractionId}:${r.status}:${r.estimateSource}:${r.durationMinutes ?? "null"}`,
+      )
+      .sort(),
     pax: {
       a: params.input.adults,
       c: params.input.children,

@@ -368,7 +368,9 @@ export default function CustomItineraryPreview({
                         </div>
                       </div>
                       <span className="text-[11px] text-[#FFD60A] shrink-0">
-                        {b.durationMinutes}m
+                        {b.travelEstimateMissing
+                          ? "Pending verification"
+                          : `${b.durationMinutes}m`}
                       </span>
                     </div>
                   ))}

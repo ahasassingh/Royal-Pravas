@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { normalizedLocationSchema } from "./location-services.js";
 
 export const WALKING_INTENSITIES = ["low", "moderate", "high"] as const;
 export type WalkingIntensity = (typeof WALKING_INTENSITIES)[number];
@@ -633,6 +634,8 @@ export type ItineraryBlockCategory =
 export const RESOLVED_TRAVEL_SOURCES = [
   ...TRAVEL_ESTIMATE_SOURCES,
   "attraction_specific",
+  "provider_routing",
+  "same_location",
   "unknown",
 ] as const;
 export type ResolvedTravelSource = (typeof RESOLVED_TRAVEL_SOURCES)[number];
@@ -732,6 +735,25 @@ export const feasibilityHotelLocationInputSchema = z
   .nullable()
   .optional();
 
+export const resolvedEndpointRouteInputSchema = z.object({
+  direction: z.enum(["pickup_to_attraction", "attraction_to_drop"]),
+  attractionId: z.number().int().positive(),
+  durationMinutes: z.number().int().min(0).nullable(),
+  distanceKm: z.number().min(0).nullable(),
+  estimateSource: z.enum([
+    "provider_routing",
+    "admin_configured",
+    "coordinate_estimate",
+    "unknown",
+  ]),
+  status: z.enum(["ok", "unreachable", "unavailable", "same_location"]),
+  verificationRequired: z.boolean().default(false),
+  notes: z.string().trim().max(400).nullable().optional(),
+});
+export type ResolvedEndpointRouteInput = z.infer<
+  typeof resolvedEndpointRouteInputSchema
+>;
+
 export const feasibilityInputSchema = z
   .object({
     packageId: z.number().int().positive(),
@@ -757,8 +779,10 @@ export const feasibilityInputSchema = z
       .default("07:00"),
     pickupCity: z.string().trim().min(1).max(120),
     pickupLocation: z.string().trim().min(1).max(500),
+    pickupResolvedLocation: normalizedLocationSchema.nullable().optional(),
     dropCity: z.string().trim().min(1).max(120),
     dropLocation: z.string().trim().min(1).max(500),
+    dropResolvedLocation: normalizedLocationSchema.nullable().optional(),
     adults: z.number().int().min(1).max(50),
     children: z.number().int().min(0).max(50).default(0),
     childAges: childAgeArraySchema,
@@ -774,6 +798,9 @@ export const feasibilityInputSchema = z
     intercityTravelTimes: z
       .array(feasibilityIntercityTravelInputSchema)
       .default([]),
+    resolvedEndpointRoutes: z
+      .array(resolvedEndpointRouteInputSchema)
+      .optional(),
     hotelLocation: feasibilityHotelLocationInputSchema,
   })
   .superRefine((data, ctx) => {
@@ -1032,12 +1059,14 @@ export const evaluateCustomItineraryInputSchema = z
       .trim()
       .min(1, "Pickup location is required")
       .max(300),
+    pickupResolvedLocation: normalizedLocationSchema.nullable().optional(),
     dropCity: z.string().trim().min(1, "Drop city is required").max(120),
     dropLocation: z
       .string()
       .trim()
       .min(1, "Drop location is required")
       .max(300),
+    dropResolvedLocation: normalizedLocationSchema.nullable().optional(),
     adults: z.number().int().min(1, "At least 1 adult is required").max(50),
     children: z.number().int().min(0).max(50).default(0),
     childAges: childAgeArraySchema,
@@ -1254,8 +1283,10 @@ export const calculateCustomPriceInputSchema = z.object({
   preferredPickupTime: z.string().trim().regex(TIME_24H_RE).default("07:00"),
   pickupCity: z.string().trim().min(1).max(120),
   pickupLocation: z.string().trim().min(1).max(300),
+  pickupResolvedLocation: normalizedLocationSchema.nullable().optional(),
   dropCity: z.string().trim().min(1).max(120),
   dropLocation: z.string().trim().min(1).max(300),
+  dropResolvedLocation: normalizedLocationSchema.nullable().optional(),
   adults: z.number().int().min(1).max(50),
   children: z.number().int().min(0).max(50).default(0),
   childAges: childAgeArraySchema,

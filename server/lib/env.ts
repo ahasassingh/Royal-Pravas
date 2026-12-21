@@ -46,6 +46,32 @@ export function isLocalTourCustomerPricingEnabled(): boolean {
   return process.env.LOCAL_TOUR_CUSTOMER_PRICING_ENABLED?.trim() === "true";
 }
 
+export function getOrsApiKey(): string {
+  return process.env.ORS_API_KEY?.trim() || "";
+}
+
+export function getOrsRoutingBaseUrl(): string {
+  return (
+    process.env.ORS_ROUTING_BASE_URL?.trim().replace(/\/+$/, "") ||
+    "https://api.heigit.org/openrouteservice/v2"
+  );
+}
+
+export function getOrsGeocodingBaseUrl(): string {
+  return (
+    process.env.ORS_GEOCODING_BASE_URL?.trim().replace(/\/+$/, "") ||
+    "https://api.heigit.org/pelias/v1"
+  );
+}
+
+export function getLocalTourRoutingProvider(): string {
+  return process.env.LOCAL_TOUR_ROUTING_PROVIDER?.trim().toLowerCase() || "ors";
+}
+
+export function isLocalTourDynamicRoutingEnabled(): boolean {
+  return process.env.LOCAL_TOUR_DYNAMIC_ROUTING_ENABLED?.trim() === "true";
+}
+
 export const env = {
   appSecret: optional("APP_SECRET"),
   isProduction: process.env.NODE_ENV === "production",
