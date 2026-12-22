@@ -438,7 +438,11 @@ describe("Part E Section 27 & 32: Destination-Level Scheduling Tests", () => {
   });
 });
 
-describe("Part E Section 29: Destination Importer Dry-Run, Idempotency & Verified Data Preservation", () => {
+const hasDb = Boolean(process.env.DATABASE_URL?.trim());
+
+describe.skipIf(!hasDb)(
+  "Part E Section 29: Destination Importer Dry-Run, Idempotency & Verified Data Preservation",
+  () => {
   const suffix = `${Date.now()}-${Math.floor(Math.random() * 1000)}`;
   const destKey = `imp-test-${suffix}`;
   const slug = `imp-pkg-${suffix}`;

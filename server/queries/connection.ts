@@ -8,7 +8,21 @@ let db: NodePgDatabase<typeof schema> | null = null;
 
 export function getDb() {
   if (!db) {
-    const connectionString = env.databaseUrl || process.env.DATABASE_URL;
+    if (
+      process.env.VITEST === "true" &&
+      !process.env.TEST_DATABASE_URL?.trim() &&
+      process.env.ALLOW_PROD_DB_TESTS !== "true"
+    ) {
+      throw new Error(
+        "TEST_DB_ISOLATION_ERROR: Refusing to connect to production DATABASE_URL during Vitest without TEST_DATABASE_URL.",
+      );
+    }
+    const connectionString =
+      (process.env.VITEST === "true"
+        ? process.env.TEST_DATABASE_URL?.trim()
+        : undefined) ||
+      env.databaseUrl ||
+      process.env.DATABASE_URL;
     if (!connectionString) {
       throw new Error("DATABASE_URL is not set");
     }

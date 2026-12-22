@@ -12,10 +12,16 @@ const SCREENSHOT_DIR = path.resolve(
   "C:/Users/Admin/.gemini/antigravity/brain/5588eb8c-f2b6-44d5-87d6-52f3ed319a71/screenshots",
 );
 
-const hasDb = Boolean(process.env.DATABASE_URL?.trim());
+const hasDb = Boolean(
+  process.env.TEST_DATABASE_URL?.trim() ||
+    process.env.E2E_ALLOW_PROD_DB_MUTATION === "true",
+);
 
 test.describe("All 7 Local Tour Destinations Parameterized E2E", () => {
-  test.skip(!hasDb, "DATABASE_URL required for E2E browser tests");
+  test.skip(
+    !hasDb,
+    "TEST_DATABASE_URL (or E2E_ALLOW_PROD_DB_MUTATION=true) required for DB-seeding E2E tests",
+  );
 
   const suffix = `${Date.now()}-${Math.floor(Math.random() * 10000)}`;
   const seededByKey = new Map<
