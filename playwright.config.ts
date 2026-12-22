@@ -1,5 +1,11 @@
 import { defineConfig, devices } from "@playwright/test";
 
+// Ensure Playwright server processes and test workers use TEST_DATABASE_URL when provided
+if (process.env.TEST_DATABASE_URL?.trim()) {
+  process.env.DATABASE_URL = process.env.TEST_DATABASE_URL.trim();
+}
+process.env.PLAYWRIGHT_TEST = "true";
+
 export default defineConfig({
   testDir: "./e2e",
   timeout: 60_000,

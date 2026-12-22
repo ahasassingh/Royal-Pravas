@@ -8,19 +8,15 @@ let db: NodePgDatabase<typeof schema> | null = null;
 
 export function getDb() {
   if (!db) {
-    if (
-      process.env.VITEST === "true" &&
-      !process.env.TEST_DATABASE_URL?.trim() &&
-      process.env.ALLOW_PROD_DB_TESTS !== "true"
-    ) {
+    const isAutomatedTest =
+      process.env.VITEST === "true" || process.env.PLAYWRIGHT_TEST === "true";
+    if (isAutomatedTest && !process.env.TEST_DATABASE_URL?.trim()) {
       throw new Error(
-        "TEST_DB_ISOLATION_ERROR: Refusing to connect to production DATABASE_URL during Vitest without TEST_DATABASE_URL.",
+        "TEST_DB_ISOLATION_ERROR: Refusing to connect to production DATABASE_URL during automated tests without TEST_DATABASE_URL.",
       );
     }
     const connectionString =
-      (process.env.VITEST === "true"
-        ? process.env.TEST_DATABASE_URL?.trim()
-        : undefined) ||
+      (isAutomatedTest ? process.env.TEST_DATABASE_URL?.trim() : undefined) ||
       env.databaseUrl ||
       process.env.DATABASE_URL;
     if (!connectionString) {

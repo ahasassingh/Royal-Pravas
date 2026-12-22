@@ -7,20 +7,18 @@ import { DEFAULT_LOCAL_TOUR_PLANNING_POLICY } from "../contracts/local-tour-cust
 import * as schema from "../db/schema.js";
 import { ALL_DESTINATION_CATALOGUES } from "../server/data/local-tour-catalogues/index.js";
 import { getDb } from "../server/queries/connection.js";
+import { assertIsolatedTestDatabase } from "../server/lib/test-db-guard.js";
 
 const SCREENSHOT_DIR = path.resolve(
   "C:/Users/Admin/.gemini/antigravity/brain/5588eb8c-f2b6-44d5-87d6-52f3ed319a71/screenshots",
 );
 
-const hasDb = Boolean(
-  process.env.TEST_DATABASE_URL?.trim() ||
-    process.env.E2E_ALLOW_PROD_DB_MUTATION === "true",
-);
+const hasDb = Boolean(process.env.TEST_DATABASE_URL?.trim());
 
 test.describe("All 7 Local Tour Destinations Parameterized E2E", () => {
   test.skip(
     !hasDb,
-    "TEST_DATABASE_URL (or E2E_ALLOW_PROD_DB_MUTATION=true) required for DB-seeding E2E tests",
+    "Isolated TEST_DATABASE_URL required for DB-seeding E2E tests",
   );
 
   const suffix = `${Date.now()}-${Math.floor(Math.random() * 10000)}`;
@@ -30,6 +28,11 @@ test.describe("All 7 Local Tour Destinations Parameterized E2E", () => {
   >();
 
   test.beforeAll(async () => {
+    process.env.PLAYWRIGHT_TEST = "true";
+    await assertIsolatedTestDatabase({
+      testDatabaseUrl: process.env.TEST_DATABASE_URL,
+      productionDatabaseUrl: process.env.DATABASE_URL,
+    });
     mkdirSync(SCREENSHOT_DIR, { recursive: true });
     const db = getDb();
 
