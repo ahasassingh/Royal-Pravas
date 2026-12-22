@@ -1144,6 +1144,22 @@ export default function LocalTourAttractionsManager({
                       className="w-full bg-[#001233] border border-white/15 rounded-xl px-3 py-2 text-white"
                     />
                   </div>
+                  <div className="sm:col-span-2 flex items-center pt-1">
+                    <label className="inline-flex items-center gap-2 text-xs text-white cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(policyDraft.dynamicRoutingEnabled)}
+                        onChange={(e) =>
+                          setPolicyDraft((p) => ({
+                            ...p,
+                            dynamicRoutingEnabled: e.target.checked,
+                          }))
+                        }
+                        className="w-4 h-4 accent-[#FFD60A]"
+                      />
+                      Enable Dynamic Road Routing for this Package (requires global flag)
+                    </label>
+                  </div>
                   <div>
                     <label className="block text-gray-300 mb-1">
                       Rec. Attractions / Day

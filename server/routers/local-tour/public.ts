@@ -2005,6 +2005,7 @@ async function evaluateAndPriceCustomPackage(
   const dynamicAttractionRoutes: FeasibilityAttractionTravelInput[] = [];
   if (
     isLocalTourDynamicRoutingEnabled() &&
+    resolvedPolicy.dynamicRoutingEnabled &&
     isGeocodingProviderConfigured()
   ) {
     try {

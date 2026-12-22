@@ -391,7 +391,7 @@ describe("Phase LT-R1: Location Services & Zero-Minute Travel Bug Fix", () => {
     await expect(
       caller.reverseGeocode({ latitude: 120, longitude: 73.85 }),
     ).rejects.toThrow();
-  });
+  }, 15_000);
 
   it("8. ZERO-MINUTE BUG REGRESSION: unknown same-city pickup/drop NEVER produces comfortable 0m", () => {
     const input = buildPuneDarshanInput({

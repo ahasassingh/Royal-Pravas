@@ -216,6 +216,7 @@ export const localTourPlanningPolicySchema = z
     requireOvernightHotel: z.boolean().default(true),
     oneDaySupported: z.boolean().default(true),
     oneDayDisabledReason: z.string().trim().max(400).nullable().optional(),
+    dynamicRoutingEnabled: z.boolean().default(false),
     driverConstraints: driverConstraintsSchema.default({
       maxDriverDutyMinutes: 660,
       maxDrivingMinutes: 480,
