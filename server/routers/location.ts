@@ -1,12 +1,18 @@
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 import { LOCATION_SERVICE_CONFIG } from "../lib/location-services/config.js";
-import { LocationServiceError } from "../lib/location-services/errors.js";
+import {
+  classifyLocationDiagnosticCode,
+  LocationServiceError,
+} from "../lib/location-services/errors.js";
 import {
   createGeocodingProvider,
   isGeocodingProviderConfigured,
 } from "../lib/location-services/provider-factory.js";
-import { checkPublicRateLimit } from "../lib/public-rate-limit.js";
+import {
+  checkPublicRateLimit,
+  type PublicRateLimitResult,
+} from "../lib/public-rate-limit.js";
 import { createRouter, publicQuery } from "../middleware.js";
 
 const ATTRIBUTION_TEXT = "OpenStreetMap / OpenRouteService (HeiGIT)";
@@ -29,10 +35,47 @@ const reverseGeocodeInputSchema = z.object({
   limit: z.number().int().min(1).max(5).default(3),
 });
 
-function mapLocationErrorToTrpc(err: unknown): never {
+function handleLocationRateLimitFailure(
+  procedure: string,
+  rl: PublicRateLimitResult,
+  rateLimitMessage: string,
+): never {
+  console.warn("[LOCATIONS_RATE_LIMIT]", {
+    procedure,
+    reason: rl.reason ?? "limit_exceeded",
+    retryAfterSeconds: rl.retryAfterSeconds,
+  });
+  if (
+    rl.reason === "rate_limiter_misconfigured" ||
+    rl.reason === "rate_limiter_unavailable"
+  ) {
+    throw new TRPCError({
+      code: "SERVICE_UNAVAILABLE",
+      message:
+        "Location search is temporarily unavailable. You can enter your address manually or pick on the map.",
+    });
+  }
+  throw new TRPCError({
+    code: "TOO_MANY_REQUESTS",
+    message: rateLimitMessage,
+  });
+}
+
+function mapLocationErrorToTrpc(procedure: string, err: unknown): never {
   if (err instanceof TRPCError) throw err;
   if (err instanceof LocationServiceError) {
-    if (err.code === "RATE_LIMITED" || err.code === "QUOTA_EXHAUSTED") {
+    const diagnosticCode = classifyLocationDiagnosticCode(err);
+    console.warn("[LOCATIONS_ERROR]", {
+      procedure,
+      diagnosticCode,
+      httpStatus: err.httpStatus ?? null,
+      provider: err.provider ?? null,
+    });
+
+    if (
+      diagnosticCode === "APPLICATION_RATE_LIMITED" ||
+      diagnosticCode === "PROVIDER_RATE_LIMITED"
+    ) {
       throw new TRPCError({
         code: "TOO_MANY_REQUESTS",
         message: err.message,
@@ -44,19 +87,29 @@ function mapLocationErrorToTrpc(err: unknown): never {
         message: err.message,
       });
     }
-    if (err.code === "TIMEOUT") {
+    if (diagnosticCode === "LOCATION_NOT_FOUND") {
+      throw new TRPCError({
+        code: "NOT_FOUND",
+        message: "No matching location found. Please refine or pick on the map.",
+      });
+    }
+    if (diagnosticCode === "PROVIDER_TIMEOUT") {
       throw new TRPCError({
         code: "TIMEOUT",
         message:
-          "Location lookup timed out. You can enter your address manually.",
+          "Location lookup timed out. You can enter your address manually or pick on the map.",
       });
     }
     throw new TRPCError({
       code: "SERVICE_UNAVAILABLE",
       message:
-        "Location search is temporarily unavailable. You can enter your address manually.",
+        "Location search is temporarily unavailable. You can enter your address manually or pick on the map.",
     });
   }
+  console.warn("[LOCATIONS_ERROR]", {
+    procedure,
+    diagnosticCode: "UNKNOWN_ERROR",
+  });
   throw new TRPCError({
     code: "INTERNAL_SERVER_ERROR",
     message: "Unable to resolve location right now. Please enter manually.",
@@ -73,10 +126,11 @@ export const locationRouter = createRouter({
         limit: LOCATION_SERVICE_CONFIG.clientAutocompletePerMin,
       });
       if (!rl.allowed) {
-        throw new TRPCError({
-          code: "TOO_MANY_REQUESTS",
-          message: `Too many location searches. Please wait ${rl.retryAfterSeconds}s or enter your address manually.`,
-        });
+        handleLocationRateLimitFailure(
+          "autocomplete",
+          rl,
+          `Too many location searches. Please wait ${rl.retryAfterSeconds}s or enter your address manually.`,
+        );
       }
 
       if (!isGeocodingProviderConfigured()) {
@@ -101,7 +155,7 @@ export const locationRouter = createRouter({
           attribution: ATTRIBUTION_TEXT,
         };
       } catch (err) {
-        mapLocationErrorToTrpc(err);
+        mapLocationErrorToTrpc("autocomplete", err);
       }
     }),
 
@@ -114,10 +168,11 @@ export const locationRouter = createRouter({
         limit: LOCATION_SERVICE_CONFIG.clientGeocodePerMin,
       });
       if (!rl.allowed) {
-        throw new TRPCError({
-          code: "TOO_MANY_REQUESTS",
-          message: `Too many address lookup requests. Please wait ${rl.retryAfterSeconds}s or enter your address manually.`,
-        });
+        handleLocationRateLimitFailure(
+          "geocode",
+          rl,
+          `Too many address lookup requests. Please wait ${rl.retryAfterSeconds}s or enter your address manually.`,
+        );
       }
 
       if (!isGeocodingProviderConfigured()) {
@@ -142,7 +197,7 @@ export const locationRouter = createRouter({
           attribution: ATTRIBUTION_TEXT,
         };
       } catch (err) {
-        mapLocationErrorToTrpc(err);
+        mapLocationErrorToTrpc("geocode", err);
       }
     }),
 
@@ -155,10 +210,11 @@ export const locationRouter = createRouter({
         limit: LOCATION_SERVICE_CONFIG.clientReversePerMin,
       });
       if (!rl.allowed) {
-        throw new TRPCError({
-          code: "TOO_MANY_REQUESTS",
-          message: `Too many location requests. Please wait ${rl.retryAfterSeconds}s or enter your address manually.`,
-        });
+        handleLocationRateLimitFailure(
+          "reverseGeocode",
+          rl,
+          `Too many location requests. Please wait ${rl.retryAfterSeconds}s or enter your address manually.`,
+        );
       }
 
       if (!isGeocodingProviderConfigured()) {
@@ -182,7 +238,7 @@ export const locationRouter = createRouter({
           attribution: ATTRIBUTION_TEXT,
         };
       } catch (err) {
-        mapLocationErrorToTrpc(err);
+        mapLocationErrorToTrpc("reverseGeocode", err);
       }
     }),
 });

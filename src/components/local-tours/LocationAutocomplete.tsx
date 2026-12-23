@@ -1,13 +1,16 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { Suspense, lazy, useEffect, useId, useRef, useState } from "react";
 import {
   CheckCircle2,
   Compass,
   Crosshair,
   Edit3,
   Loader2,
+  Map as MapIcon,
   MapPin,
   X,
 } from "lucide-react";
+
+const LazyLocationMapPicker = lazy(() => import("./LocationMapPicker"));
 import { trpc } from "@/providers/trpc";
 import {
   hasConfirmedCoordinates,
@@ -95,6 +98,7 @@ export default function LocationAutocomplete({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const [showManualFallback, setShowManualFallback] = useState(false);
+  const [showMapPicker, setShowMapPicker] = useState(false);
   const [manualStreet, setManualStreet] = useState("");
   const [manualLandmark, setManualLandmark] = useState("");
   const [manualLocality, setManualLocality] = useState("");
@@ -105,6 +109,23 @@ export default function LocationAutocomplete({
   const seqRef = useRef(0);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const suppressNextSearchRef = useRef(false);
+  const watchIdRef = useRef<number | null>(null);
+  const watchTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (
+        watchIdRef.current !== null &&
+        typeof navigator !== "undefined" &&
+        navigator.geolocation
+      ) {
+        navigator.geolocation.clearWatch(watchIdRef.current);
+      }
+      if (watchTimerRef.current !== null) {
+        window.clearTimeout(watchTimerRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     setManualCity((prev) => prev || cityBias);
@@ -166,7 +187,7 @@ export default function LocationAutocomplete({
         setActiveIndex(-1);
         if (!res.serviceAvailable && res.suggestions.length === 0) {
           setErrorMessage(
-            "Address suggestions are currently unavailable. You can use Current Location or enter your address manually.",
+            "Address suggestions are currently unavailable. You can use Current Location, Select Location on Map, or enter your address manually.",
           );
         }
       } catch {
@@ -174,7 +195,7 @@ export default function LocationAutocomplete({
         setSuggestions([]);
         setIsOpen(false);
         setErrorMessage(
-          "Could not fetch address suggestions. You can still enter your address manually.",
+          "Address search is temporarily unavailable. Please select your location on the map, use Current Location, or enter your address manually.",
         );
       } finally {
         if (seq === seqRef.current) {
@@ -211,98 +232,202 @@ export default function LocationAutocomplete({
     );
   };
 
+  const finalizeGpsReading = async (pos: GeolocationPosition) => {
+    const { latitude, longitude, accuracy } = pos.coords;
+    const roundedAcc = Number.isFinite(accuracy) ? Math.round(accuracy) : null;
+    setGpsAccuracyMetres(roundedAcc);
+
+    // Tiered accuracy classification:
+    // <= 50m: high, <= 200m: medium, 200-1000m: moderate (prompt verify), > 1000m: low/coarse (require confirm)
+    const isHigh = roundedAcc !== null && roundedAcc <= 50;
+    const isUsable = roundedAcc !== null && roundedAcc <= 200;
+    const isCoarse = roundedAcc === null || roundedAcc > 1000;
+    const needsConfirmation = !isUsable;
+
+    let top: SuggestionItem | undefined;
+    try {
+      const res = await utils.locations.reverseGeocode.fetch({
+        latitude,
+        longitude,
+      });
+      top = res.candidates[0];
+    } catch {
+      // Reverse geocoding is optional; preserve exact raw GPS coordinates
+    }
+
+    suppressNextSearchRef.current = true;
+    const fallbackLabel = `GPS Location (${latitude.toFixed(5)}, ${longitude.toFixed(5)})`;
+    const label = top?.formattedAddress || top?.label || fallbackLabel;
+    const resolved: NormalizedLocation = top
+      ? {
+          ...candidateToNormalizedLocation(top, label, "browser_geolocation"),
+          // Never replace raw GPS coordinates with reverse-geocoded feature coordinates
+          latitude,
+          longitude,
+          customerConfirmed: !needsConfirmation,
+          accuracyMetres: roundedAcc,
+          verificationRequired: needsConfirmation,
+          precision: isHigh
+            ? "exact"
+            : isUsable
+              ? "street"
+              : isCoarse
+                ? "approximate"
+                : "locality",
+          confidence: isHigh ? "high" : isUsable ? "medium" : "low",
+        }
+      : {
+          enteredAddress: fallbackLabel,
+          formattedAddress: fallbackLabel,
+          latitude,
+          longitude,
+          providerName: null,
+          providerLocationId: null,
+          source: "browser_geolocation",
+          precision: isHigh
+            ? "exact"
+            : isUsable
+              ? "street"
+              : isCoarse
+                ? "approximate"
+                : "locality",
+          confidence: isHigh ? "high" : isUsable ? "medium" : "low",
+          customerConfirmed: !needsConfirmation,
+          accuracyMetres: roundedAcc,
+          verificationRequired: needsConfirmation,
+          resolvedAt: new Date().toISOString(),
+          landmark: null,
+          locality: null,
+          city: cityBias || null,
+          postalCode: null,
+        };
+
+    onTextChange(resolved.enteredAddress);
+    onResolvedChange(resolved);
+
+    if (isCoarse && roundedAcc !== null) {
+      setErrorMessage(
+        `Low-accuracy location detected (±${(roundedAcc / 1000).toFixed(1)} km). Please pin your exact pickup/drop point on the map or enter a nearby landmark.`,
+      );
+    } else if (needsConfirmation && roundedAcc !== null) {
+      setErrorMessage(
+        `Approximate GPS fix (±${roundedAcc}m). Please confirm or fine-tune your pin on the map.`,
+      );
+    }
+    setIsOpen(false);
+    setIsLocating(false);
+  };
+
   const handleUseCurrentLocation = () => {
     if (disabled) return;
     if (typeof navigator === "undefined" || !navigator.geolocation) {
       setErrorMessage(
-        "Browser geolocation is not supported on this device. Please search or enter your address manually.",
+        "Browser geolocation is not supported on this device. Please select on the map or enter your address manually.",
       );
       return;
     }
 
+    if (watchIdRef.current !== null) {
+      navigator.geolocation.clearWatch(watchIdRef.current);
+      watchIdRef.current = null;
+    }
+    if (watchTimerRef.current !== null) {
+      window.clearTimeout(watchTimerRef.current);
+      watchTimerRef.current = null;
+    }
+
     setErrorMessage(null);
     setIsLocating(true);
+
+    let bestPosition: GeolocationPosition | null = null;
+    let settled = false;
+
+    const finish = (pos: GeolocationPosition) => {
+      if (settled) return;
+      settled = true;
+      if (watchIdRef.current !== null) {
+        navigator.geolocation.clearWatch(watchIdRef.current);
+        watchIdRef.current = null;
+      }
+      if (watchTimerRef.current !== null) {
+        window.clearTimeout(watchTimerRef.current);
+        watchTimerRef.current = null;
+      }
+      void finalizeGpsReading(pos);
+    };
+
     navigator.geolocation.getCurrentPosition(
-      async (pos) => {
-        const { latitude, longitude, accuracy } = pos.coords;
-        const roundedAcc = Number.isFinite(accuracy)
-          ? Math.round(accuracy)
-          : null;
-        setGpsAccuracyMetres(roundedAcc);
-        const isCoarseDesktopGps = roundedAcc !== null && roundedAcc > 1500;
-        let top: SuggestionItem | undefined;
-        try {
-          const res = await utils.locations.reverseGeocode.fetch({
-            latitude,
-            longitude,
-          });
-          top = res.candidates[0];
-        } catch {
-          // Reverse geocoding is optional; proceed directly with GPS coordinates
+      (pos) => {
+        const isStale =
+          typeof pos.timestamp === "number" &&
+          pos.timestamp > 0 &&
+          Date.now() - pos.timestamp > 30_000;
+        const acc = pos.coords.accuracy;
+
+        if (!isStale && Number.isFinite(acc) && acc <= 50) {
+          finish(pos);
+          return;
         }
-        suppressNextSearchRef.current = true;
-        const fallbackLabel = `GPS Location (${latitude.toFixed(4)}, ${longitude.toFixed(4)})`;
-        const label = top?.formattedAddress || top?.label || fallbackLabel;
-        const resolved: NormalizedLocation = top
-          ? {
-              ...candidateToNormalizedLocation(
-                top,
-                label,
-                "browser_geolocation",
-              ),
-              latitude,
-              longitude,
-              customerConfirmed: !isCoarseDesktopGps,
-              precision: isCoarseDesktopGps ? "locality" : top.precision,
-              confidence: isCoarseDesktopGps ? "low" : top.confidence,
-            }
-          : {
-              enteredAddress: fallbackLabel,
-              formattedAddress: fallbackLabel,
-              latitude,
-              longitude,
-              providerName: null,
-              providerLocationId: null,
-              source: "browser_geolocation",
-              precision: isCoarseDesktopGps ? "locality" : "exact",
-              confidence: isCoarseDesktopGps ? "low" : "medium",
-              customerConfirmed: !isCoarseDesktopGps,
-              resolvedAt: new Date().toISOString(),
-              landmark: null,
-              locality: null,
-              city: cityBias || null,
-              postalCode: null,
-            };
-        onTextChange(resolved.enteredAddress);
-        onResolvedChange(resolved);
-        if (isCoarseDesktopGps && roundedAcc !== null) {
-          setErrorMessage(
-            `Approximate location detected (±${(roundedAcc / 1000).toFixed(1)} km). Please confirm or refine with a nearby landmark.`,
+
+        if (!isStale) {
+          bestPosition = pos;
+        }
+
+        // Bounded watchPosition refinement (up to 4.5s) to obtain a fresher/tighter fix
+        if (typeof navigator.geolocation.watchPosition === "function") {
+          watchIdRef.current = navigator.geolocation.watchPosition(
+            (nextPos) => {
+              const nextStale =
+                typeof nextPos.timestamp === "number" &&
+                nextPos.timestamp > 0 &&
+                Date.now() - nextPos.timestamp > 30_000;
+              if (nextStale) return;
+              if (
+                !bestPosition ||
+                nextPos.coords.accuracy < bestPosition.coords.accuracy
+              ) {
+                bestPosition = nextPos;
+              }
+              if (nextPos.coords.accuracy <= 50) {
+                finish(nextPos);
+              }
+            },
+            () => {
+              if (bestPosition) finish(bestPosition);
+            },
+            {
+              enableHighAccuracy: true,
+              timeout: 20000,
+              maximumAge: 0,
+            },
           );
+          watchTimerRef.current = window.setTimeout(() => {
+            finish(bestPosition ?? pos);
+          }, 4500);
+        } else {
+          finish(pos);
         }
-        setIsOpen(false);
-        setIsLocating(false);
       },
       (geoErr) => {
         setIsLocating(false);
         if (geoErr.code === geoErr.PERMISSION_DENIED) {
           setErrorMessage(
-            "Location permission was denied. Please search for your pickup/drop point or use Manual Address.",
+            "Location permission was denied. Please search, pin on the map, or use Manual Address.",
           );
         } else if (geoErr.code === geoErr.TIMEOUT) {
           setErrorMessage(
-            "Location detection timed out. Please search for your address or enter it manually.",
+            "Location detection timed out. Please pin your location on the map or enter it manually.",
           );
         } else {
           setErrorMessage(
-            "Could not detect your current location. Please search or enter your address manually.",
+            "Could not detect your current location. Please pin on the map or enter your address manually.",
           );
         }
       },
       {
         enableHighAccuracy: true,
-        timeout: 10000,
-        maximumAge: 60000,
+        timeout: 20000,
+        maximumAge: 0,
       },
     );
   };
@@ -535,6 +660,16 @@ export default function LocationAutocomplete({
 
           <button
             type="button"
+            data-testid={`${testIdPrefix}-map-toggle`}
+            onClick={() => setShowMapPicker(true)}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 border border-white/15 text-[11px] font-medium text-[#F7FFF7]"
+          >
+            <MapIcon className="w-3.5 h-3.5 text-[#FFD60A]" />
+            Select Location on Map
+          </button>
+
+          <button
+            type="button"
             data-testid={`${testIdPrefix}-manual-toggle`}
             onClick={() => setShowManualFallback((prev) => !prev)}
             className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-[11px] text-[#CED0CE]"
@@ -543,6 +678,35 @@ export default function LocationAutocomplete({
             {showManualFallback ? "Hide Manual Address" : "Enter Address Manually"}
           </button>
         </div>
+      )}
+
+      {showMapPicker && !disabled && (
+        <Suspense
+          fallback={
+            <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center">
+              <div className="bg-[#001233] border border-[#FFD60A]/30 rounded-2xl px-5 py-4 flex items-center gap-2.5 text-xs text-[#F7FFF7]">
+                <Loader2 className="w-4 h-4 animate-spin text-[#FFD60A]" />
+                Loading interactive map...
+              </div>
+            </div>
+          }
+        >
+          <LazyLocationMapPicker
+            label={label}
+            cityBias={cityBias}
+            initialLocation={resolvedLocation}
+            testIdPrefix={testIdPrefix}
+            onConfirm={(loc) => {
+              suppressNextSearchRef.current = true;
+              setErrorMessage(null);
+              setIsOpen(false);
+              onTextChange(loc.enteredAddress);
+              onResolvedChange(loc);
+              setShowMapPicker(false);
+            }}
+            onClose={() => setShowMapPicker(false)}
+          />
+        </Suspense>
       )}
 
       {showManualFallback && !disabled && (

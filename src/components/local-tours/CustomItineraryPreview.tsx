@@ -303,6 +303,7 @@ export default function CustomItineraryPreview({
           const firstSightseeing = day.blocks.find(
             (b) => b.category === "sightseeing",
           );
+          const hasMissingTravel = day.blocks.some((b) => b.travelEstimateMissing);
           const endLabel = day.overnightStayRequired
             ? `Hotel arrival ~${day.endTime}`
             : `Final drop-off ~${day.endTime}`;
@@ -326,12 +327,15 @@ export default function CustomItineraryPreview({
                     {day.title} • {day.date}
                   </p>
                   <p className="text-[11px] text-[#CED0CE]">
-                    {day.startTime} – {day.endTime} (Day Total{" "}
-                    {day.customerDurationMinutes}m) • {endLabel}
+                    {hasMissingTravel
+                      ? "Provisional timings (pending travel verification)"
+                      : `${day.startTime} – ${day.endTime} (Day Total ${day.customerDurationMinutes}m) • ${endLabel}`}
                   </p>
                   <p className="text-[11px] text-[#CED0CE]/90">
                     {firstSightseeing
-                      ? `Sightseeing starts ~${firstSightseeing.startTime} • `
+                      ? firstSightseeing.timingProvisional
+                        ? "Sightseeing start provisional • "
+                        : `Sightseeing starts ~${firstSightseeing.startTime} • `
                       : ""}
                     {day.attractionCount} stops • Sightseeing {day.visitMinutes}
                     m • Local {day.localTravelMinutes ?? day.travelMinutes}m
@@ -367,17 +371,21 @@ export default function CustomItineraryPreview({
                             {b.title}
                           </p>
                           <p className="text-[11px] text-[#CED0CE]/80">
-                            {b.startTime}–{b.endTime} (indicative)
                             {b.travelEstimateMissing
-                              ? " • Pending agency verification"
-                              : b.notes?.includes("Agency-verified")
-                                ? " • Agency-adjusted travel estimate"
-                                : b.notes?.includes("Road-based") ||
-                                    b.notes?.includes("Road route")
-                                  ? " • Road-based travel estimate"
-                                  : b.notes?.includes("Approximate")
-                                    ? " • Approximate travel time"
-                                    : ""}
+                              ? "Pending travel-time confirmation • Pending agency verification"
+                              : b.timingProvisional
+                                ? `Provisional (~${b.startTime}–${b.endTime}, pending travel verification)`
+                                : `${b.startTime}–${b.endTime} (indicative)`}
+                            {!b.travelEstimateMissing && b.notes?.includes("Agency-verified")
+                              ? " • Agency-adjusted travel estimate"
+                              : !b.travelEstimateMissing &&
+                                  (b.notes?.includes("Road-based") ||
+                                    b.notes?.includes("Road route"))
+                                ? " • Road-based travel estimate"
+                                : !b.travelEstimateMissing &&
+                                    b.notes?.includes("Approximate")
+                                  ? " • Approximate travel time"
+                                  : ""}
                           </p>
                         </div>
                       </div>

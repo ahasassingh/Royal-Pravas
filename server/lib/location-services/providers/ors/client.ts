@@ -20,7 +20,7 @@ export async function callOrsApi(opts: OrsHttpOptions): Promise<unknown> {
   const apiKey = getOrsApiKey();
   if (!apiKey) {
     throw new LocationServiceError(
-      "AUTH_ERROR",
+      "PROVIDER_NOT_CONFIGURED",
       "OpenRouteService API key is not configured.",
       { provider: "ors" },
     );
@@ -60,25 +60,33 @@ export async function callOrsApi(opts: OrsHttpOptions): Promise<unknown> {
       if (res.status === 401 || res.status === 403) {
         recordProviderFailure();
         throw new LocationServiceError(
-          "AUTH_ERROR",
+          "PROVIDER_AUTHENTICATION_FAILED",
           "Location provider authentication failed.",
-          { provider: "ors" },
+          { provider: "ors", httpStatus: res.status },
         );
       }
       if (res.status === 429) {
         const retryAfter = Number(res.headers.get("retry-after")) || 60;
         recordProviderFailure();
         throw new LocationServiceError(
-          "RATE_LIMITED",
+          "PROVIDER_RATE_LIMITED",
           "Location provider rate limit exceeded.",
-          { provider: "ors", retryAfterSeconds: retryAfter },
+          { provider: "ors", retryAfterSeconds: retryAfter, httpStatus: 429 },
         );
       }
-      if (res.status === 400 || res.status === 404 || res.status === 422) {
+      if (res.status === 404 || res.status === 410) {
+        recordProviderFailure();
         throw new LocationServiceError(
-          "MALFORMED_RESPONSE",
+          "PROVIDER_ENDPOINT_INVALID",
+          `Location provider endpoint invalid or deprecated (HTTP ${res.status}).`,
+          { provider: "ors", httpStatus: res.status },
+        );
+      }
+      if (res.status === 400 || res.status === 422) {
+        throw new LocationServiceError(
+          "PROVIDER_INVALID_RESPONSE",
           `Location provider rejected request (HTTP ${res.status}).`,
-          { provider: "ors" },
+          { provider: "ors", httpStatus: res.status },
         );
       }
       if (!res.ok) {
@@ -89,7 +97,7 @@ export async function callOrsApi(opts: OrsHttpOptions): Promise<unknown> {
         throw new LocationServiceError(
           "PROVIDER_UNAVAILABLE",
           `Location provider error (HTTP ${res.status}).`,
-          { provider: "ors" },
+          { provider: "ors", httpStatus: res.status },
         );
       }
 
@@ -110,7 +118,7 @@ export async function callOrsApi(opts: OrsHttpOptions): Promise<unknown> {
         }
         recordProviderFailure();
         throw new LocationServiceError(
-          "TIMEOUT",
+          "PROVIDER_TIMEOUT",
           "Location provider request timed out.",
           { provider: "ors", cause: err },
         );

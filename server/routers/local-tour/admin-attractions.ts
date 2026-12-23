@@ -27,7 +27,23 @@ import {
   searchWikidataAttractions,
 } from "../../lib/location-services/multi-source-geocoder.js";
 import { OrsGeocodingProvider } from "../../lib/location-services/providers/ors/geocoding.js";
-import { isGeocodingProviderConfigured } from "../../lib/location-services/provider-factory.js";
+import { OrsRoutingProvider } from "../../lib/location-services/providers/ors/routing.js";
+import {
+  isGeocodingProviderConfigured,
+  isRoutingProviderConfigured,
+} from "../../lib/location-services/provider-factory.js";
+import {
+  classifyLocationDiagnosticCode,
+  LocationServiceError,
+} from "../../lib/location-services/errors.js";
+import {
+  getLocalTourRoutingProvider,
+  getOrsApiKey,
+  getOrsGeocodingBaseUrl,
+  getOrsRoutingBaseUrl,
+  isLocalTourDynamicRoutingEnabled,
+} from "../../lib/env.js";
+import { checkPublicRateLimit } from "../../lib/public-rate-limit.js";
 import { invalidateSharedRouteCache } from "../../lib/location-services/route-cache.js";
 
 function isUniqueConstraintError(err: unknown): boolean {
@@ -1131,4 +1147,132 @@ export const adminAttractionProcedures = {
           : null,
       });
     }),
+
+  getLocationDiagnostics: localToursAdminQuery.query(async () => {
+    return {
+      provider: getLocalTourRoutingProvider(),
+      orsApiKeyConfigured: Boolean(getOrsApiKey()),
+      dynamicRoutingEnabled: isLocalTourDynamicRoutingEnabled(),
+      geocodingConfigured: isGeocodingProviderConfigured(),
+      routingConfigured: isRoutingProviderConfigured(),
+      geocodingBaseUrl: getOrsGeocodingBaseUrl(),
+      routingBaseUrl: getOrsRoutingBaseUrl(),
+      rateLimitSecretConfigured: Boolean(
+        process.env.RATE_LIMIT_HMAC_SECRET?.trim() ||
+          process.env.SUPABASE_SERVICE_ROLE_KEY?.trim(),
+      ),
+    };
+  }),
+
+  runLocationDiagnostics: localToursAdminQuery.mutation(async ({ ctx }) => {
+    const adminKey = `admin_diag:${ctx.user?.id ?? "unknown"}`;
+    const rl = await checkPublicRateLimit({
+      namespace: "loc_geocode",
+      overrideKey: adminKey,
+      limit: 6,
+      windowMs: 60_000,
+    });
+    if (!rl.allowed && rl.reason !== "rate_limiter_misconfigured") {
+      throw new TRPCError({
+        code: "TOO_MANY_REQUESTS",
+        message: `Please wait ${rl.retryAfterSeconds}s before running location diagnostics again.`,
+      });
+    }
+
+    const geocoder = new OrsGeocodingProvider({ skipQuota: true });
+    const router = new OrsRoutingProvider({ skipQuota: true });
+
+    const runCheck = async (
+      check: string,
+      fn: () => Promise<string>,
+    ): Promise<{
+      check: string;
+      ok: boolean;
+      latencyMs: number;
+      diagnosticCode: string | null;
+      httpStatus: number | null;
+      detail: string;
+    }> => {
+      const start = Date.now();
+      try {
+        const detail = await fn();
+        return {
+          check,
+          ok: true,
+          latencyMs: Date.now() - start,
+          diagnosticCode: null,
+          httpStatus: 200,
+          detail,
+        };
+      } catch (err) {
+        if (err instanceof LocationServiceError) {
+          return {
+            check,
+            ok: false,
+            latencyMs: Date.now() - start,
+            diagnosticCode: classifyLocationDiagnosticCode(err),
+            httpStatus: err.httpStatus ?? null,
+            detail: err.message,
+          };
+        }
+        return {
+          check,
+          ok: false,
+          latencyMs: Date.now() - start,
+          diagnosticCode: "PROVIDER_UNAVAILABLE",
+          httpStatus: null,
+          detail: err instanceof Error ? err.message : "Unknown error",
+        };
+      }
+    };
+
+    const p1 = { label: "Wakad, Pune", latitude: 18.5913, longitude: 73.7389 };
+    const p2 = { label: "Shaniwar Wada, Pune", latitude: 18.5196, longitude: 73.8553 };
+
+    const checks = await Promise.all([
+      runCheck("autocomplete", async () => {
+        const res = await geocoder.autocomplete({
+          query: "Wakad",
+          pickupCity: "Pune",
+          countryCode: "IN",
+          limit: 2,
+        });
+        return `${res.length} suggestion(s)`;
+      }),
+      runCheck("geocode", async () => {
+        const res = await geocoder.geocode({
+          address: "Wakad, Pune",
+          pickupCity: "Pune",
+          countryCode: "IN",
+          limit: 2,
+        });
+        return `${res.length} candidate(s)`;
+      }),
+      runCheck("reverseGeocode", async () => {
+        const res = await geocoder.reverseGeocode({
+          latitude: 18.5913,
+          longitude: 73.7389,
+          limit: 2,
+        });
+        return `${res.length} candidate(s)`;
+      }),
+      runCheck("directions", async () => {
+        const res = await router.getRoute({ origin: p1, destination: p2 });
+        return `status=${res.status}, duration=${res.durationSeconds ?? "?"}s`;
+      }),
+      runCheck("matrix", async () => {
+        const res = await router.getMatrix({
+          origins: [p1],
+          destinations: [p2],
+        });
+        const entry = res.entries[0]?.[0];
+        return `status=${entry?.status ?? "unknown"}, duration=${entry?.durationSeconds ?? "?"}s`;
+      }),
+    ]);
+
+    return {
+      testedAt: new Date().toISOString(),
+      checks,
+    };
+  }),
 };

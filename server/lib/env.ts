@@ -43,7 +43,7 @@ export function getGeminiRequestTimeoutMs(): number {
 }
 
 export function isLocalTourCustomerPricingEnabled(): boolean {
-  return process.env.LOCAL_TOUR_CUSTOMER_PRICING_ENABLED?.trim() === "true";
+  return process.env.LOCAL_TOUR_CUSTOMER_PRICING_ENABLED?.trim().toLowerCase() === "true";
 }
 
 export function getOrsApiKey(): string {
@@ -69,7 +69,7 @@ export function getLocalTourRoutingProvider(): string {
 }
 
 export function isLocalTourDynamicRoutingEnabled(): boolean {
-  return process.env.LOCAL_TOUR_DYNAMIC_ROUTING_ENABLED?.trim() === "true";
+  return process.env.LOCAL_TOUR_DYNAMIC_ROUTING_ENABLED?.trim().toLowerCase() === "true";
 }
 
 export const env = {

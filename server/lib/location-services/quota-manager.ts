@@ -14,7 +14,7 @@ export function assertCircuitClosed(provider: string) {
       Math.ceil((circuitOpenUntilMs - Date.now()) / 1000),
     );
     throw new LocationServiceError(
-      "PROVIDER_UNAVAILABLE",
+      "CIRCUIT_BREAKER_OPEN",
       `Location provider (${provider}) temporarily paused after repeated failures.`,
       { provider, retryAfterSeconds },
     );
@@ -121,8 +121,8 @@ export async function consumeProviderQuota(provider: string): Promise<void> {
   } catch (err) {
     if (err instanceof LocationServiceError) throw err;
     throw new LocationServiceError(
-      "PROVIDER_UNAVAILABLE",
-      "Location quota service unavailable.",
+      "DATABASE_UNAVAILABLE",
+      "Location quota database check unavailable.",
       { provider, cause: err },
     );
   }

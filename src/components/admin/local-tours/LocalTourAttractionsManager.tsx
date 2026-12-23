@@ -59,6 +59,20 @@ export default function LocalTourAttractionsManager({
 }: LocalTourAttractionsManagerProps) {
   const [subTab, setSubTab] = useState<SubTab>("catalogue");
   const utils = trpc.useUtils();
+  const locationDiagQuery =
+    trpc.localTour.admin.getLocationDiagnostics.useQuery();
+  const runLocationDiagMutation =
+    trpc.localTour.admin.runLocationDiagnostics.useMutation({
+      onSuccess: (data) => {
+        const passed = data.checks.filter((c) => c.ok).length;
+        toast.success(
+          `Location diagnostics complete: ${passed}/${data.checks.length} checks passed.`,
+        );
+      },
+      onError: (err) => {
+        toast.error(err.message || "Failed to run location diagnostics");
+      },
+    });
 
   // =========================================================================
   // SUB-TAB 1: DESTINATION-LEVEL ATTRACTION CATALOGUE
@@ -763,6 +777,102 @@ export default function LocalTourAttractionsManager({
               </button>
             </div>
           </form>
+
+          {/* Location Services Diagnostics */}
+          <div
+            data-testid="admin-location-diagnostics"
+            className="bg-[#001233]/80 border border-white/15 rounded-2xl p-4 space-y-3"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="space-y-0.5">
+                <div className="flex items-center gap-2 text-xs font-semibold text-[#FFD60A]">
+                  <Compass className="w-4 h-4" />
+                  <span>Location & Routing Services Diagnostics</span>
+                </div>
+                {locationDiagQuery.data && (
+                  <p className="text-[11px] text-[#CED0CE]">
+                    Provider: <strong>{locationDiagQuery.data.provider.toUpperCase()}</strong>{" "}
+                    • Key:{" "}
+                    <strong
+                      className={
+                        locationDiagQuery.data.orsApiKeyConfigured
+                          ? "text-emerald-300"
+                          : "text-rose-300"
+                      }
+                    >
+                      {locationDiagQuery.data.orsApiKeyConfigured
+                        ? "Configured"
+                        : "Missing"}
+                    </strong>{" "}
+                    • Dynamic Routing:{" "}
+                    <strong
+                      className={
+                        locationDiagQuery.data.dynamicRoutingEnabled
+                          ? "text-emerald-300"
+                          : "text-amber-300"
+                      }
+                    >
+                      {locationDiagQuery.data.dynamicRoutingEnabled
+                        ? "Enabled"
+                        : "Disabled"}
+                    </strong>{" "}
+                    • Rate-Limit Secret:{" "}
+                    <strong
+                      className={
+                        locationDiagQuery.data.rateLimitSecretConfigured
+                          ? "text-emerald-300"
+                          : "text-amber-300"
+                      }
+                    >
+                      {locationDiagQuery.data.rateLimitSecretConfigured
+                        ? "Configured"
+                        : "Missing"}
+                    </strong>
+                  </p>
+                )}
+              </div>
+              <button
+                type="button"
+                disabled={runLocationDiagMutation.isPending}
+                data-testid="admin-test-location-services"
+                onClick={() => runLocationDiagMutation.mutate()}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#FFD60A]/15 hover:bg-[#FFD60A]/25 border border-[#FFD60A]/40 text-xs font-semibold text-[#FFD60A] disabled:opacity-50"
+              >
+                {runLocationDiagMutation.isPending ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Play className="w-3.5 h-3.5" />
+                )}
+                Test Location Services
+              </button>
+            </div>
+
+            {runLocationDiagMutation.data && (
+              <div
+                data-testid="admin-location-diagnostics-results"
+                className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2 pt-1"
+              >
+                {runLocationDiagMutation.data.checks.map((c) => (
+                  <div
+                    key={c.check}
+                    className={`rounded-xl border px-3 py-2 text-[11px] ${
+                      c.ok
+                        ? "bg-emerald-500/10 border-emerald-400/30 text-emerald-200"
+                        : "bg-rose-500/10 border-rose-400/30 text-rose-200"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between font-semibold">
+                      <span>{c.check}</span>
+                      <span>{c.ok ? "OK" : c.diagnosticCode ?? "FAIL"}</span>
+                    </div>
+                    <p className="text-[10px] opacity-85 truncate mt-0.5">
+                      {c.latencyMs}ms • {c.detail}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
 
           {/* Coordinate Coverage Summary */}
           {coverageQuery.data && (

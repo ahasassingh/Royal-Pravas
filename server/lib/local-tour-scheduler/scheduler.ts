@@ -93,12 +93,17 @@ function buildDaySchedule(params: {
   let lunchInserted = false;
   let restInserted = false;
   let continuousDrivingSinceRest = 0;
+  let hasUnknownTravelBefore = false;
 
   const pushBlock = (
     b: Omit<ScheduledItineraryBlock, "order" | "startTime" | "endTime">,
   ) => {
+    if (b.travelEstimateMissing) {
+      hasUnknownTravelBefore = true;
+    }
     blocks.push({
       ...b,
+      timingProvisional: b.timingProvisional ?? hasUnknownTravelBefore,
       order: order++,
       startTime: formatMinutesToTime(b.startMinute),
       endTime: formatMinutesToTime(b.endMinute),
@@ -719,27 +724,35 @@ function buildDaySchedule(params: {
     if (avail.warning) warnings.push(avail.warning);
 
     // If attraction opens later than cursor, insert an explicit waiting/rest block
+    // only when preceding arrival timing is not provisional due to missing travel duration.
     if (cursor < avail.earliestStartMinute) {
-      const waitMins = avail.earliestStartMinute - cursor;
-      pushBlock({
-        category: "rest_break",
-        title: `Wait for ${attr.name} opening (${attr.openingTime})`,
-        startMinute: cursor,
-        endMinute: avail.earliestStartMinute,
-        durationMinutes: waitMins,
-        attractionId: null,
-        fromZone: attr.zone,
-        toZone: attr.zone,
-        travelEstimateSource: null,
-        travelEstimateMissing: false,
-        driverDrivingMinutes: 0,
-        driverDutyMinutes: waitMins,
-        isQualifyingDriverRest: waitMins >= drv.requiredDriverRestMinutes,
-        notes: null,
-      });
-      cursor = avail.earliestStartMinute;
-      if (waitMins >= drv.requiredDriverRestMinutes) {
-        continuousDrivingSinceRest = 0;
+      if (hasUnknownTravelBefore) {
+        cursor = avail.earliestStartMinute;
+        warnings.push(
+          `Arrival time at ${attr.name} is provisional pending travel-time confirmation; opening-hour waiting time cannot be determined yet.`,
+        );
+      } else {
+        const waitMins = avail.earliestStartMinute - cursor;
+        pushBlock({
+          category: "rest_break",
+          title: `Wait for ${attr.name} opening (${attr.openingTime})`,
+          startMinute: cursor,
+          endMinute: avail.earliestStartMinute,
+          durationMinutes: waitMins,
+          attractionId: null,
+          fromZone: attr.zone,
+          toZone: attr.zone,
+          travelEstimateSource: null,
+          travelEstimateMissing: false,
+          driverDrivingMinutes: 0,
+          driverDutyMinutes: waitMins,
+          isQualifyingDriverRest: waitMins >= drv.requiredDriverRestMinutes,
+          notes: null,
+        });
+        cursor = avail.earliestStartMinute;
+        if (waitMins >= drv.requiredDriverRestMinutes) {
+          continuousDrivingSinceRest = 0;
+        }
       }
     }
 

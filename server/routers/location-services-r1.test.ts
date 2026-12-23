@@ -280,7 +280,7 @@ describe("Phase LT-R1: Location Services & Zero-Minute Travel Bug Fix", () => {
     });
     await expect(
       provider401.geocode({ address: "Kothrud, Pune" }),
-    ).rejects.toMatchObject({ code: "AUTH_ERROR" });
+    ).rejects.toMatchObject({ code: "PROVIDER_AUTHENTICATION_FAILED" });
 
     resetLocationCircuitBreaker();
 
@@ -292,7 +292,7 @@ describe("Phase LT-R1: Location Services & Zero-Minute Travel Bug Fix", () => {
     });
     await expect(
       provider429.geocode({ address: "Kothrud, Pune" }),
-    ).rejects.toMatchObject({ code: "RATE_LIMITED" });
+    ).rejects.toMatchObject({ code: "PROVIDER_RATE_LIMITED" });
 
     resetLocationCircuitBreaker();
 

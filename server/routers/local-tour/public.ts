@@ -11,7 +11,7 @@ import {
 import { hasConfirmedCoordinates } from "../../../contracts/location-services.js";
 import {
   createRoutingProvider,
-  isGeocodingProviderConfigured,
+  isRoutingProviderConfigured,
 } from "../../lib/location-services/provider-factory.js";
 import {
   buildRouteCacheKey,
@@ -1336,6 +1336,7 @@ export const localTourPublicProcedures = {
             fromZone: b.fromZone,
             toZone: b.toZone,
             travelEstimateMissing: b.travelEstimateMissing,
+            timingProvisional: b.timingProvisional ?? b.travelEstimateMissing,
             isIndicative: true,
             notes: b.notes,
           })),
@@ -2006,7 +2007,7 @@ async function evaluateAndPriceCustomPackage(
   if (
     isLocalTourDynamicRoutingEnabled() &&
     resolvedPolicy.dynamicRoutingEnabled &&
-    isGeocodingProviderConfigured()
+    isRoutingProviderConfigured()
   ) {
     try {
       const routingProvider = createRoutingProvider();
@@ -2470,6 +2471,7 @@ async function evaluateAndPriceCustomPackage(
         fromZone: b.fromZone,
         toZone: b.toZone,
         travelEstimateMissing: b.travelEstimateMissing,
+        timingProvisional: b.timingProvisional ?? b.travelEstimateMissing,
         isIndicative: true,
         notes: b.notes,
       })),
