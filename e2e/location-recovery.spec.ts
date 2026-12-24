@@ -109,22 +109,12 @@ test.describe("Location Services Recovery & Interactive Map Picker", () => {
     });
 
     await page.goto("/local-tours/pune-darshan-custom/configure");
-    const oneDayBtn = page.getByRole("button", {
-      name: /Customize One-Day Tour/i,
-    });
+    const oneDayBtn = page.getByTestId("tour-mode-one-day");
     await expect(oneDayBtn).toBeVisible({ timeout: 30000 });
     await oneDayBtn.click();
 
     const pickupInput = page.getByTestId("pickup-location-input");
     await expect(pickupInput).toBeVisible({ timeout: 15000 });
-
-    // 0. Verify zero initial attraction selection and no premature conversion modal
-    await expect(
-      page.getByText(/3\. Select Sightseeing Attractions \(0 selected\)/i),
-    ).toBeVisible();
-    await expect(
-      page.getByTestId("empty-attraction-selection-state"),
-    ).toBeVisible();
     await expect(page.getByRole("dialog")).toHaveCount(0);
 
     // 1. Trigger autocomplete 503 and verify graceful non-blocking fallback message
@@ -153,10 +143,19 @@ test.describe("Location Services Recovery & Interactive Map Picker", () => {
     await expect(page.getByTestId("pickup-location-map-modal")).toBeHidden();
     await expect(
       page.getByTestId("pickup-location-status-confirmed"),
-    ).toContainText(/Location pinned/);
+    ).toContainText(/Location (pinned|selected)/);
 
     // 4. Enable Same pickup and drop location and verify drop stays synchronized
     await page.getByTestId("same-pickup-drop-checkbox").check();
     await expect(page.getByText(/Drop-off synchronized:/i)).toBeVisible();
+
+    // 5. Continue to Step 2 and verify zero initial attraction selection
+    await page.getByTestId("step-1-continue").click();
+    await expect(
+      page.getByText(/2\. Choose Sightseeing Places \(0 selected\)/i),
+    ).toBeVisible();
+    await expect(
+      page.getByTestId("empty-attraction-selection-state"),
+    ).toBeVisible();
   });
 });

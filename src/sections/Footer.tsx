@@ -1,137 +1,158 @@
-import { Link } from 'react-router';
-import { Mail, Phone, MapPin, ArrowRight } from 'lucide-react';
+import { Link } from "react-router";
+import { Compass, Mail, MapPin, MessageCircle, Phone } from "lucide-react";
 
 export default function Footer() {
+  const currentYear = new Date().getFullYear();
+
   return (
-    <footer id="footer" className="relative w-full" style={{ backgroundColor: '#001233' }}>
-      {/* CTA Section */}
-      <div className="w-full px-6 md:px-12 py-20 border-t border-[#F7FFF7]/10">
-        <div className="max-w-6xl mx-auto flex flex-col lg:flex-row items-center justify-between gap-12">
-          {/* Boarding Pass Card */}
-          <div
-            className="relative p-8 md:p-10 w-full max-w-md"
-            style={{
-              background: 'linear-gradient(135deg, #FFD60A 0%, #e6c109 100%)',
-              borderRadius: '4px',
-              clipPath: 'polygon(0 0, 100% 0, 100% 85%, 85% 100%, 0 100%)',
-            }}
-          >
-            <div className="border-2 border-dashed border-[#001233]/20 p-6">
-              <p className="font-mono-display text-[#001233]/60 text-xs uppercase tracking-widest mb-1">
-                Royal Tours & Travels
-              </p>
-              <h4 className="font-display font-bold text-[#001233] text-2xl mb-4">
-                FIRST CLASS
-              </h4>
-              <div className="space-y-2 font-mono-display text-[#001233]/80 text-sm">
-                <div className="flex justify-between">
-                  <span>GATE</span>
-                  <span className="font-bold">LUXURY</span>
-                </div>
-                <div className="flex justify-between">
-                  <span>SEAT</span>
-                  <span className="font-bold">1A</span>
-                </div>
-                <div className="flex justify-between">
-                  <span>DESTINATION</span>
-                  <span className="font-bold">YOUR DREAM</span>
-                </div>
+    <footer
+      id="footer"
+      className="w-full bg-[#071D33] text-white border-t border-white/10 pb-20 md:pb-0"
+    >
+      <div className="mx-auto max-w-[1280px] px-4 sm:px-6 lg:px-12 py-12 md:py-16">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-10">
+          {/* Brand */}
+          <div className="space-y-4">
+            <Link to="/" className="inline-flex items-center gap-2.5">
+              <div className="w-9 h-9 rounded-xl bg-[#FFC928] flex items-center justify-center">
+                <Compass className="w-5 h-5 text-[#102A43]" />
               </div>
-            </div>
-          </div>
-
-          {/* Contact Info */}
-          <div className="text-center lg:text-left">
-            <h3 className="font-display font-bold text-[#F7FFF7] text-3xl md:text-4xl mb-6">
-              Ready to Begin Your Journey?
-            </h3>
-            <p className="font-body text-[#CED0CE] text-lg mb-8 max-w-lg">
-              Let our travel experts craft the perfect itinerary for your next adventure. 
-              From luxury escapes to cultural immersions, we make travel dreams a reality.
+              <span className="font-bold text-lg text-white tracking-tight">
+                Royal Pravas
+              </span>
+            </Link>
+            <p className="text-sm text-slate-300 leading-relaxed">
+              Personalised holiday packages, private local sightseeing tours from
+              Pune, and reliable travel assistance across India.
             </p>
-            <div className="flex flex-col sm:flex-row gap-4 justify-center lg:justify-start">
-              <Link
-                to="/ai-planner"
-                className="bg-[#FFD60A] text-[#001233] px-8 py-3.5 rounded-full font-body font-semibold flex items-center justify-center gap-2 hover:scale-105 transition-transform duration-300"
-              >
-                Start Planning
-                <ArrowRight className="w-4 h-4" />
-              </Link>
-              <Link
-                to="/packages"
-                className="border border-[#F7FFF7]/30 text-[#F7FFF7] px-8 py-3.5 rounded-full font-body font-medium hover:bg-[#F7FFF7]/10 transition-all duration-300"
-              >
-                View Packages
-              </Link>
-            </div>
+            <a
+              href="https://wa.me/917709805086?text=Hi%20Royal%20Pravas%2C%20I%20would%20like%20to%20plan%20a%20trip."
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-2 rounded-xl bg-[#047857] hover:bg-[#065F46] px-4 py-2.5 text-sm font-semibold text-white transition-colors min-h-[44px]"
+            >
+              <MessageCircle className="w-4 h-4" />
+              Chat on WhatsApp
+            </a>
           </div>
-        </div>
-      </div>
 
-      {/* Footer Links */}
-      <div className="w-full px-6 md:px-12 py-12 border-t border-[#F7FFF7]/10">
-        <div className="max-w-6xl mx-auto grid grid-cols-1 md:grid-cols-3 gap-10">
+          {/* Local Tours */}
           <div>
-            <h5 className="font-mono-display text-[#FFD60A] text-sm uppercase tracking-widest mb-4">
-              Contact
-            </h5>
-            <div className="space-y-3">
-              <a href="mailto:royaltourtravels37@gmail.com" className="flex items-center gap-2 text-[#CED0CE] hover:text-[#FFD60A] transition-colors">
-                <Mail className="w-4 h-4" />
-                royaltourtravels37@gmail.com
-              </a>
-              <a href="tel:+919552074752" className="flex items-center gap-2 text-[#CED0CE] hover:text-[#FFD60A] transition-colors">
-                <Phone className="w-4 h-4" />
-                +91 95520 74752
-              </a>
-              <a href="tel:+917709805086" className="flex items-center gap-2 text-[#CED0CE] hover:text-[#FFD60A] transition-colors">
-                <Phone className="w-4 h-4" />
+            <h3 className="text-sm font-semibold uppercase tracking-wider text-[#FFC928] mb-4">
+              Local Tours from Pune
+            </h3>
+            <ul className="space-y-2.5 text-sm text-slate-300">
+              <li>
+                <Link to="/local-tours/pune-to-mahabaleshwar-custom" className="hover:text-[#FFC928] transition-colors">
+                  Mahabaleshwar &amp; Panchgani
+                </Link>
+              </li>
+              <li>
+                <Link to="/local-tours/pune-to-mumbai-darshan-custom-pilot" className="hover:text-[#FFC928] transition-colors">
+                  Mumbai Darshan
+                </Link>
+              </li>
+              <li>
+                <Link to="/local-tours/pune-to-shirdi-and-shani-shingnapur-custom" className="hover:text-[#FFC928] transition-colors">
+                  Shirdi &amp; Shani Shingnapur
+                </Link>
+              </li>
+              <li>
+                <Link to="/local-tours/pune-to-trimbakeshwar-and-nashik-custom" className="hover:text-[#FFC928] transition-colors">
+                  Trimbakeshwar &amp; Nashik
+                </Link>
+              </li>
+              <li>
+                <Link to="/local-tours" className="text-white font-semibold hover:text-[#FFC928] transition-colors">
+                  View All Local Tours →
+                </Link>
+              </li>
+            </ul>
+          </div>
+
+          {/* Quick Links */}
+          <div>
+            <h3 className="text-sm font-semibold uppercase tracking-wider text-[#FFC928] mb-4">
+              Quick Links
+            </h3>
+            <ul className="space-y-2.5 text-sm text-slate-300">
+              <li>
+                <Link to="/packages" className="hover:text-[#FFC928] transition-colors">
+                  Holiday Packages
+                </Link>
+              </li>
+              <li>
+                <Link to="/ai-planner" className="hover:text-[#FFC928] transition-colors">
+                  AI Trip Planner
+                </Link>
+              </li>
+              <li>
+                <Link to="/about" className="hover:text-[#FFC928] transition-colors">
+                  About Us
+                </Link>
+              </li>
+              <li>
+                <Link to="/contact" className="hover:text-[#FFC928] transition-colors">
+                  Contact Us
+                </Link>
+              </li>
+              <li>
+                <Link to="/privacy-policy" className="hover:text-[#FFC928] transition-colors">
+                  Privacy Policy
+                </Link>
+              </li>
+              <li>
+                <Link to="/terms-and-conditions" className="hover:text-[#FFC928] transition-colors">
+                  Terms &amp; Conditions
+                </Link>
+              </li>
+            </ul>
+          </div>
+
+          {/* Contact */}
+          <div>
+            <h3 className="text-sm font-semibold uppercase tracking-wider text-[#FFC928] mb-4">
+              Contact Us
+            </h3>
+            <div className="space-y-3 text-sm text-slate-300">
+              <a
+                href="tel:+917709805086"
+                className="flex items-center gap-2.5 hover:text-[#FFC928] transition-colors"
+              >
+                <Phone className="w-4 h-4 text-[#FFC928] shrink-0" />
                 +91 77098 05086
               </a>
-              <div className="flex items-start gap-2 text-[#CED0CE]">
-                <MapPin className="w-4 h-4 mt-1 shrink-0" />
-                <span>Near Hotel Good Luck, Chakan - Ambethan Road, Biradvadi, Maharashtra, 410501</span>
+              <a
+                href="tel:+919552074752"
+                className="flex items-center gap-2.5 hover:text-[#FFC928] transition-colors"
+              >
+                <Phone className="w-4 h-4 text-[#FFC928] shrink-0" />
+                +91 95520 74752
+              </a>
+              <a
+                href="mailto:royaltourtravels37@gmail.com"
+                className="flex items-center gap-2.5 hover:text-[#FFC928] transition-colors break-all"
+              >
+                <Mail className="w-4 h-4 text-[#FFC928] shrink-0" />
+                royaltourtravels37@gmail.com
+              </a>
+              <div className="flex items-start gap-2.5">
+                <MapPin className="w-4 h-4 text-[#FFC928] shrink-0 mt-0.5" />
+                <span>
+                  Near Hotel Good Luck, Chakan - Ambethan Road, Biradvadi,
+                  Maharashtra, 410501
+                </span>
               </div>
             </div>
           </div>
-
-          <div>
-            <h5 className="font-mono-display text-[#FFD60A] text-sm uppercase tracking-widest mb-4">
-              Quick Links
-            </h5>
-            <div className="space-y-2">
-              <Link to="/" className="block text-[#CED0CE] hover:text-[#FFD60A] transition-colors">Home</Link>
-              <Link to="/ai-planner" className="block text-[#CED0CE] hover:text-[#FFD60A] transition-colors">AI Trip Planner</Link>
-              <Link to="/packages" className="block text-[#CED0CE] hover:text-[#FFD60A] transition-colors">Packages</Link>
-              <Link to="/about" className="block text-[#CED0CE] hover:text-[#FFD60A] transition-colors">About Us</Link>
-              <Link to="/contact" className="block text-[#CED0CE] hover:text-[#FFD60A] transition-colors">Contact Us</Link>
-            </div>
-          </div>
-
-          <div>
-            <h5 className="font-mono-display text-[#FFD60A] text-sm uppercase tracking-widest mb-4">
-              Services
-            </h5>
-            <div className="space-y-2">
-              <span className="block text-[#CED0CE]">Custom Itineraries</span>
-              <span className="block text-[#CED0CE]">Fixed Departures</span>
-              <span className="block text-[#CED0CE]">Honeymoon Packages</span>
-              <span className="block text-[#CED0CE]">Corporate Travel</span>
-            </div>
-          </div>
         </div>
-      </div>
 
-      {/* Copyright */}
-      <div className="w-full px-6 md:px-12 py-6 border-t border-[#F7FFF7]/10">
-        <div className="max-w-6xl mx-auto flex flex-col md:flex-row items-center justify-between gap-4">
-          <p className="font-body text-[#CED0CE]/60 text-sm">
-            © 2025 Royal Tour & Travels. All rights reserved.
+        <div className="mt-10 pt-6 border-t border-white/10 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-slate-400">
+          <p>
+            &copy; {currentYear} Royal Pravas (Royal Tours &amp; Travels). All
+            rights reserved.
           </p>
-          <div className="flex gap-6">
-            <Link to="/privacy-policy" className="text-[#CED0CE]/60 text-sm hover:text-[#FFD60A] transition-colors">Privacy Policy</Link>
-            <Link to="/terms-and-conditions" className="text-[#CED0CE]/60 text-sm hover:text-[#FFD60A] transition-colors">Terms & Conditions</Link>
-          </div>
+          <p>Chakan, Pune • Maharashtra, India</p>
         </div>
       </div>
     </footer>

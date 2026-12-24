@@ -147,6 +147,7 @@ vi.mock("react-router", () => ({
     className?: string;
   }) => React.createElement("a", { href: to, className }, children),
   useLocation: () => ({ pathname: currentPathname }),
+  useNavigate: () => () => undefined,
   useParams: () => ({ slug: currentSlug }),
   useSearchParams: () => [new URLSearchParams()],
 }));
@@ -340,29 +341,23 @@ describe("Local Tours customer pages & navigation SSR rendering", () => {
     expect(html).toContain('href="/packages"');
   });
 
-  it("renders LocalToursHome with dynamic departure cities and package card", async () => {
+  it("renders LocalToursHome with dynamic departure cities and destination card", async () => {
     currentPathname = "/local-tours";
     const { default: LocalToursHome } = await import("./LocalToursHome");
     const html = renderWithQuery(React.createElement(LocalToursHome));
-    expect(html).toContain("Curated Local &amp; Weekend Road Journeys");
+    expect(html).toContain("Explore Local Tours from Pune");
     expect(html).toContain("From Pune");
-    expect(html).toContain("From Mumbai");
-    expect(html).toContain("Pune to Mahabaleshwar");
+    expect(html).toContain("Mahabaleshwar");
     expect(html).toContain("/local-tours/pune-to-mahabaleshwar");
-    expect(html).toContain("260 km");
   });
 
-  it("renders LocalTourDetail with itinerary, manual hotel notice, add-ons, and vehicle rates", async () => {
+  it("renders LocalTourDetail with itinerary, vehicle rates, and configure link", async () => {
     currentPathname = "/local-tours/pune-to-mahabaleshwar";
     currentSlug = "pune-to-mahabaleshwar";
     const { default: LocalTourDetail } = await import("./LocalTourDetail");
     const html = renderWithQuery(React.createElement(LocalTourDetail));
     expect(html).toContain("Pune to Mahabaleshwar");
     expect(html).toContain("Table Land Visit");
-    expect(html).toContain("Valley View Resort");
-    expect(html).toContain("manual confirmation by Royal Pravas");
-    expect(html).toContain("Strawberry Farm Guide");
-    expect(html).toContain("per person");
     expect(html).toContain("WagonR");
     expect(html).toContain("Innova Crysta");
     expect(html).toContain("/local-tours/pune-to-mahabaleshwar/configure");

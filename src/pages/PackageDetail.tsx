@@ -35,7 +35,7 @@ export default function PackageDetail() {
     bookingMutation.mutate(
       { ...bookingData, packageId: pkgId },
       {
-        onSuccess: (data: any) => {
+        onSuccess: (data: { id: number }) => {
           setShowBookingForm(false);
           // Initiate payment
           const confirmationFee = parseInt(pkg?.confirmationFee || '0');
@@ -43,7 +43,7 @@ export default function PackageDetail() {
             paymentMutation.mutate(
               { amount: confirmationFee, bookingId: data.id },
               {
-                onSuccess: (paymentData: any) => {
+                onSuccess: (paymentData: { orderId: string; amount: number; currency: string; keyId: string }) => {
                   handleRazorpayPayment(data.id, paymentData);
                 },
               }
@@ -276,23 +276,44 @@ export default function PackageDetail() {
                         {new Date(pkg.returnDate).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}
                       </span>
                     </div>
-                    <div className="flex items-center justify-between text-sm">
-                      <span className="text-[#CED0CE] flex items-center gap-1">
-                        <Users className="w-4 h-4" />
-                        Available Seats
-                      </span>
-                      <span className="text-[#FFD60A] font-bold">{pkg.availableSeats} / {pkg.totalSeats}</span>
-                    </div>
-                    <div className="flex items-center justify-between text-sm">
-                      <span className="text-[#CED0CE] flex items-center gap-1">
-                        <CreditCard className="w-4 h-4" />
-                        Confirmation Fee
-                      </span>
-                      <span className="text-[#F7FFF7] font-medium">₹{parseInt(pkg.confirmationFee).toLocaleString('en-IN')}</span>
-                    </div>
+                    {!pkg.enquiryOnlyMode && !pkg.isDepartureExpired && (
+                      <>
+                        <div className="flex items-center justify-between text-sm">
+                          <span className="text-[#CED0CE] flex items-center gap-1">
+                            <Users className="w-4 h-4" />
+                            Available Seats
+                          </span>
+                          <span className="text-[#FFD60A] font-bold">{pkg.availableSeats} / {pkg.totalSeats}</span>
+                        </div>
+                        <div className="flex items-center justify-between text-sm">
+                          <span className="text-[#CED0CE] flex items-center gap-1">
+                            <CreditCard className="w-4 h-4" />
+                            Confirmation Fee
+                          </span>
+                          <span className="text-[#F7FFF7] font-medium">₹{parseInt(pkg.confirmationFee).toLocaleString('en-IN')}</span>
+                        </div>
+                      </>
+                    )}
                   </div>
 
-                  {!bookingComplete ? (
+                  {pkg.enquiryOnlyMode || pkg.isDepartureExpired ? (
+                    <div className="space-y-3">
+                      {pkg.isDepartureExpired && (
+                        <p className="text-xs text-[#FFD60A] bg-[#FFD60A]/10 border border-[#FFD60A]/30 rounded-xl p-3">
+                          No upcoming departures are currently available. Contact us to plan your preferred dates.
+                        </p>
+                      )}
+                      <Link
+                        to={`/contact?destination=${encodeURIComponent(pkg.title)}`}
+                        className="w-full bg-[#FFD60A] text-[#001233] py-4 rounded-xl font-body font-bold text-base hover:bg-[#F5B800] transition-colors flex items-center justify-center gap-2"
+                      >
+                        {pkg.isDepartureExpired ? "Enquire About Future Dates" : "Enquire About This Tour"}
+                      </Link>
+                      <p className="text-center text-xs text-[#CED0CE]/80">
+                        No advance payment required.
+                      </p>
+                    </div>
+                  ) : !bookingComplete ? (
                     <>
                       {!showBookingForm ? (
                         <button
@@ -368,10 +389,12 @@ export default function PackageDetail() {
                     </div>
                   )}
 
-                  <div className="flex items-center justify-center gap-2 mt-4 text-[#CED0CE]/60 text-xs">
-                    <Shield className="w-3.5 h-3.5" />
-                    Secure payment powered by Razorpay
-                  </div>
+                  {!pkg.enquiryOnlyMode && !pkg.isDepartureExpired && (
+                    <div className="flex items-center justify-center gap-2 mt-4 text-[#CED0CE]/60 text-xs">
+                      <Shield className="w-3.5 h-3.5" />
+                      Secure payment powered by Razorpay
+                    </div>
+                  )}
                 </div>
               </div>
             </div>

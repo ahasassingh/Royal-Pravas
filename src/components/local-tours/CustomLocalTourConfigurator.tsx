@@ -5,14 +5,20 @@ import {
   ArrowLeft,
   Calendar,
   Car,
+  Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronRight,
+  Clock,
   Compass,
   Hotel,
   Loader2,
-  MapPin,
   MessageSquare,
+  Minus,
+  Plus,
   RefreshCw,
   Send,
+  ShieldCheck,
   Sparkles,
   Users,
 } from "lucide-react";
@@ -80,8 +86,20 @@ export default function CustomLocalTourConfigurator({
 }: CustomLocalTourConfiguratorProps) {
   const utils = trpc.useUtils();
   const attractionSectionRef = useRef<HTMLDivElement | null>(null);
+  const stepHeadingRef = useRef<HTMLHeadingElement | null>(null);
   const requestSeqRef = useRef(0);
   const pricingSeqRef = useRef(0);
+
+  const [activeStep, setActiveStep] = useState<1 | 2 | 3 | 4>(1);
+  const goToStep = (nextStep: 1 | 2 | 3 | 4) => {
+    setActiveStep(nextStep);
+    if (typeof window !== "undefined") {
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      window.setTimeout(() => {
+        stepHeadingRef.current?.focus();
+      }, 60);
+    }
+  };
 
   const [travelDate, setTravelDate] = useState(() =>
     addDaysToIsoDate(todayIsoLocal(), 7),
@@ -93,9 +111,9 @@ export default function CustomLocalTourConfigurator({
   );
   const [dropCity, setDropCity] = useState(pkg.departureCity || "Pune");
   const [dropLocation, setDropLocation] = useState(
-    `${pkg.departureCity || "Pune"} Drop-off Point`,
+    `${pkg.departureCity || "Pune"} Pickup Point`,
   );
-  const [samePickupAndDrop, setSamePickupAndDrop] = useState(false);
+  const [samePickupAndDrop, setSamePickupAndDrop] = useState(true);
   const [savedDropCity, setSavedDropCity] = useState(
     pkg.departureCity || "Pune",
   );
@@ -218,23 +236,6 @@ export default function CustomLocalTourConfigurator({
       lastAddedAttractionIdRef.current = attractionId;
       return [...prev, attractionId];
     });
-  };
-
-  const handleToggleMustVisit = (attractionId: number) => {
-    if (!selectedIds.includes(attractionId)) {
-      setSelectedIds((prev) => [...prev, attractionId]);
-    }
-    setMustVisitIds((prev) =>
-      prev.includes(attractionId)
-        ? prev.filter((id) => id !== attractionId)
-        : [...prev, attractionId],
-    );
-  };
-
-  const handleApplyRemovalSuggestion = (attractionId: number) => {
-    if (mandatoryIds.has(attractionId)) return;
-    setSelectedIds((prev) => prev.filter((id) => id !== attractionId));
-    setMustVisitIds((prev) => prev.filter((id) => id !== attractionId));
   };
 
   const childAgesValid =
@@ -551,63 +552,112 @@ export default function CustomLocalTourConfigurator({
       /^[+\d][\d\s-]{7,19}$/.test(phone.trim()),
   );
 
+  const stepLabels: Array<{ step: 1 | 2 | 3 | 4; label: string }> = [
+    { step: 1, label: "Trip Details" },
+    { step: 2, label: "Choose Places" },
+    { step: 3, label: "Your Itinerary" },
+    { step: 4, label: "Vehicle & Enquiry" },
+  ];
+
+  const activeStepTitle =
+    stepLabels.find((s) => s.step === activeStep)?.label ?? "Trip Details";
+
+  const selectedAttractionList = useMemo(
+    () =>
+      selectedIds
+        .map((id) =>
+          pkg.customizableAttractions.find((a) => a.attractionId === id),
+        )
+        .filter((a): a is PublicPackageAttractionItem => Boolean(a)),
+    [pkg.customizableAttractions, selectedIds],
+  );
+
+  const selectedVehicleObj = useMemo(
+    () => pkg.vehicles.find((v) => v.vehicleId === effectiveVehicleId) ?? null,
+    [effectiveVehicleId, pkg.vehicles],
+  );
+
+  const oneDayOverloaded = Boolean(
+    tourMode === "one_day" &&
+      result &&
+      !isItineraryStale &&
+      (result.recommendMultiDayConversion ||
+        result.feasibilityStatus === "overloaded_requires_extension" ||
+        result.feasibilityStatus === "infeasible"),
+  );
+
+  const canProceedToStep4 = Boolean(
+    selectedIds.length > 0 &&
+      result &&
+      !isItineraryStale &&
+      !isEvaluating &&
+      result.feasibilityStatus !== "infeasible" &&
+      result.feasibilityStatus !== "custom_planning_required" &&
+      !result.recommendMultiDayConversion,
+  );
+
   if (submittedEnquiry) {
     return (
       <div className="max-w-3xl mx-auto px-4 sm:px-6 pt-28 pb-20">
-        <div className="bg-[#2B2D42]/40 border border-emerald-400/30 rounded-3xl p-8 space-y-5">
-          <div className="flex items-center gap-3 text-emerald-300">
-            <CheckCircle2 className="w-8 h-8 shrink-0" />
+        <div className="bg-white border border-emerald-200 rounded-3xl p-6 sm:p-10 shadow-sm space-y-6">
+          <div className="flex items-start gap-4">
+            <div className="w-12 h-12 rounded-2xl bg-emerald-50 border border-emerald-200 flex items-center justify-center text-emerald-700 shrink-0">
+              <CheckCircle2 className="w-7 h-7" />
+            </div>
             <div>
-              <p className="text-xs font-mono uppercase tracking-wider">
+              <p className="text-xs font-semibold uppercase tracking-wider text-emerald-700">
                 Enquiry Reference #{submittedEnquiry.enquiryId}
               </p>
-              <h1 className="font-display font-bold text-2xl text-[#F7FFF7]">
-                Customized Tour Enquiry Received
+              <h1 className="rp-heading font-bold text-2xl sm:text-3xl text-[#102A43] mt-1">
+                Your Trip Enquiry Has Been Received!
               </h1>
             </div>
           </div>
-          <p className="text-sm text-[#CED0CE] leading-relaxed">
+
+          <p className="text-sm sm:text-base text-[#334155] leading-relaxed">
             {submittedEnquiry.confirmationMessage}
           </p>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs bg-[#001233]/70 rounded-2xl p-4">
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-sm bg-[#F3F8FC] border border-[#E2E8F0] rounded-2xl p-4 sm:p-5">
             <div>
-              <p className="text-[#CED0CE]/70">Destination</p>
-              <p className="text-[#F7FFF7] font-bold mt-0.5">
+              <p className="text-xs text-[#475569]">Destination</p>
+              <p className="text-[#102A43] font-bold mt-0.5">
                 {pkg.destination}
               </p>
             </div>
             <div>
-              <p className="text-[#CED0CE]/70">Duration</p>
-              <p className="text-[#F7FFF7] font-bold mt-0.5">
+              <p className="text-xs text-[#475569]">Tour Duration</p>
+              <p className="text-[#102A43] font-bold mt-0.5">
                 {submittedEnquiry.recommendedDays} Day(s) /{" "}
                 {submittedEnquiry.overnightNights} Night(s)
               </p>
             </div>
             <div>
-              <p className="text-[#CED0CE]/70">
+              <p className="text-xs text-[#475569]">
                 {customerPricingEnabled ? "Indicative Estimate" : "Quotation"}
               </p>
-              <p className="text-[#FFD60A] font-bold mt-0.5">
+              <p className="text-[#102A43] font-bold mt-0.5">
                 {customerPricingEnabled &&
                 submittedEnquiry.indicativePricePaise != null
                   ? formatInrFromPaise(submittedEnquiry.indicativePricePaise)
-                  : "Personalized quotation pending"}
+                  : "Personalised quotation pending"}
               </p>
             </div>
           </div>
-          <div className="flex flex-wrap gap-3">
+
+          <div className="flex flex-wrap gap-3 pt-1">
             <a
               href={submittedEnquiry.whatsappUrl}
               target="_blank"
               rel="noreferrer"
-              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-500 text-white text-xs font-bold"
+              className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold transition-colors"
             >
               <MessageSquare className="w-4 h-4" />
               Chat on WhatsApp
             </a>
             <Link
               to="/local-tours"
-              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#FFD60A] text-[#001233] text-xs font-bold"
+              className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-[#FFC928] hover:bg-[#F5B800] text-[#102A43] text-sm font-bold transition-colors"
             >
               Explore More Local Tours
             </Link>
@@ -619,137 +669,186 @@ export default function CustomLocalTourConfigurator({
 
   if (!tourMode) {
     return (
-      <div className="max-w-5xl mx-auto px-4 sm:px-6 pt-24 pb-20 space-y-6">
+      <div className="max-w-5xl mx-auto px-4 sm:px-6 pt-28 pb-20 space-y-8">
         <div>
           <Link
             to={`/local-tours/${pkg.slug}`}
-            className="inline-flex items-center gap-1.5 text-xs text-[#FFD60A] hover:underline mb-2"
+            className="inline-flex items-center gap-1.5 text-sm font-medium text-[#102A43] hover:text-[#071D33] hover:underline mb-3"
           >
-            <ArrowLeft className="w-3.5 h-3.5" />
+            <ArrowLeft className="w-4 h-4" />
             Back to {pkg.title}
           </Link>
-          <h1 className="font-display font-bold text-2xl sm:text-3xl text-[#F7FFF7]">
-            Choose Your Tour Type
+          <h1 className="rp-heading font-bold text-2xl sm:text-4xl text-[#102A43]">
+            How long would you like to travel?
           </h1>
-          <p className="text-xs sm:text-sm text-[#CED0CE] mt-1">
-            Select how you would like to plan your customized {pkg.destination}{" "}
-            tour from {pkg.departureCity}.
+          <p className="text-sm sm:text-base text-[#475569] mt-2 max-w-2xl">
+            Choose a same-day round trip or a relaxed multi-day journey from{" "}
+            {pkg.departureCity} to {pkg.destination}.
           </p>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
           {/* Option A — One-Day Tour */}
           <div
-            className={`bg-[#2B2D42]/40 border rounded-3xl p-6 flex flex-col justify-between gap-5 transition-colors ${
+            className={`bg-white border rounded-3xl p-6 sm:p-8 flex flex-col justify-between gap-6 shadow-sm transition-all ${
               pkg.oneDaySupported === false
-                ? "border-[#F7FFF7]/10 opacity-75"
-                : "border-[#F7FFF7]/15 hover:border-[#FFD60A]/60"
+                ? "border-[#E2E8F0] opacity-80"
+                : "border-[#E2E8F0] hover:border-[#FFC928] hover:shadow-md"
             }`}
           >
-            <div className="space-y-3">
+            <div className="space-y-4">
               <div className="flex items-center justify-between gap-2">
-                <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-[#FFD60A]/15 text-[#FFD60A]">
+                <span className="px-3 py-1 rounded-full text-xs font-bold bg-[#FFF8DD] text-[#102A43] border border-[#FFC928]/50">
                   1 Day / 0 Nights
                 </span>
                 {pkg.oneDaySupported === false && (
-                  <span className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-amber-500/20 text-amber-200 border border-amber-400/30">
+                  <span className="px-3 py-1 rounded-full text-xs font-semibold bg-amber-50 text-amber-800 border border-amber-200">
                     Multi-Day Required
                   </span>
                 )}
               </div>
-              <h2 className="font-display font-bold text-xl text-[#F7FFF7]">
+              <h2 className="rp-heading font-bold text-xl sm:text-2xl text-[#102A43]">
                 One-Day Tour
               </h2>
-              <p className="text-xs text-[#CED0CE] leading-relaxed">
-                Explore your favourite attractions and return home on the same
-                day with a comfortable, carefully planned sightseeing itinerary.
+              <p className="text-sm text-[#475569] leading-relaxed">
+                Explore your favourite places and return home the same evening
+                with a comfortable, well-paced sightseeing plan.
               </p>
-              <ul className="space-y-1.5 text-xs text-[#F7FFF7]/90 pt-1">
-                <li>• Same-day departure and return</li>
-                <li>• No overnight accommodation</li>
-                <li>• Time-based attraction selection</li>
-                <li>• Sightseeing completed by approximately 4:30–5:00 PM</li>
-                <li>• Expected home return by approximately 7:00–8:00 PM</li>
-                <li>• Comfortable travelling and sightseeing schedule</li>
+              <ul className="space-y-2 text-sm text-[#334155] pt-1">
+                <li className="flex items-start gap-2">
+                  <Check className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                  <span>Same-day departure and return</span>
+                </li>
+                <li className="flex items-start gap-2">
+                  <Check className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                  <span>No overnight hotel stay needed</span>
+                </li>
+                <li className="flex items-start gap-2">
+                  <Check className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                  <span>Comfortable sightseeing &amp; home return by evening</span>
+                </li>
               </ul>
               {pkg.oneDaySupported === false && (
-                <div className="rounded-xl border border-amber-400/35 bg-amber-500/10 p-3 text-xs text-amber-200 leading-relaxed">
+                <div className="rounded-xl border border-amber-200 bg-amber-50 p-3.5 text-xs text-amber-900 leading-relaxed">
                   {pkg.oneDayDisabledReason ||
-                    "One-Day Tour is not practical for this route from your departure city. Please select Multi-Day Tour."}
+                    "A one-day trip is not practical for this route from your departure city. Please choose Multi-Day Tour."}
                 </div>
               )}
             </div>
+
             <button
               type="button"
+              data-testid="tour-mode-one-day"
               disabled={pkg.oneDaySupported === false}
-              onClick={() => handleSelectTourMode("one_day")}
-              className="w-full py-3 px-4 rounded-xl bg-[#FFD60A] text-[#001233] font-bold text-sm hover:bg-[#FFD60A]/90 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+              onClick={() => {
+                setActiveStep(1);
+                handleSelectTourMode("one_day");
+              }}
+              className="w-full py-3.5 px-5 rounded-xl bg-[#FFC928] hover:bg-[#F5B800] text-[#102A43] font-bold text-sm disabled:opacity-45 disabled:cursor-not-allowed transition-colors"
             >
               {pkg.oneDaySupported === false
                 ? "One-Day Tour Unavailable"
-                : "Customize One-Day Tour"}
+                : "Choose One Day"}
             </button>
           </div>
 
           {/* Option B — Multi-Day Tour */}
-          <div className="bg-[#2B2D42]/40 border border-[#F7FFF7]/15 hover:border-[#FFD60A]/60 rounded-3xl p-6 flex flex-col justify-between gap-5 transition-colors">
-            <div className="space-y-3">
+          <div className="bg-white border border-[#E2E8F0] hover:border-[#102A43]/40 hover:shadow-md rounded-3xl p-6 sm:p-8 flex flex-col justify-between gap-6 shadow-sm transition-all">
+            <div className="space-y-4">
               <div className="flex items-center justify-between gap-2">
-                <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-white/10 text-[#F7FFF7]">
+                <span className="px-3 py-1 rounded-full text-xs font-bold bg-[#F3F8FC] text-[#102A43] border border-[#E2E8F0]">
                   2 or More Days
                 </span>
               </div>
-              <h2 className="font-display font-bold text-xl text-[#F7FFF7]">
+              <h2 className="rp-heading font-bold text-xl sm:text-2xl text-[#102A43]">
                 Multi-Day Tour
               </h2>
-              <p className="text-xs text-[#CED0CE] leading-relaxed">
-                Explore more destinations and attractions at a relaxed pace with
-                comfortable overnight stays and flexible sightseeing schedules.
+              <p className="text-sm text-[#475569] leading-relaxed">
+                Cover more attractions at an unhurried pace with comfortable
+                overnight stays and flexible sightseeing hours.
               </p>
-              <ul className="space-y-1.5 text-xs text-[#F7FFF7]/90 pt-1">
-                <li>• Multiple sightseeing days</li>
-                <li>• Overnight accommodation</li>
-                <li>• Flexible attraction selection</li>
-                <li>• Geographically optimized itineraries</li>
-                <li>• Comfortable travel and rest periods</li>
-                <li>• Hotel arrival around 7:00 PM where appropriate</li>
+              <ul className="space-y-2 text-sm text-[#334155] pt-1">
+                <li className="flex items-start gap-2">
+                  <Check className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                  <span>Multiple relaxed sightseeing days</span>
+                </li>
+                <li className="flex items-start gap-2">
+                  <Check className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                  <span>Overnight stay arranged or self-booked</span>
+                </li>
+                <li className="flex items-start gap-2">
+                  <Check className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                  <span>Smart route grouping to minimize driving</span>
+                </li>
               </ul>
             </div>
+
             <button
               type="button"
-              onClick={() => handleSelectTourMode("multi_day")}
-              className="w-full py-3 px-4 rounded-xl bg-[#001233] border-2 border-[#FFD60A] text-[#FFD60A] font-bold text-sm hover:bg-[#FFD60A] hover:text-[#001233] transition-colors"
+              data-testid="tour-mode-multi-day"
+              onClick={() => {
+                setActiveStep(1);
+                handleSelectTourMode("multi_day");
+              }}
+              className="w-full py-3.5 px-5 rounded-xl bg-[#102A43] hover:bg-[#071D33] text-white font-bold text-sm transition-colors"
             >
-              Customize Multi-Day Tour
+              Choose Multi-Day
             </button>
           </div>
         </div>
+
+        {/* Collapsible How it works disclosure */}
+        <details className="bg-white border border-[#E2E8F0] rounded-2xl p-5 shadow-sm group">
+          <summary className="flex items-center justify-between cursor-pointer text-sm font-semibold text-[#102A43] list-none">
+            <span>How custom tour planning works</span>
+            <ChevronDown className="w-4 h-4 text-[#475569] group-open:rotate-180 transition-transform" />
+          </summary>
+          <div className="grid grid-cols-1 sm:grid-cols-4 gap-4 pt-4 mt-4 border-t border-[#E2E8F0] text-xs text-[#475569]">
+            <div>
+              <p className="font-bold text-[#102A43] mb-1">1. Trip Details</p>
+              <p>Pick your travel date, pickup location, and group size.</p>
+            </div>
+            <div>
+              <p className="font-bold text-[#102A43] mb-1">2. Choose Places</p>
+              <p>Select only the sightseeing spots your family wants to visit.</p>
+            </div>
+            <div>
+              <p className="font-bold text-[#102A43] mb-1">3. Your Itinerary</p>
+              <p>Review a practical day-by-day schedule with meal &amp; rest breaks.</p>
+            </div>
+            <div>
+              <p className="font-bold text-[#102A43] mb-1">4. Free Quote</p>
+              <p>Choose your vehicle preference and receive a personalised quote — no advance payment needed.</p>
+            </div>
+          </div>
+        </details>
       </div>
     );
   }
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 pt-24 pb-20 space-y-6">
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 pt-28 pb-28 lg:pb-20 space-y-6">
+      {/* Header + Mode Switcher */}
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
           <Link
             to={`/local-tours/${pkg.slug}`}
-            className="inline-flex items-center gap-1.5 text-xs text-[#FFD60A] hover:underline mb-2"
+            className="inline-flex items-center gap-1.5 text-sm font-medium text-[#102A43] hover:underline mb-2"
           >
-            <ArrowLeft className="w-3.5 h-3.5" />
+            <ArrowLeft className="w-4 h-4" />
             Back to {pkg.title}
           </Link>
-          <h1 className="font-display font-bold text-2xl sm:text-3xl text-[#F7FFF7]">
+          <h1 className="rp-heading font-bold text-2xl sm:text-3xl text-[#102A43]">
             Customize {pkg.title}
           </h1>
-          <p className="text-xs sm:text-sm text-[#CED0CE] mt-1">
-            Select attractions, vehicle, and accommodation preferences. No
-            advance payment required.
+          <p className="text-sm text-[#475569] mt-1">
+            Plan your route in 4 simple steps. No advance payment required.
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2 bg-[#2B2D42]/45 border border-white/15 rounded-2xl px-3.5 py-2 text-xs">
-          <span className="text-[#CED0CE]">Tour Mode:</span>
-          <strong className="text-[#FFD60A]">
+
+        <div className="flex flex-wrap items-center gap-2.5 bg-white border border-[#E2E8F0] rounded-2xl px-4 py-2.5 text-xs shadow-sm">
+          <span className="text-[#475569]">Tour Mode:</span>
+          <strong className="text-[#102A43]">
             {tourMode === "one_day"
               ? "One-Day Tour (1D/0N)"
               : "Multi-Day Tour (2+ Days)"}
@@ -761,46 +860,116 @@ export default function CustomLocalTourConfigurator({
                 tourMode === "one_day" ? "multi_day" : "one_day",
               )
             }
-            className="ml-1 px-2.5 py-1 rounded-lg bg-white/10 hover:bg-[#FFD60A] hover:text-[#001233] text-[#F7FFF7] font-semibold transition-colors"
+            className="ml-1 px-3 py-1.5 rounded-lg bg-[#F3F8FC] hover:bg-[#FFC928] text-[#102A43] font-semibold border border-[#E2E8F0] transition-colors"
           >
             Change Tour Type
           </button>
         </div>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        {/* Main Configuration Column */}
-        <div className="lg:col-span-7 space-y-6">
-          {/* 1. Travel Date & Pickup / Drop */}
-          <section className="bg-[#2B2D42]/30 border border-[#F7FFF7]/10 rounded-2xl p-5 space-y-4">
-            <h2 className="font-display font-bold text-base text-[#F7FFF7] flex items-center gap-2">
-              <Calendar className="w-4 h-4 text-[#FFD60A]" />
-              1. Travel Date &amp; Pickup / Drop Details
-            </h2>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+      {/* Desktop 4-Step Indicator */}
+      <nav
+        aria-label="Tour customization steps"
+        className="hidden md:grid grid-cols-4 gap-3 bg-white border border-[#E2E8F0] rounded-2xl p-2 shadow-sm"
+      >
+        {stepLabels.map(({ step, label }) => {
+          const isCurrent = activeStep === step;
+          const isDone = activeStep > step;
+          return (
+            <button
+              key={step}
+              type="button"
+              onClick={() => goToStep(step)}
+              className={`flex items-center gap-3 px-4 py-3 rounded-xl text-left transition-all ${
+                isCurrent
+                  ? "bg-[#102A43] text-white shadow-sm"
+                  : isDone
+                    ? "bg-[#FFF8DD] text-[#102A43] hover:bg-[#FFC928]/25"
+                    : "text-[#475569] hover:bg-[#F3F8FC]"
+              }`}
+            >
+              <span
+                className={`w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold shrink-0 ${
+                  isCurrent
+                    ? "bg-[#FFC928] text-[#102A43]"
+                    : isDone
+                      ? "bg-[#102A43] text-white"
+                      : "bg-[#E2E8F0] text-[#475569]"
+                }`}
+              >
+                {isDone ? <Check className="w-3.5 h-3.5" /> : step}
+              </span>
+              <span className="text-sm font-semibold truncate">{label}</span>
+            </button>
+          );
+        })}
+      </nav>
+
+      {/* Mobile Compact Step Progress */}
+      <div className="md:hidden bg-white border border-[#E2E8F0] rounded-2xl p-4 shadow-sm space-y-2">
+        <div className="flex items-center justify-between text-xs font-semibold text-[#102A43]">
+          <span>
+            Step {activeStep} of 4 — {activeStepTitle}
+          </span>
+          <span className="text-[#475569]">
+            {Math.round((activeStep / 4) * 100)}%
+          </span>
+        </div>
+        <div className="h-2 w-full rounded-full bg-[#E2E8F0] overflow-hidden">
+          <div
+            className="h-full bg-[#FFC928] rounded-full transition-all duration-300"
+            style={{ width: `${(activeStep / 4) * 100}%` }}
+          />
+        </div>
+      </div>
+
+      {/* STEP 1 — TRIP DETAILS */}
+      {activeStep === 1 && (
+        <div className="max-w-4xl mx-auto space-y-6">
+          <div className="bg-white border border-[#E2E8F0] rounded-3xl p-5 sm:p-8 shadow-sm space-y-6">
+            <div>
+              <h2
+                ref={stepHeadingRef}
+                tabIndex={-1}
+                className="rp-heading font-bold text-xl text-[#102A43] flex items-center gap-2 focus:outline-none"
+              >
+                <Calendar className="w-5 h-5 text-[#102A43]" />
+                1. Trip Details &amp; Travellers
+              </h2>
+              <p className="text-sm text-[#475569] mt-1">
+                Tell us when and where we should pick you up, and who is
+                travelling.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-sm">
               <div>
-                <label className="block text-[#CED0CE] mb-1">Travel Date</label>
+                <label className="block text-xs font-semibold text-[#334155] mb-1.5">
+                  Travel Date
+                </label>
                 <input
                   type="date"
                   min={todayIsoLocal()}
                   value={travelDate}
                   onChange={(e) => setTravelDate(e.target.value)}
-                  className="w-full bg-[#001233] border border-white/15 rounded-xl px-3 py-2 text-[#F7FFF7]"
+                  className="w-full bg-white border border-[#CBD5E1] rounded-xl px-3.5 py-2.5 text-[#102A43] focus:outline-none focus:ring-2 focus:ring-[#FFC928]"
                 />
               </div>
               <div>
-                <label className="block text-[#CED0CE] mb-1">
+                <label className="block text-xs font-semibold text-[#334155] mb-1.5">
                   Preferred Pickup Time
                 </label>
                 <input
                   type="time"
                   value={pickupTime}
                   onChange={(e) => setPickupTime(e.target.value)}
-                  className="w-full bg-[#001233] border border-white/15 rounded-xl px-3 py-2 text-[#F7FFF7]"
+                  className="w-full bg-white border border-[#CBD5E1] rounded-xl px-3.5 py-2.5 text-[#102A43] focus:outline-none focus:ring-2 focus:ring-[#FFC928]"
                 />
               </div>
               <div>
-                <label className="block text-[#CED0CE] mb-1">Pickup City</label>
+                <label className="block text-xs font-semibold text-[#334155] mb-1.5">
+                  Pickup City
+                </label>
                 <input
                   type="text"
                   value={pickupCity}
@@ -809,908 +978,1218 @@ export default function CustomLocalTourConfigurator({
                     setPickupCity(next);
                     if (samePickupAndDrop) setDropCity(next);
                   }}
-                  className="w-full bg-[#001233] border border-white/15 rounded-xl px-3 py-2 text-[#F7FFF7]"
+                  className="w-full bg-white border border-[#CBD5E1] rounded-xl px-3.5 py-2.5 text-[#102A43] focus:outline-none focus:ring-2 focus:ring-[#FFC928]"
                 />
               </div>
-              <div className="sm:col-span-2">
-                <LocationAutocomplete
-                  label="Pickup Location"
-                  placeholder="Search pickup landmark, society, hotel, or station..."
-                  cityBias={pickupCity}
-                  textValue={pickupLocation}
-                  resolvedLocation={pickupResolvedLocation}
-                  testIdPrefix="pickup-location"
-                  onTextChange={(next) => {
-                    setPickupLocation(next);
-                    if (samePickupAndDrop) {
-                      setDropLocation(next);
-                    }
-                  }}
-                  onResolvedChange={(loc) => {
-                    setPickupResolvedLocation(loc);
-                    if (samePickupAndDrop) {
-                      setDropResolvedLocation(loc ? { ...loc } : null);
-                    }
-                  }}
-                />
-              </div>
-              <div className="sm:col-span-2">
-                <label className="inline-flex items-center gap-2.5 text-xs font-semibold text-[#F7FFF7] cursor-pointer py-1">
-                  <input
-                    type="checkbox"
-                    checked={samePickupAndDrop}
-                    data-testid="same-pickup-drop-checkbox"
-                    onChange={(e) => {
-                      const checked = e.target.checked;
-                      setSamePickupAndDrop(checked);
-                      if (checked) {
-                        setSavedDropCity(dropCity);
-                        setSavedDropLocation(dropLocation);
-                        setSavedDropResolvedLocation(dropResolvedLocation);
-                        setDropCity(pickupCity);
-                        setDropLocation(pickupLocation);
-                        setDropResolvedLocation(
-                          pickupResolvedLocation
-                            ? { ...pickupResolvedLocation }
-                            : null,
-                        );
-                      } else {
-                        setDropCity(savedDropCity);
-                        setDropLocation(savedDropLocation);
-                        setDropResolvedLocation(savedDropResolvedLocation);
-                      }
-                    }}
-                    className="w-4 h-4 accent-[#FFD60A]"
-                  />
-                  Same pickup and drop location
-                </label>
-                {samePickupAndDrop && (
-                  <p className="text-[11px] text-[#CED0CE] mt-1">
-                    Drop-off synchronized:{" "}
-                    <span className="text-[#F7FFF7] font-medium">
-                      {dropLocation || "—"} ({dropCity || "—"})
-                    </span>
-                  </p>
-                )}
-              </div>
-              {!samePickupAndDrop && (
-                <>
-                  <div>
-                    <label className="block text-[#CED0CE] mb-1">
-                      Drop City
-                    </label>
-                    <input
-                      type="text"
-                      value={dropCity}
-                      onChange={(e) => {
-                        setDropCity(e.target.value);
-                        setSavedDropCity(e.target.value);
-                      }}
-                      className="w-full bg-[#001233] border border-white/15 rounded-xl px-3 py-2 text-[#F7FFF7]"
-                    />
-                  </div>
-                  <div className="sm:col-span-2">
-                    <LocationAutocomplete
-                      label="Drop Location"
-                      placeholder="Search drop landmark, society, hotel, or station..."
-                      cityBias={dropCity}
-                      textValue={dropLocation}
-                      resolvedLocation={dropResolvedLocation}
-                      testIdPrefix="drop-location"
-                      onTextChange={(next) => {
-                        setDropLocation(next);
-                        setSavedDropLocation(next);
-                      }}
-                      onResolvedChange={(loc) => {
-                        setDropResolvedLocation(loc);
-                        setSavedDropResolvedLocation(loc);
-                      }}
-                    />
-                  </div>
-                </>
-              )}
             </div>
-          </section>
 
-          {/* 2. Travellers & Travel Pace */}
-          <section className="bg-[#2B2D42]/30 border border-[#F7FFF7]/10 rounded-2xl p-5 space-y-4">
-            <h2 className="font-display font-bold text-base text-[#F7FFF7] flex items-center gap-2">
-              <Users className="w-4 h-4 text-[#FFD60A]" />
-              2. Travellers &amp; Travel Pace ({totalPax} guests)
-            </h2>
-            <div className="grid grid-cols-3 gap-3 text-xs">
-              <div>
-                <label className="block text-[#CED0CE] mb-1">Adults</label>
-                <input
-                  type="number"
-                  min={1}
-                  max={50}
-                  value={adults}
-                  onChange={(e) =>
-                    setAdults(Math.max(1, Number(e.target.value) || 1))
+            <div>
+              <LocationAutocomplete
+                label="Pickup Location"
+                placeholder="Search pickup landmark, society, hotel, or station..."
+                cityBias={pickupCity}
+                textValue={pickupLocation}
+                resolvedLocation={pickupResolvedLocation}
+                testIdPrefix="pickup-location"
+                onTextChange={(next) => {
+                  setPickupLocation(next);
+                  if (samePickupAndDrop) {
+                    setDropLocation(next);
                   }
-                  className="w-full bg-[#001233] border border-white/15 rounded-xl px-3 py-2 text-[#F7FFF7]"
-                />
-              </div>
-              <div>
-                <label className="block text-[#CED0CE] mb-1">Children</label>
+                }}
+                onResolvedChange={(loc) => {
+                  setPickupResolvedLocation(loc);
+                  if (samePickupAndDrop) {
+                    setDropResolvedLocation(loc ? { ...loc } : null);
+                  }
+                }}
+              />
+            </div>
+
+            <div className="bg-[#F3F8FC] border border-[#E2E8F0] rounded-2xl p-4 space-y-2">
+              <label className="inline-flex items-center gap-2.5 text-sm font-semibold text-[#102A43] cursor-pointer">
                 <input
-                  type="number"
-                  min={0}
-                  max={50}
-                  value={children}
+                  type="checkbox"
+                  checked={samePickupAndDrop}
+                  data-testid="same-pickup-drop-checkbox"
                   onChange={(e) => {
-                    const nextCount = Math.max(
-                      0,
-                      Math.min(50, Number(e.target.value) || 0),
-                    );
-                    setChildren(nextCount);
-                    setChildAges((prev) => {
-                      if (nextCount === 0) return [];
-                      if (nextCount > prev.length) {
-                        return [
-                          ...prev,
-                          ...Array.from(
-                            { length: nextCount - prev.length },
-                            () => 5,
-                          ),
-                        ];
-                      }
-                      return prev.slice(0, nextCount);
-                    });
+                    const checked = e.target.checked;
+                    setSamePickupAndDrop(checked);
+                    if (checked) {
+                      setSavedDropCity(dropCity);
+                      setSavedDropLocation(dropLocation);
+                      setSavedDropResolvedLocation(dropResolvedLocation);
+                      setDropCity(pickupCity);
+                      setDropLocation(pickupLocation);
+                      setDropResolvedLocation(
+                        pickupResolvedLocation
+                          ? { ...pickupResolvedLocation }
+                          : null,
+                      );
+                    } else {
+                      setDropCity(savedDropCity);
+                      setDropLocation(savedDropLocation);
+                      setDropResolvedLocation(savedDropResolvedLocation);
+                    }
                   }}
-                  className="w-full bg-[#001233] border border-white/15 rounded-xl px-3 py-2 text-[#F7FFF7]"
+                  className="w-4 h-4 accent-[#102A43] rounded"
                 />
-              </div>
-              <div>
-                <label className="block text-[#CED0CE] mb-1">
-                  Senior Citizens
-                </label>
-                <input
-                  type="number"
-                  min={0}
-                  max={50}
-                  value={seniorCitizens}
-                  onChange={(e) =>
-                    setSeniorCitizens(Math.max(0, Number(e.target.value) || 0))
-                  }
-                  className="w-full bg-[#001233] border border-white/15 rounded-xl px-3 py-2 text-[#F7FFF7]"
-                />
-              </div>
-            </div>
-
-            <p className="text-[11px] text-[#CED0CE]/85 leading-relaxed">
-              Children aged 9 years or below are considered children.
-              Travellers aged 10 years and above are counted as adults.
-            </p>
-
-            {children > 0 && (
-              <div className="space-y-2 bg-[#001233]/50 border border-white/10 rounded-xl p-3">
-                <p className="text-[11px] font-semibold text-[#F7FFF7]">
-                  Child Ages (0–9 years)
+                Same pickup and drop location
+              </label>
+              {samePickupAndDrop && (
+                <p className="text-xs text-[#475569]">
+                  Drop-off synchronized:{" "}
+                  <span className="text-[#102A43] font-semibold">
+                    {dropLocation || "—"} ({dropCity || "—"})
+                  </span>
                 </p>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
-                  {childAges.map((age, idx) => (
-                    <div key={idx}>
-                      <label className="block text-[11px] text-[#CED0CE] mb-1">
-                        Child {idx + 1} Age
-                      </label>
-                      <input
-                        type="number"
-                        min={0}
-                        max={17}
-                        value={age}
-                        onChange={(e) => {
-                          const val = Number(e.target.value);
-                          setChildAges((prev) =>
-                            prev.map((a, i) =>
-                              i === idx
-                                ? Number.isFinite(val)
-                                  ? Math.max(0, Math.trunc(val))
-                                  : 0
-                                : a,
-                            ),
-                          );
-                        }}
-                        className="w-full bg-[#001233] border border-white/15 rounded-lg px-2.5 py-1.5 text-[#F7FFF7]"
-                      />
-                    </div>
-                  ))}
-                </div>
-                {childAgeError && (
-                  <p className="text-[11px] text-rose-300 font-medium">
-                    {childAgeError}
-                  </p>
-                )}
-              </div>
-            )}
-
-            <div className="flex flex-wrap gap-2 pt-1">
-              {TRAVEL_PACES.map((pace) => {
-                const active = travelPace === pace;
-                return (
-                  <button
-                    key={pace}
-                    type="button"
-                    onClick={() => setTravelPace(pace)}
-                    className={`px-3.5 py-2 rounded-xl text-xs font-semibold border capitalize transition-colors ${
-                      active
-                        ? "bg-[#FFD60A] text-[#001233] border-[#FFD60A]"
-                        : "bg-[#001233] text-[#CED0CE] border-white/15 hover:text-white"
-                    }`}
-                  >
-                    {pace.replace("_", " ")}
-                  </button>
-                );
-              })}
-            </div>
-          </section>
-
-          {/* 3. Attraction Selection */}
-          <section
-            ref={attractionSectionRef}
-            className="bg-[#2B2D42]/30 border border-[#F7FFF7]/10 rounded-2xl p-5 space-y-4"
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="font-display font-bold text-base text-[#F7FFF7] flex items-center gap-2">
-                <Compass className="w-4 h-4 text-[#FFD60A]" />
-                3. Select Sightseeing Attractions ({selectedIds.length} selected)
-              </h2>
-              {mustVisitIds.length > 0 && (
-                <span className="text-[11px] text-[#FFD60A] font-semibold">
-                  {mustVisitIds.length} Must Visit
-                </span>
               )}
             </div>
 
-            <AttractionSelector
-              attractions={pkg.customizableAttractions}
-              selectedIds={selectedIds}
-              mustVisitIds={mustVisitIds}
-              onToggleSelect={handleToggleSelect}
-              onToggleMustVisit={handleToggleMustVisit}
-            />
-
-            {selectedIds.length === 0 && (
-              <div
-                data-testid="empty-attraction-selection-state"
-                className="bg-[#001233]/70 border border-white/15 rounded-2xl p-4 text-xs text-[#CED0CE]"
-              >
-                Select the attractions you would like to visit. We will
-                automatically calculate your itinerary and check whether your
-                selection fits within your chosen tour duration.
+            {!samePickupAndDrop && (
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-1">
+                <div>
+                  <label className="block text-xs font-semibold text-[#334155] mb-1.5">
+                    Drop City
+                  </label>
+                  <input
+                    type="text"
+                    value={dropCity}
+                    onChange={(e) => {
+                      setDropCity(e.target.value);
+                      setSavedDropCity(e.target.value);
+                    }}
+                    className="w-full bg-white border border-[#CBD5E1] rounded-xl px-3.5 py-2.5 text-sm text-[#102A43] focus:outline-none focus:ring-2 focus:ring-[#FFC928]"
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <LocationAutocomplete
+                    label="Drop Location"
+                    placeholder="Search drop landmark, society, hotel, or station..."
+                    cityBias={dropCity}
+                    textValue={dropLocation}
+                    resolvedLocation={dropResolvedLocation}
+                    testIdPrefix="drop-location"
+                    onTextChange={(next) => {
+                      setDropLocation(next);
+                      setSavedDropLocation(next);
+                    }}
+                    onResolvedChange={(loc) => {
+                      setDropResolvedLocation(loc);
+                      setSavedDropResolvedLocation(loc);
+                    }}
+                  />
+                </div>
               </div>
             )}
 
-            {/* Live One-Day Tour Feasibility Summary (Section 11) */}
-            {tourMode === "one_day" && result && !isItineraryStale && (
-              <div
-                className={`rounded-2xl border p-4 text-xs space-y-2 ${
-                  result.recommendMultiDayConversion ||
-                  result.feasibilityStatus === "overloaded_requires_extension" ||
-                  result.feasibilityStatus === "infeasible"
-                    ? "bg-amber-500/10 border-amber-400/40 text-amber-100"
-                    : "bg-emerald-500/10 border-emerald-400/30 text-emerald-100"
-                }`}
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <p className="font-bold text-sm">
-                    {result.recommendMultiDayConversion ||
-                    result.feasibilityStatus ===
-                      "overloaded_requires_extension" ||
-                    result.feasibilityStatus === "infeasible"
-                      ? "One-Day Tour — Selection Exceeds Available Time"
-                      : "One-Day Tour"}
-                  </p>
-                  <span className="font-semibold">
-                    Selected attractions: {selectedIds.length}
-                  </span>
+            {/* Travellers Counter Cards */}
+            <div className="border-t border-[#E2E8F0] pt-6 space-y-4">
+              <div className="flex items-center justify-between">
+                <h3 className="rp-heading font-bold text-base text-[#102A43] flex items-center gap-2">
+                  <Users className="w-4 h-4" />
+                  Travellers ({totalPax} guests)
+                </h3>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                {/* Adults */}
+                <div className="flex items-center justify-between border border-[#E2E8F0] rounded-2xl p-3.5 bg-[#F8FAFC]">
+                  <div>
+                    <p className="text-sm font-semibold text-[#102A43]">Adults</p>
+                    <p className="text-xs text-[#475569]">10+ years</p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      aria-label="Decrease adults"
+                      onClick={() => setAdults((a) => Math.max(1, a - 1))}
+                      className="w-8 h-8 rounded-full border border-[#CBD5E1] bg-white hover:bg-[#F3F8FC] flex items-center justify-center text-[#102A43]"
+                    >
+                      <Minus className="w-3.5 h-3.5" />
+                    </button>
+                    <span className="w-6 text-center font-bold text-sm text-[#102A43]">
+                      {adults}
+                    </span>
+                    <button
+                      type="button"
+                      aria-label="Increase adults"
+                      onClick={() => setAdults((a) => Math.min(50, a + 1))}
+                      className="w-8 h-8 rounded-full border border-[#CBD5E1] bg-white hover:bg-[#F3F8FC] flex items-center justify-center text-[#102A43]"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
                 </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[11px]">
-                  <p>
-                    Estimated sightseeing completion:{" "}
-                    <strong>{result.oneDaySightseeingEndTime ?? "—"}</strong>
+
+                {/* Children */}
+                <div className="flex items-center justify-between border border-[#E2E8F0] rounded-2xl p-3.5 bg-[#F8FAFC]">
+                  <div>
+                    <p className="text-sm font-semibold text-[#102A43]">
+                      Children
+                    </p>
+                    <p className="text-xs text-[#475569]">0–9 years</p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      aria-label="Decrease children"
+                      onClick={() => {
+                        const nextCount = Math.max(0, children - 1);
+                        setChildren(nextCount);
+                        setChildAges((prev) => prev.slice(0, nextCount));
+                      }}
+                      className="w-8 h-8 rounded-full border border-[#CBD5E1] bg-white hover:bg-[#F3F8FC] flex items-center justify-center text-[#102A43]"
+                    >
+                      <Minus className="w-3.5 h-3.5" />
+                    </button>
+                    <span className="w-6 text-center font-bold text-sm text-[#102A43]">
+                      {children}
+                    </span>
+                    <button
+                      type="button"
+                      aria-label="Increase children"
+                      onClick={() => {
+                        const nextCount = Math.min(50, children + 1);
+                        setChildren(nextCount);
+                        setChildAges((prev) =>
+                          nextCount > prev.length ? [...prev, 5] : prev,
+                        );
+                      }}
+                      className="w-8 h-8 rounded-full border border-[#CBD5E1] bg-white hover:bg-[#F3F8FC] flex items-center justify-center text-[#102A43]"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+
+                {/* Senior Citizens */}
+                <div className="flex items-center justify-between border border-[#E2E8F0] rounded-2xl p-3.5 bg-[#F8FAFC]">
+                  <div>
+                    <p className="text-sm font-semibold text-[#102A43]">
+                      Senior Citizens
+                    </p>
+                    <p className="text-xs text-[#475569]">60+ years</p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      aria-label="Decrease senior citizens"
+                      onClick={() =>
+                        setSeniorCitizens((s) => Math.max(0, s - 1))
+                      }
+                      className="w-8 h-8 rounded-full border border-[#CBD5E1] bg-white hover:bg-[#F3F8FC] flex items-center justify-center text-[#102A43]"
+                    >
+                      <Minus className="w-3.5 h-3.5" />
+                    </button>
+                    <span className="w-6 text-center font-bold text-sm text-[#102A43]">
+                      {seniorCitizens}
+                    </span>
+                    <button
+                      type="button"
+                      aria-label="Increase senior citizens"
+                      onClick={() =>
+                        setSeniorCitizens((s) => Math.min(50, s + 1))
+                      }
+                      className="w-8 h-8 rounded-full border border-[#CBD5E1] bg-white hover:bg-[#F3F8FC] flex items-center justify-center text-[#102A43]"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <p className="text-xs text-[#475569]">
+                Children aged 9 years or below are considered children.
+                Travellers aged 10 years and above are counted as adults.
+              </p>
+
+              {children > 0 && (
+                <div className="space-y-2 bg-[#F3F8FC] border border-[#E2E8F0] rounded-2xl p-4">
+                  <p className="text-xs font-semibold text-[#102A43]">
+                    Child Ages (0–9 years)
                   </p>
-                  <p>
-                    Estimated home arrival:{" "}
-                    <strong>{result.oneDayExpectedDropoffTime ?? "—"}</strong>
-                  </p>
-                  {(result.recommendMultiDayConversion ||
-                    result.feasibilityStatus ===
-                      "overloaded_requires_extension" ||
-                    result.feasibilityStatus === "infeasible") && (
-                    <p>
-                      Latest permitted home arrival:{" "}
-                      <strong>
-                        {result.oneDayLatestDropoffDeadline ?? "20:00"}
-                      </strong>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+                    {childAges.map((age, idx) => (
+                      <div key={idx}>
+                        <label className="block text-[11px] text-[#475569] mb-1">
+                          Child {idx + 1} Age
+                        </label>
+                        <input
+                          type="number"
+                          min={0}
+                          max={17}
+                          value={age}
+                          onChange={(e) => {
+                            const val = Number(e.target.value);
+                            setChildAges((prev) =>
+                              prev.map((a, i) =>
+                                i === idx
+                                  ? Number.isFinite(val)
+                                    ? Math.max(0, Math.trunc(val))
+                                    : 0
+                                  : a,
+                              ),
+                            );
+                          }}
+                          className="w-full bg-white border border-[#CBD5E1] rounded-xl px-3 py-2 text-[#102A43]"
+                        />
+                      </div>
+                    ))}
+                  </div>
+                  {childAgeError && (
+                    <p className="text-xs text-rose-700 font-medium">
+                      {childAgeError}
                     </p>
                   )}
                 </div>
-                {!result.recommendMultiDayConversion &&
-                result.feasibilityStatus !== "overloaded_requires_extension" &&
-                result.feasibilityStatus !== "infeasible" ? (
-                  <p className="text-[11px]">
-                    Status: Comfortable within your selected tour duration.
-                  </p>
-                ) : (
-                  <div className="space-y-1 pt-1">
-                    {(result.infeasibilityReasons ?? []).map((reason, idx) => (
-                      <p key={idx} className="text-[11px]">
-                        • {reason}
-                      </p>
-                    ))}
-                  </div>
-                )}
-              </div>
-            )}
-          </section>
+              )}
+            </div>
 
-          {/* 4. Vehicle Preference */}
-          <section className="bg-[#2B2D42]/30 border border-[#F7FFF7]/10 rounded-2xl p-5 space-y-4">
-            <h2 className="font-display font-bold text-base text-[#F7FFF7] flex items-center gap-2">
-              <Car className="w-4 h-4 text-[#FFD60A]" />
-              4. Vehicle Preference (Subject to Availability)
-            </h2>
-            {pkg.vehicles.length === 0 ? (
-              <p className="text-xs text-[#CED0CE]">
-                No vehicles pre-configured; our team will recommend a suitable
-                vehicle in your quotation.
-              </p>
-            ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {pkg.vehicles.map((v) => {
-                  const fits = totalPax <= v.passengerCapacity;
-                  const active = effectiveVehicleId === v.vehicleId;
+            {/* Travel Pace Cards */}
+            <div className="border-t border-[#E2E8F0] pt-6 space-y-3">
+              <h3 className="rp-heading font-bold text-base text-[#102A43]">
+                Preferred Travel Pace
+              </h3>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                {TRAVEL_PACES.map((pace) => {
+                  const active = travelPace === pace;
+                  const paceDescriptions: Record<TravelPace, string> = {
+                    relaxed: "Unhurried stops with extra rest breaks",
+                    balanced: "Comfortable mix of sightseeing & rest",
+                    fast_paced: "Cover more places with shorter stops",
+                  };
                   return (
                     <button
-                      key={v.vehicleId}
+                      key={pace}
                       type="button"
-                      disabled={!fits}
-                      onClick={() => setSelectedVehicleId(v.vehicleId)}
-                      className={`text-left rounded-2xl border p-3.5 transition-colors flex gap-3 ${
+                      onClick={() => setTravelPace(pace)}
+                      className={`text-left rounded-2xl border p-4 transition-all ${
                         active
-                          ? "bg-[#FFD60A]/15 border-[#FFD60A]"
-                          : fits
-                            ? "bg-[#001233]/70 border-white/10 hover:border-white/25"
-                            : "bg-[#001233]/30 border-white/5 opacity-45 cursor-not-allowed"
+                          ? "bg-[#FFF8DD] border-[#FFC928] ring-2 ring-[#FFC928]/40"
+                          : "bg-white border-[#E2E8F0] hover:border-[#102A43]/40"
                       }`}
                     >
-                      <div className="w-16 h-14 rounded-xl overflow-hidden bg-[#001233] shrink-0">
-                        <SafeTourImage
-                          src={v.image}
-                          alt={v.name}
-                          className="w-full h-full object-cover"
-                        />
-                      </div>
-                      <div className="space-y-0.5 text-xs">
-                        <p className="font-bold text-[#F7FFF7]">{v.name}</p>
-                        <p className="text-[11px] text-[#CED0CE]">
-                          {v.category} • Up to {v.passengerCapacity} guests •{" "}
-                          {v.luggageCapacity} bags
-                        </p>
-                        {!fits && (
-                          <p className="text-[10px] text-red-300">
-                            Capacity exceeded ({totalPax} guests)
-                          </p>
-                        )}
-                      </div>
+                      <p className="text-sm font-bold text-[#102A43] capitalize">
+                        {pace.replace("_", " ")}
+                      </p>
+                      <p className="text-xs text-[#475569] mt-1">
+                        {paceDescriptions[pace]}
+                      </p>
                     </button>
                   );
                 })}
               </div>
-            )}
-          </section>
+            </div>
 
-          {/* 5. Conditional Accommodation Arrangement */}
-          {result && result.overnightNights > 0 && (
-            <section className="bg-[#2B2D42]/30 border border-[#F7FFF7]/10 rounded-2xl p-5 space-y-4">
-              <h2 className="font-display font-bold text-base text-[#F7FFF7] flex items-center gap-2">
-                <Hotel className="w-4 h-4 text-[#FFD60A]" />
-                5. Accommodation Preference ({result.overnightNights} Night(s))
-              </h2>
-              <div className="flex flex-wrap gap-2 text-xs">
-                <button
-                  type="button"
-                  onClick={() => setAccommodationArrangement("agency_arranged")}
-                  className={`px-3.5 py-2 rounded-xl font-semibold border ${
-                    accommodationArrangement === "agency_arranged"
-                      ? "bg-[#FFD60A] text-[#001233] border-[#FFD60A]"
-                      : "bg-[#001233] text-[#CED0CE] border-white/15"
-                  }`}
+            <div className="flex justify-end pt-2">
+              <button
+                type="button"
+                data-testid="step-1-continue"
+                onClick={() => goToStep(2)}
+                className="inline-flex items-center gap-2 px-6 py-3.5 rounded-xl bg-[#FFC928] hover:bg-[#F5B800] text-[#102A43] font-bold text-sm transition-colors"
+              >
+                Continue to Choose Places
+                <ChevronRight className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* STEP 2 — CHOOSE PLACES */}
+      {activeStep === 2 && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          <div
+            ref={attractionSectionRef}
+            className="lg:col-span-8 bg-white border border-[#E2E8F0] rounded-3xl p-5 sm:p-7 shadow-sm space-y-5"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2
+                  ref={stepHeadingRef}
+                  tabIndex={-1}
+                  className="rp-heading font-bold text-xl text-[#102A43] flex items-center gap-2 focus:outline-none"
                 >
-                  Arranged by Royal Pravas
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setAccommodationArrangement("customer_arranged");
-                    setPreferredHotelId(null);
-                  }}
-                  className={`px-3.5 py-2 rounded-xl font-semibold border ${
-                    accommodationArrangement === "customer_arranged"
-                      ? "bg-[#FFD60A] text-[#001233] border-[#FFD60A]"
-                      : "bg-[#001233] text-[#CED0CE] border-white/15"
-                  }`}
-                >
-                  I Will Arrange My Own Stay
-                </button>
+                  <Compass className="w-5 h-5 text-[#102A43]" />
+                  2. Choose Sightseeing Places ({selectedIds.length} selected)
+                </h2>
+                <p className="text-sm text-[#475569] mt-1">
+                  Tap any place to include it in your itinerary.
+                </p>
+              </div>
+            </div>
+
+            {selectedIds.length === 0 && (
+              <div
+                data-testid="empty-attraction-selection-state"
+                className="bg-[#F3F8FC] border border-[#E2E8F0] rounded-2xl p-4 text-sm text-[#334155]"
+              >
+                Select the attractions you would like to visit. We will
+                automatically plan your day-wise schedule and check timing
+                comfort.
+              </div>
+            )}
+
+            <AttractionSelector
+              attractions={pkg.customizableAttractions}
+              selectedIds={selectedIds}
+              onToggleSelect={handleToggleSelect}
+              onClearAll={() => {
+                setSelectedIds([]);
+                setMustVisitIds([]);
+              }}
+            />
+
+            {tourMode === "one_day" && result && !isItineraryStale && (
+              <div
+                className={`rounded-2xl border p-4 text-xs sm:text-sm space-y-2 ${
+                  oneDayOverloaded
+                    ? "bg-amber-50 border-amber-200 text-amber-900"
+                    : "bg-emerald-50 border-emerald-200 text-emerald-900"
+                }`}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="font-bold">
+                    {oneDayOverloaded
+                      ? "Selection exceeds comfortable One-Day hours"
+                      : "One-Day Tour — Comfortable Schedule"}
+                  </p>
+                  <span className="font-semibold">
+                    {selectedIds.length} place(s) selected
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-xs">
+                  <p>
+                    Sightseeing finishes around:{" "}
+                    <strong>{result.oneDaySightseeingEndTime ?? "—"}</strong>
+                  </p>
+                  <p>
+                    Expected home arrival:{" "}
+                    <strong>{result.oneDayExpectedDropoffTime ?? "—"}</strong>
+                  </p>
+                </div>
+                {(result.infeasibilityReasons ?? []).map((reason, idx) => (
+                  <p key={idx} className="text-xs">
+                    • {reason}
+                  </p>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Sticky Trip Summary (Desktop 30%) */}
+          <aside className="hidden lg:block lg:col-span-4 lg:sticky lg:top-24 bg-white border border-[#E2E8F0] rounded-3xl p-6 shadow-sm space-y-4">
+            <h3 className="rp-heading font-bold text-lg text-[#102A43]">
+              Your Trip Summary
+            </h3>
+            <div className="space-y-2 text-xs text-[#475569] border-b border-[#E2E8F0] pb-4">
+              <div className="flex justify-between gap-2">
+                <span>Date</span>
+                <strong className="text-[#102A43]">{travelDate}</strong>
+              </div>
+              <div className="flex justify-between gap-2">
+                <span>Pickup</span>
+                <strong className="text-[#102A43] truncate max-w-[190px]">
+                  {pickupLocation}
+                </strong>
+              </div>
+              <div className="flex justify-between gap-2">
+                <span>Travellers</span>
+                <strong className="text-[#102A43]">{totalPax} guests</strong>
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-semibold text-[#102A43]">
+                  Selected Places ({selectedAttractionList.length})
+                </span>
+                {selectedAttractionList.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedIds([]);
+                      setMustVisitIds([]);
+                    }}
+                    className="text-rose-700 hover:underline font-medium"
+                  >
+                    Clear
+                  </button>
+                )}
               </div>
 
-              {accommodationArrangement === "agency_arranged" ? (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-                  {pkg.customizableHotels.length > 0 && (
-                    <div className="sm:col-span-2">
-                      <label className="block text-[#CED0CE] mb-1">
-                        Preferred Hotel (Optional)
-                      </label>
-                      <select
-                        value={preferredHotelId ?? ""}
-                        onChange={(e) =>
-                          setPreferredHotelId(
-                            e.target.value ? Number(e.target.value) : null,
-                          )
-                        }
-                        className="w-full bg-[#001233] border border-white/15 rounded-xl px-3 py-2 text-[#F7FFF7]"
-                      >
-                        <option value="">
-                          Any hotel in preferred category (Team to suggest)
-                        </option>
-                        {pkg.customizableHotels.map((h) => (
-                          <option key={h.packageHotelId} value={h.hotelId}>
-                            {h.name} ({h.location})
-                            {customerPricingEnabled
-                              ? h.perRoomPerNightPaise != null
-                                ? ` — ${formatInrFromPaise(h.perRoomPerNightPaise)}/room/night`
-                                : " — Rate pending quotation"
-                              : ""}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  )}
-                  <div>
-                    <label className="block text-[#CED0CE] mb-1">
-                      Preferred Category
-                    </label>
-                    <select
-                      value={preferredHotelCategory}
-                      onChange={(e) =>
-                        setPreferredHotelCategory(e.target.value)
-                      }
-                      className="w-full bg-[#001233] border border-white/15 rounded-xl px-3 py-2 text-[#F7FFF7]"
-                    >
-                      <option value="3-Star Hotel">3-Star Hotel</option>
-                      <option value="4-Star Hotel">4-Star Hotel</option>
-                      <option value="5-Star / Luxury Resort">
-                        5-Star / Luxury Resort
-                      </option>
-                      <option value="Budget Hotel">Budget Hotel</option>
-                      <option value="Homestay / Villa">Homestay / Villa</option>
-                    </select>
-                  </div>
-                  <div className="grid grid-cols-2 gap-2">
-                    <div>
-                      <label className="block text-[#CED0CE] mb-1">Rooms</label>
-                      <input
-                        type="number"
-                        min={1}
-                        max={20}
-                        value={roomsRequested}
-                        onChange={(e) =>
-                          setRoomsRequested(
-                            Math.max(1, Number(e.target.value) || 1),
-                          )
-                        }
-                        className="w-full bg-[#001233] border border-white/15 rounded-xl px-3 py-2 text-[#F7FFF7]"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[#CED0CE] mb-1">
-                        Extra Beds
-                      </label>
-                      <input
-                        type="number"
-                        min={0}
-                        max={20}
-                        value={extraBedsRequested}
-                        onChange={(e) =>
-                          setExtraBedsRequested(
-                            Math.max(0, Number(e.target.value) || 0),
-                          )
-                        }
-                        className="w-full bg-[#001233] border border-white/15 rounded-xl px-3 py-2 text-[#F7FFF7]"
-                      />
-                    </div>
-                  </div>
-                </div>
+              {selectedAttractionList.length === 0 ? (
+                <p className="text-xs text-[#475569]">No places chosen yet.</p>
               ) : (
-                <div className="text-xs">
-                  <label className="block text-[#CED0CE] mb-1">
-                    Your Hotel Area / Zone (for transfer planning)
-                  </label>
-                  <input
-                    type="text"
-                    value={preferredHotelZone}
-                    onChange={(e) => setPreferredHotelZone(e.target.value)}
-                    placeholder="e.g. Colaba, Bandra, Central Pune"
-                    className="w-full bg-[#001233] border border-white/15 rounded-xl px-3 py-2 text-[#F7FFF7]"
-                  />
+                <ul className="space-y-1.5 max-h-56 overflow-y-auto pr-1">
+                  {selectedAttractionList.map((attr) => (
+                    <li
+                      key={attr.attractionId}
+                      className="flex items-center justify-between gap-2 text-xs bg-[#F3F8FC] rounded-xl px-3 py-2 text-[#102A43]"
+                    >
+                      <span className="truncate font-medium">{attr.name}</span>
+                      <button
+                        type="button"
+                        onClick={() => handleToggleSelect(attr.attractionId)}
+                        className="text-[#475569] hover:text-rose-700 font-bold"
+                        aria-label={`Remove ${attr.name}`}
+                      >
+                        ×
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+
+            {isEvaluating && (
+              <div className="flex items-center gap-2 text-xs text-[#102A43] bg-[#FFF8DD] border border-[#FFC928]/50 rounded-xl px-3 py-2">
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                Checking timing &amp; route...
+              </div>
+            )}
+
+            <div className="flex flex-col gap-2 pt-2">
+              <button
+                type="button"
+                data-testid="step-2-continue"
+                disabled={selectedIds.length === 0}
+                onClick={() => goToStep(3)}
+                className="w-full inline-flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-[#FFC928] hover:bg-[#F5B800] text-[#102A43] font-bold text-sm disabled:opacity-45 disabled:cursor-not-allowed transition-colors"
+              >
+                Review Your Itinerary
+                <ChevronRight className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => goToStep(1)}
+                className="w-full py-2.5 px-4 rounded-xl bg-white border border-[#CBD5E1] text-[#102A43] text-xs font-semibold hover:bg-[#F3F8FC]"
+              >
+                ← Back to Trip Details
+              </button>
+            </div>
+          </aside>
+
+          {/* Mobile Sticky Bottom Bar */}
+          <div className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white border-t border-[#E2E8F0] px-4 py-3 shadow-lg flex items-center justify-between gap-3">
+            <div className="text-xs">
+              <p className="font-bold text-[#102A43]">
+                {selectedIds.length} place{selectedIds.length === 1 ? "" : "s"}{" "}
+                selected
+              </p>
+              <button
+                type="button"
+                onClick={() => goToStep(1)}
+                className="text-[#475569] underline"
+              >
+                Back to Details
+              </button>
+            </div>
+            <button
+              type="button"
+              disabled={selectedIds.length === 0}
+              onClick={() => goToStep(3)}
+              className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-[#FFC928] hover:bg-[#F5B800] text-[#102A43] font-bold text-xs disabled:opacity-45"
+            >
+              Review Itinerary
+              <ChevronRight className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* STEP 3 — YOUR ITINERARY */}
+      {activeStep === 3 && (
+        <div className="max-w-4xl mx-auto space-y-6">
+          <div className="bg-white border border-[#E2E8F0] rounded-3xl p-5 sm:p-8 shadow-sm space-y-6">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2
+                  ref={stepHeadingRef}
+                  tabIndex={-1}
+                  className="rp-heading font-bold text-xl text-[#102A43] flex items-center gap-2 focus:outline-none"
+                >
+                  <Clock className="w-5 h-5 text-[#102A43]" />
+                  3. Your Day-by-Day Itinerary
+                </h2>
+                <p className="text-sm text-[#475569] mt-1">
+                  Review your planned timings, meal breaks, and route.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => goToStep(2)}
+                className="text-xs font-semibold text-[#102A43] border border-[#CBD5E1] rounded-xl px-3.5 py-2 hover:bg-[#F3F8FC]"
+              >
+                Edit Places ({selectedIds.length})
+              </button>
+            </div>
+
+            {isEvaluating && (
+              <div
+                role="status"
+                className="flex items-center gap-2.5 bg-[#FFF8DD] border border-[#FFC928]/50 rounded-2xl px-4 py-3 text-sm text-[#102A43]"
+              >
+                <Loader2 className="w-4 h-4 animate-spin" />
+                Building your itinerary...
+              </div>
+            )}
+
+            {evalError && (
+              <div className="bg-rose-50 border border-rose-200 rounded-2xl p-5 text-sm text-rose-900 space-y-3">
+                <p className="font-bold">Could not generate itinerary</p>
+                <p>{evalError}</p>
+                <button
+                  type="button"
+                  onClick={() => setRetryCounter((c) => c + 1)}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#FFC928] text-[#102A43] font-bold text-xs"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  Retry
+                </button>
+              </div>
+            )}
+
+            {result && !evalError && (
+              <>
+                <CustomItineraryPreview
+                  result={result}
+                  preferredHotelCategory={preferredHotelCategory}
+                  roomsRequested={roomsRequested}
+                  onHotelCategoryChange={setPreferredHotelCategory}
+                  onRoomsChange={setRoomsRequested}
+                />
+
+                {oneDayOverloaded && (
+                  <div className="bg-amber-50 border border-amber-200 rounded-2xl p-5 space-y-3">
+                    <p className="font-bold text-sm text-amber-900">
+                      This selection needs more than one day
+                    </p>
+                    <p className="text-xs text-amber-800 leading-relaxed">
+                      Switch to a Multi-Day Tour for a comfortable overnight
+                      schedule, or go back and remove a few places.
+                    </p>
+                    <div className="flex flex-wrap gap-2.5">
+                      <button
+                        type="button"
+                        onClick={() => handleSelectTourMode("multi_day")}
+                        className="px-4 py-2.5 rounded-xl bg-[#FFC928] hover:bg-[#F5B800] text-[#102A43] text-xs font-bold"
+                      >
+                        Switch to Multi-Day Tour
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => goToStep(2)}
+                        className="px-4 py-2.5 rounded-xl bg-white border border-amber-300 text-amber-900 text-xs font-semibold"
+                      >
+                        Adjust Places
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {result.recommendedDays > 1 && !oneDayOverloaded && (
+                  <div className="bg-[#F3F8FC] border border-[#E2E8F0] rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="text-xs text-[#334155]">
+                      <p className="font-bold text-[#102A43] text-sm">
+                        {isDurationConfirmed
+                          ? `Schedule Confirmed (${result.recommendedDays} Days / ${result.overnightNights} Nights)`
+                          : `Confirm ${result.recommendedDays}-Day / ${result.overnightNights}-Night Schedule`}
+                      </p>
+                      <p className="mt-0.5">
+                        Please confirm you are happy with this multi-day plan
+                        before requesting a quote.
+                      </p>
+                    </div>
+                    {!isDurationConfirmed ? (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setConfirmation({
+                            confirmedFingerprint: result.itineraryFingerprint,
+                            confirmedDays: result.recommendedDays,
+                            confirmedNights: result.overnightNights,
+                            confirmedAt: new Date().toISOString(),
+                          })
+                        }
+                        className="px-4 py-2.5 rounded-xl bg-[#102A43] hover:bg-[#071D33] text-white text-xs font-bold shrink-0"
+                      >
+                        Confirm Schedule
+                      </button>
+                    ) : (
+                      <span className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-1.5 rounded-full shrink-0">
+                        <CheckCircle2 className="w-4 h-4" />
+                        Confirmed
+                      </span>
+                    )}
+                  </div>
+                )}
+              </>
+            )}
+
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-[#E2E8F0]">
+              <button
+                type="button"
+                onClick={() => goToStep(2)}
+                className="px-5 py-3 rounded-xl bg-white border border-[#CBD5E1] text-[#102A43] text-sm font-semibold hover:bg-[#F3F8FC]"
+              >
+                ← Back to Places
+              </button>
+              <button
+                type="button"
+                data-testid="step-3-continue"
+                disabled={!canProceedToStep4}
+                onClick={() => goToStep(4)}
+                className="inline-flex items-center gap-2 px-6 py-3.5 rounded-xl bg-[#FFC928] hover:bg-[#F5B800] text-[#102A43] font-bold text-sm disabled:opacity-45 disabled:cursor-not-allowed transition-colors"
+              >
+                Continue to Vehicle &amp; Enquiry
+                <ChevronRight className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* STEP 4 — VEHICLE & ENQUIRY */}
+      {activeStep === 4 && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          {/* Left Column: Vehicle, Accommodation, Add-ons */}
+          <div className="lg:col-span-7 space-y-6">
+            {/* Vehicle Selection */}
+            <section className="bg-white border border-[#E2E8F0] rounded-3xl p-5 sm:p-7 shadow-sm space-y-4">
+              <h2
+                ref={stepHeadingRef}
+                tabIndex={-1}
+                className="rp-heading font-bold text-xl text-[#102A43] flex items-center gap-2 focus:outline-none"
+              >
+                <Car className="w-5 h-5 text-[#102A43]" />
+                4. Choose Your Vehicle
+              </h2>
+              {pkg.vehicles.length === 0 ? (
+                <p className="text-sm text-[#475569]">
+                  Our team will recommend a comfortable vehicle in your
+                  personalised quotation.
+                </p>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                  {pkg.vehicles.map((v) => {
+                    const fits = totalPax <= v.passengerCapacity;
+                    const active = effectiveVehicleId === v.vehicleId;
+                    return (
+                      <button
+                        key={v.vehicleId}
+                        type="button"
+                        disabled={!fits}
+                        onClick={() => setSelectedVehicleId(v.vehicleId)}
+                        className={`text-left rounded-2xl border p-4 transition-all flex gap-3.5 ${
+                          active
+                            ? "bg-[#FFF8DD] border-[#FFC928] ring-2 ring-[#FFC928]/40"
+                            : fits
+                              ? "bg-white border-[#E2E8F0] hover:border-[#102A43]/40"
+                              : "bg-[#F8FAFC] border-[#E2E8F0] opacity-50 cursor-not-allowed"
+                        }`}
+                      >
+                        <div className="w-20 h-16 rounded-xl overflow-hidden bg-[#F3F8FC] shrink-0 border border-[#E2E8F0]">
+                          <SafeTourImage
+                            src={v.image}
+                            alt={v.name}
+                            className="w-full h-full object-cover"
+                          />
+                        </div>
+                        <div className="space-y-1 text-xs">
+                          <p className="font-bold text-sm text-[#102A43]">
+                            {v.name}
+                          </p>
+                          <p className="text-[#475569]">
+                            {v.category} • Up to {v.passengerCapacity} guests •{" "}
+                            {v.luggageCapacity} bags
+                          </p>
+                          <p className="font-semibold text-[#102A43]">
+                            {customerPricingEnabled
+                              ? formatInrFromPaise(v.basePricePaise)
+                              : "Price on request"}
+                          </p>
+                          {!fits && (
+                            <p className="text-[11px] text-rose-700 font-medium">
+                              Capacity exceeded ({totalPax} guests)
+                            </p>
+                          )}
+                        </div>
+                      </button>
+                    );
+                  })}
                 </div>
               )}
             </section>
-          )}
 
-          {/* 6. Optional Add-ons */}
-          {pkg.addons.length > 0 && (
-            <section className="bg-[#2B2D42]/30 border border-[#F7FFF7]/10 rounded-2xl p-5 space-y-3">
-              <h2 className="font-display font-bold text-base text-[#F7FFF7] flex items-center gap-2">
-                <Sparkles className="w-4 h-4 text-[#FFD60A]" />
-                Optional Add-ons
-              </h2>
-              <div className="space-y-2 text-xs">
-                {pkg.addons.map((addon) => {
-                  const checked = selectedAddonIds.includes(addon.id);
-                  return (
-                    <label
-                      key={addon.id}
-                      className="flex items-center justify-between gap-2 bg-[#001233]/70 border border-white/10 rounded-xl px-3 py-2.5 cursor-pointer"
-                    >
-                      <span className="flex items-center gap-2 text-[#F7FFF7]">
-                        <input
-                          type="checkbox"
-                          checked={checked}
-                          onChange={() =>
-                            setSelectedAddonIds((prev) =>
-                              prev.includes(addon.id)
-                                ? prev.filter((id) => id !== addon.id)
-                                : [...prev, addon.id],
+            {/* Conditional Accommodation Arrangement */}
+            {result && result.overnightNights > 0 && (
+              <section className="bg-white border border-[#E2E8F0] rounded-3xl p-5 sm:p-7 shadow-sm space-y-4">
+                <h3 className="rp-heading font-bold text-lg text-[#102A43] flex items-center gap-2">
+                  <Hotel className="w-5 h-5 text-[#102A43]" />
+                  Accommodation Preference ({result.overnightNights} Night(s))
+                </h3>
+                <div className="flex flex-wrap gap-2.5 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => setAccommodationArrangement("agency_arranged")}
+                    className={`px-4 py-2.5 rounded-xl font-semibold border transition-colors ${
+                      accommodationArrangement === "agency_arranged"
+                        ? "bg-[#FFC928] text-[#102A43] border-[#FFC928]"
+                        : "bg-white text-[#475569] border-[#CBD5E1] hover:bg-[#F3F8FC]"
+                    }`}
+                  >
+                    Arranged by Royal Pravas
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAccommodationArrangement("customer_arranged");
+                      setPreferredHotelId(null);
+                    }}
+                    className={`px-4 py-2.5 rounded-xl font-semibold border transition-colors ${
+                      accommodationArrangement === "customer_arranged"
+                        ? "bg-[#FFC928] text-[#102A43] border-[#FFC928]"
+                        : "bg-white text-[#475569] border-[#CBD5E1] hover:bg-[#F3F8FC]"
+                    }`}
+                  >
+                    I Will Arrange My Own Stay
+                  </button>
+                </div>
+
+                {accommodationArrangement === "agency_arranged" ? (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                    {pkg.customizableHotels.length > 0 && (
+                      <div className="sm:col-span-2">
+                        <label className="block font-semibold text-[#334155] mb-1">
+                          Preferred Hotel (Optional)
+                        </label>
+                        <select
+                          value={preferredHotelId ?? ""}
+                          onChange={(e) =>
+                            setPreferredHotelId(
+                              e.target.value ? Number(e.target.value) : null,
                             )
                           }
-                          className="accent-[#FFD60A]"
+                          className="w-full bg-white border border-[#CBD5E1] rounded-xl px-3 py-2.5 text-[#102A43]"
+                        >
+                          <option value="">
+                            Any hotel in preferred category (Team to suggest)
+                          </option>
+                          {pkg.customizableHotels.map((h) => (
+                            <option key={h.packageHotelId} value={h.hotelId}>
+                              {h.name} ({h.location})
+                              {customerPricingEnabled
+                                ? h.perRoomPerNightPaise != null
+                                  ? ` — ${formatInrFromPaise(h.perRoomPerNightPaise)}/room/night`
+                                  : " — Rate pending quotation"
+                                : ""}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
+                    <div>
+                      <label className="block font-semibold text-[#334155] mb-1">
+                        Preferred Category
+                      </label>
+                      <select
+                        value={preferredHotelCategory}
+                        onChange={(e) =>
+                          setPreferredHotelCategory(e.target.value)
+                        }
+                        className="w-full bg-white border border-[#CBD5E1] rounded-xl px-3 py-2.5 text-[#102A43]"
+                      >
+                        <option value="3-Star Hotel">3-Star Hotel</option>
+                        <option value="4-Star Hotel">4-Star Hotel</option>
+                        <option value="5-Star / Luxury Resort">
+                          5-Star / Luxury Resort
+                        </option>
+                        <option value="Budget Hotel">Budget Hotel</option>
+                        <option value="Homestay / Villa">
+                          Homestay / Villa
+                        </option>
+                      </select>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <label className="block font-semibold text-[#334155] mb-1">
+                          Rooms
+                        </label>
+                        <input
+                          type="number"
+                          min={1}
+                          max={20}
+                          value={roomsRequested}
+                          onChange={(e) =>
+                            setRoomsRequested(
+                              Math.max(1, Number(e.target.value) || 1),
+                            )
+                          }
+                          className="w-full bg-white border border-[#CBD5E1] rounded-xl px-3 py-2.5 text-[#102A43]"
                         />
-                        {addon.name}
-                      </span>
-                      {customerPricingEnabled && (
-                        <span className="text-[#FFD60A] font-semibold">
-                          {formatInrFromPaise(addon.pricePaise)}{" "}
-                          {addon.pricingType === "per_person" ? "/ person" : ""}
-                        </span>
-                      )}
-                    </label>
-                  );
-                })}
-              </div>
-            </section>
-          )}
-        </div>
-
-        {/* Sticky Itinerary, Pricing & Enquiry Submission Column */}
-        <div className="lg:col-span-5 lg:sticky lg:top-24 space-y-4">
-          {(isEvaluating || isPricing) && (
-            <div
-              role="status"
-              className="flex items-center gap-2 bg-[#2B2D42]/60 border border-[#FFD60A]/30 rounded-xl px-4 py-2.5 text-xs text-[#FFD60A]"
-            >
-              <Loader2 className="w-4 h-4 animate-spin" />
-              {customerPricingEnabled
-                ? "Updating your recommended itinerary & pricing..."
-                : "Updating your recommended itinerary..."}
-            </div>
-          )}
-
-          {evalError && (
-            <div className="bg-red-500/10 border border-red-400/30 rounded-2xl p-4 text-xs text-red-200 space-y-2">
-              <p className="font-bold">Could not update itinerary</p>
-              <p>{evalError}</p>
-              <button
-                type="button"
-                onClick={() => setRetryCounter((c) => c + 1)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#FFD60A] text-[#001233] font-bold"
-              >
-                <RefreshCw className="w-3.5 h-3.5" />
-                Retry Evaluation
-              </button>
-            </div>
-          )}
-
-          {result && !evalError && (
-            <CustomItineraryPreview
-              result={result}
-              confirmation={confirmation}
-              preferredHotelCategory={preferredHotelCategory}
-              roomsRequested={roomsRequested}
-              onHotelCategoryChange={setPreferredHotelCategory}
-              onRoomsChange={setRoomsRequested}
-              onConfirmDuration={() =>
-                setConfirmation({
-                  confirmedFingerprint: result.itineraryFingerprint,
-                  confirmedDays: result.recommendedDays,
-                  confirmedNights: result.overnightNights,
-                  confirmedAt: new Date().toISOString(),
-                })
-              }
-              onApplyRemovalSuggestion={handleApplyRemovalSuggestion}
-              onReviseAttractions={() =>
-                attractionSectionRef.current?.scrollIntoView({
-                  behavior: "smooth",
-                })
-              }
-            />
-          )}
-
-          {/* Indicative Pricing Breakdown (hidden when customerPricingEnabled=false) */}
-          {customerPricingEnabled && pricingResult && !isItineraryStale && (
-            <div className="bg-[#2B2D42]/45 border border-[#FFD60A]/30 rounded-2xl p-4 space-y-3 text-xs">
-              <div className="flex items-center justify-between">
-                <h3 className="font-bold text-[#F7FFF7]">
-                  Indicative Price Breakdown
-                </h3>
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#FFD60A]/20 text-[#FFD60A]">
-                  {pricingResult.pricingCompletenessStatus.replace("_", " ")}
-                </span>
-              </div>
-
-              <p className="text-[11px] text-[#CED0CE]">
-                {pricingResult.statusBannerMessage}
-              </p>
-
-              <div className="space-y-1.5 border-t border-white/10 pt-2">
-                {pricingResult.lineItems.map((item) => (
-                  <div
-                    key={item.key}
-                    className="flex items-center justify-between gap-2"
-                  >
-                    <span className="text-[#CED0CE]">{item.label}</span>
-                    <span className="text-[#F7FFF7] font-semibold">
-                      {item.amountPaise != null
-                        ? formatInrFromPaise(item.amountPaise)
-                        : "Pending"}
-                    </span>
+                      </div>
+                      <div>
+                        <label className="block font-semibold text-[#334155] mb-1">
+                          Extra Beds
+                        </label>
+                        <input
+                          type="number"
+                          min={0}
+                          max={20}
+                          value={extraBedsRequested}
+                          onChange={(e) =>
+                            setExtraBedsRequested(
+                              Math.max(0, Number(e.target.value) || 0),
+                            )
+                          }
+                          className="w-full bg-white border border-[#CBD5E1] rounded-xl px-3 py-2.5 text-[#102A43]"
+                        />
+                      </div>
+                    </div>
                   </div>
-                ))}
-              </div>
-
-              <div className="border-t border-white/10 pt-2 flex items-center justify-between text-sm font-bold">
-                <span className="text-[#F7FFF7]">
-                  {pricingResult.completeIndicativeTotalPaise != null
-                    ? "Indicative Total"
-                    : "Known Subtotal"}
-                </span>
-                <span className="text-[#FFD60A]">
-                  {formatInrFromPaise(
-                    pricingResult.completeIndicativeTotalPaise ??
-                      pricingResult.knownSubtotalPaise,
-                  )}
-                </span>
-              </div>
-            </div>
-          )}
-
-          {!customerPricingEnabled && result && !isItineraryStale && (
-            <div className="bg-[#2B2D42]/45 border border-[#FFD60A]/30 rounded-2xl p-4 space-y-2 text-xs">
-              <h3 className="font-bold text-[#FFD60A] text-sm">
-                Personalized Quotation
-              </h3>
-              <p className="text-[#CED0CE] leading-relaxed">
-                Our travel experts will review your customized itinerary,
-                vehicle preferences and accommodation requirements to provide
-                you with a personalized quotation.
-              </p>
-              <p className="text-[11px] text-[#F7FFF7]/80">
-                No advance payment is required. Submit your enquiry and our team
-                will contact you with the final details.
-              </p>
-            </div>
-          )}
-
-          {customerPricingEnabled && pricingError && (
-            <p className="text-xs text-amber-300 bg-amber-500/10 border border-amber-400/25 rounded-xl p-3">
-              {pricingError}
-            </p>
-          )}
-
-          {/* Enquiry Submission Form */}
-          {result &&
-            !isItineraryStale &&
-            result.feasibilityStatus !== "infeasible" &&
-            result.feasibilityStatus !== "custom_planning_required" && (
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  if (!canSubmitStandardEnquiry || !result) return;
-                  submitCustomMutation.mutate({
-                    packageId: pkg.id,
-                    selectedAttractionIds: selectedIds,
-                    mustVisitAttractionIds: mustVisitIds,
-                    travelDate,
-                    preferredPickupTime: pickupTime,
-                    pickupCity: pickupCity.trim(),
-                    pickupLocation: pickupLocation.trim(),
-                    pickupResolvedLocation,
-                    dropCity: dropCity.trim(),
-                    dropLocation: dropLocation.trim(),
-                    dropResolvedLocation,
-                    adults,
-                    children,
-                    childAges,
-                    seniorCitizens,
-                    travelPace,
-                    tourMode: tourMode ?? undefined,
-                    vehicleId: effectiveVehicleId,
-                    accommodationArrangement:
-                      result.overnightNights > 0
-                        ? accommodationArrangement
-                        : "not_required",
-                    preferredHotelId:
-                      result.overnightNights > 0 &&
-                      accommodationArrangement === "agency_arranged"
-                        ? preferredHotelId
-                        : null,
-                    preferredHotelCategory:
-                      result.overnightNights > 0
-                        ? preferredHotelCategory
-                        : null,
-                    preferredHotelZone: preferredHotelZone.trim() || null,
-                    roomsRequested:
-                      result.overnightNights > 0 &&
-                      accommodationArrangement === "agency_arranged"
-                        ? roomsRequested
-                        : null,
-                    extraBedsRequested:
-                      result.overnightNights > 0 &&
-                      accommodationArrangement === "agency_arranged"
-                        ? extraBedsRequested
-                        : 0,
-                    selectedAddons: selectedAddonIds.map((addonId) => ({
-                      addonId,
-                      quantity: 1,
-                    })),
-                    customerName: customerName.trim(),
-                    phone: phone.trim(),
-                    email: email.trim() || null,
-                    message: message.trim() || null,
-                    confirmedItineraryFingerprint:
-                      confirmation?.confirmedFingerprint ??
-                      result.itineraryFingerprint,
-                    acknowledgedPricingFingerprint: customerPricingEnabled
-                      ? (pricingResult?.pricingFingerprint ?? null)
-                      : null,
-                    idempotencyKey,
-                  });
-                }}
-                className="bg-[#2B2D42]/45 border border-white/10 rounded-2xl p-4 space-y-3 text-xs"
-              >
-                <h3 className="font-bold text-[#F7FFF7] text-sm">
-                  Request Final Quotation
-                </h3>
-                <input
-                  type="text"
-                  required
-                  value={customerName}
-                  onChange={(e) => setCustomerName(e.target.value)}
-                  placeholder="Full Name *"
-                  className="w-full bg-[#001233] border border-white/15 rounded-xl px-3 py-2 text-[#F7FFF7]"
-                />
-                <input
-                  type="tel"
-                  required
-                  value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
-                  placeholder="Phone / WhatsApp Number *"
-                  className="w-full bg-[#001233] border border-white/15 rounded-xl px-3 py-2 text-[#F7FFF7]"
-                />
-                <input
-                  type="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="Email Address (Optional)"
-                  className="w-full bg-[#001233] border border-white/15 rounded-xl px-3 py-2 text-[#F7FFF7]"
-                />
-                <textarea
-                  rows={2}
-                  value={message}
-                  onChange={(e) => setMessage(e.target.value)}
-                  placeholder="Special requests (Optional)"
-                  className="w-full bg-[#001233] border border-white/15 rounded-xl px-3 py-2 text-[#F7FFF7]"
-                />
-
-                {!isDurationConfirmed && (
-                  <p className="text-[11px] text-amber-300">
-                    Please confirm your {result.recommendedDays}-day tour
-                    duration above before submitting.
-                  </p>
+                ) : (
+                  <div className="text-xs">
+                    <label className="block font-semibold text-[#334155] mb-1">
+                      Your Hotel Area / Zone (for transfer planning)
+                    </label>
+                    <input
+                      type="text"
+                      value={preferredHotelZone}
+                      onChange={(e) => setPreferredHotelZone(e.target.value)}
+                      placeholder="e.g. Colaba, Bandra, Central Pune"
+                      className="w-full bg-white border border-[#CBD5E1] rounded-xl px-3 py-2.5 text-[#102A43]"
+                    />
+                  </div>
                 )}
-
-                <button
-                  type="submit"
-                  disabled={
-                    !canSubmitStandardEnquiry || submitCustomMutation.isPending
-                  }
-                  className="w-full inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-[#FFD60A] text-[#001233] font-bold disabled:opacity-50"
-                >
-                  <Send className="w-4 h-4" />
-                  {submitCustomMutation.isPending
-                    ? "Submitting Enquiry..."
-                    : "Submit Tour Enquiry"}
-                </button>
-                <p className="text-[11px] text-[#CED0CE]/80 text-center">
-                  No advance payment required. Our team will verify availability
-                  and contact you with the final quotation.
-                </p>
-              </form>
+              </section>
             )}
 
-          {!result && !evalError && !isEvaluating && selectedIds.length > 0 && (
-            <div className="bg-[#2B2D42]/30 border border-white/10 rounded-2xl p-5 text-xs text-[#CED0CE] flex items-center gap-2">
-              <MapPin className="w-4 h-4 text-[#FFD60A]" />
-              Complete your travel date and pickup details to preview your
-              recommended itinerary.
-            </div>
-          )}
+            {/* Optional Add-ons */}
+            {pkg.addons.length > 0 && (
+              <section className="bg-white border border-[#E2E8F0] rounded-3xl p-5 sm:p-7 shadow-sm space-y-3">
+                <h3 className="rp-heading font-bold text-lg text-[#102A43] flex items-center gap-2">
+                  <Sparkles className="w-5 h-5 text-[#102A43]" />
+                  Optional Add-ons
+                </h3>
+                <div className="space-y-2 text-xs">
+                  {pkg.addons.map((addon) => {
+                    const checked = selectedAddonIds.includes(addon.id);
+                    return (
+                      <label
+                        key={addon.id}
+                        className="flex items-center justify-between gap-2 bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl px-3.5 py-2.5 cursor-pointer"
+                      >
+                        <span className="flex items-center gap-2.5 text-[#102A43] font-medium">
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() =>
+                              setSelectedAddonIds((prev) =>
+                                prev.includes(addon.id)
+                                  ? prev.filter((id) => id !== addon.id)
+                                  : [...prev, addon.id],
+                              )
+                            }
+                            className="accent-[#102A43]"
+                          />
+                          {addon.name}
+                        </span>
+                        {customerPricingEnabled && (
+                          <span className="text-[#102A43] font-semibold">
+                            {formatInrFromPaise(addon.pricePaise)}{" "}
+                            {addon.pricingType === "per_person"
+                              ? "/ person"
+                              : ""}
+                          </span>
+                        )}
+                      </label>
+                    );
+                  })}
+                </div>
+              </section>
+            )}
+
+            <button
+              type="button"
+              onClick={() => goToStep(3)}
+              className="px-5 py-3 rounded-xl bg-white border border-[#CBD5E1] text-[#102A43] text-sm font-semibold hover:bg-[#F3F8FC]"
+            >
+              ← Back to Itinerary
+            </button>
+          </div>
+
+          {/* Right Column: Summary + Enquiry Form */}
+          <div className="lg:col-span-5 lg:sticky lg:top-24 space-y-4">
+            <details className="bg-white border border-[#E2E8F0] rounded-2xl p-4 shadow-sm group">
+              <summary className="flex items-center justify-between cursor-pointer text-sm font-bold text-[#102A43] list-none">
+                <span>Trip Summary ({selectedIds.length} places)</span>
+                <ChevronDown className="w-4 h-4 text-[#475569] group-open:rotate-180 transition-transform" />
+              </summary>
+              <div className="mt-3 pt-3 border-t border-[#E2E8F0] space-y-2 text-xs text-[#475569]">
+                <p>
+                  <strong className="text-[#102A43]">Date:</strong> {travelDate}{" "}
+                  at {pickupTime}
+                </p>
+                <p>
+                  <strong className="text-[#102A43]">Pickup:</strong>{" "}
+                  {pickupLocation} ({pickupCity})
+                </p>
+                <p>
+                  <strong className="text-[#102A43]">Travellers:</strong>{" "}
+                  {totalPax} guest(s)
+                </p>
+                <p>
+                  <strong className="text-[#102A43]">Vehicle:</strong>{" "}
+                  {selectedVehicleObj?.name ?? "Team recommendation"}
+                </p>
+              </div>
+            </details>
+
+            {customerPricingEnabled && pricingResult && !isItineraryStale && (
+              <div className="bg-white border border-[#E2E8F0] rounded-2xl p-5 shadow-sm space-y-3 text-xs">
+                <div className="flex items-center justify-between">
+                  <h3 className="font-bold text-sm text-[#102A43]">
+                    Indicative Price Breakdown
+                  </h3>
+                  <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-[#FFF8DD] text-[#102A43] border border-[#FFC928]/50">
+                    {pricingResult.pricingCompletenessStatus.replace("_", " ")}
+                  </span>
+                </div>
+                <p className="text-[#475569]">
+                  {pricingResult.statusBannerMessage}
+                </p>
+                <div className="space-y-1.5 border-t border-[#E2E8F0] pt-2.5">
+                  {pricingResult.lineItems.map((item) => (
+                    <div
+                      key={item.key}
+                      className="flex items-center justify-between gap-2"
+                    >
+                      <span className="text-[#475569]">{item.label}</span>
+                      <span className="text-[#102A43] font-semibold">
+                        {item.amountPaise != null
+                          ? formatInrFromPaise(item.amountPaise)
+                          : "Pending"}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+                <div className="border-t border-[#E2E8F0] pt-2.5 flex items-center justify-between text-sm font-bold text-[#102A43]">
+                  <span>
+                    {pricingResult.completeIndicativeTotalPaise != null
+                      ? "Indicative Total"
+                      : "Known Subtotal"}
+                  </span>
+                  <span>
+                    {formatInrFromPaise(
+                      pricingResult.completeIndicativeTotalPaise ??
+                        pricingResult.knownSubtotalPaise,
+                    )}
+                  </span>
+                </div>
+              </div>
+            )}
+
+            {!customerPricingEnabled && result && !isItineraryStale && (
+              <div className="bg-[#FFF8DD] border border-[#FFC928]/60 rounded-2xl p-5 space-y-2 text-xs text-[#102A43]">
+                <h3 className="font-bold text-sm">Personalised Quotation</h3>
+                <p className="text-[#334155] leading-relaxed">
+                  Our travel experts will review your customized itinerary,
+                  vehicle preference, and stay requirements to prepare a tailored
+                  quotation.
+                </p>
+              </div>
+            )}
+
+            {customerPricingEnabled && pricingError && (
+              <p className="text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded-xl p-3">
+                {pricingError}
+              </p>
+            )}
+
+            {result &&
+              !isItineraryStale &&
+              result.feasibilityStatus !== "infeasible" &&
+              result.feasibilityStatus !== "custom_planning_required" && (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (!canSubmitStandardEnquiry || !result) return;
+                    submitCustomMutation.mutate({
+                      packageId: pkg.id,
+                      selectedAttractionIds: selectedIds,
+                      mustVisitAttractionIds: mustVisitIds,
+                      travelDate,
+                      preferredPickupTime: pickupTime,
+                      pickupCity: pickupCity.trim(),
+                      pickupLocation: pickupLocation.trim(),
+                      pickupResolvedLocation,
+                      dropCity: dropCity.trim(),
+                      dropLocation: dropLocation.trim(),
+                      dropResolvedLocation,
+                      adults,
+                      children,
+                      childAges,
+                      seniorCitizens,
+                      travelPace,
+                      tourMode: tourMode ?? undefined,
+                      vehicleId: effectiveVehicleId,
+                      accommodationArrangement:
+                        result.overnightNights > 0
+                          ? accommodationArrangement
+                          : "not_required",
+                      preferredHotelId:
+                        result.overnightNights > 0 &&
+                        accommodationArrangement === "agency_arranged"
+                          ? preferredHotelId
+                          : null,
+                      preferredHotelCategory:
+                        result.overnightNights > 0
+                          ? preferredHotelCategory
+                          : null,
+                      preferredHotelZone: preferredHotelZone.trim() || null,
+                      roomsRequested:
+                        result.overnightNights > 0 &&
+                        accommodationArrangement === "agency_arranged"
+                          ? roomsRequested
+                          : null,
+                      extraBedsRequested:
+                        result.overnightNights > 0 &&
+                        accommodationArrangement === "agency_arranged"
+                          ? extraBedsRequested
+                          : 0,
+                      selectedAddons: selectedAddonIds.map((addonId) => ({
+                        addonId,
+                        quantity: 1,
+                      })),
+                      customerName: customerName.trim(),
+                      phone: phone.trim(),
+                      email: email.trim() || null,
+                      message: message.trim() || null,
+                      confirmedItineraryFingerprint:
+                        confirmation?.confirmedFingerprint ??
+                        result.itineraryFingerprint,
+                      acknowledgedPricingFingerprint: customerPricingEnabled
+                        ? (pricingResult?.pricingFingerprint ?? null)
+                        : null,
+                      idempotencyKey,
+                    });
+                  }}
+                  className="bg-white border border-[#E2E8F0] rounded-3xl p-5 sm:p-6 shadow-sm space-y-3.5 text-sm"
+                >
+                  <h3 className="rp-heading font-bold text-[#102A43] text-base">
+                    Request Final Quotation
+                  </h3>
+                  <input
+                    type="text"
+                    required
+                    value={customerName}
+                    onChange={(e) => setCustomerName(e.target.value)}
+                    placeholder="Full Name *"
+                    className="w-full bg-white border border-[#CBD5E1] rounded-xl px-3.5 py-2.5 text-[#102A43] focus:outline-none focus:ring-2 focus:ring-[#FFC928]"
+                  />
+                  <input
+                    type="tel"
+                    required
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value)}
+                    placeholder="Phone / WhatsApp Number *"
+                    className="w-full bg-white border border-[#CBD5E1] rounded-xl px-3.5 py-2.5 text-[#102A43] focus:outline-none focus:ring-2 focus:ring-[#FFC928]"
+                  />
+                  <input
+                    type="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="Email Address (Optional)"
+                    className="w-full bg-white border border-[#CBD5E1] rounded-xl px-3.5 py-2.5 text-[#102A43] focus:outline-none focus:ring-2 focus:ring-[#FFC928]"
+                  />
+                  <textarea
+                    rows={2}
+                    value={message}
+                    onChange={(e) => setMessage(e.target.value)}
+                    placeholder="Special requests (Optional)"
+                    className="w-full bg-white border border-[#CBD5E1] rounded-xl px-3.5 py-2.5 text-[#102A43] focus:outline-none focus:ring-2 focus:ring-[#FFC928]"
+                  />
+
+                  {!isDurationConfirmed && (
+                    <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">
+                      Please confirm your {result.recommendedDays}-day schedule
+                      in Step 3 before submitting.
+                    </p>
+                  )}
+
+                  <button
+                    type="submit"
+                    disabled={
+                      !canSubmitStandardEnquiry || submitCustomMutation.isPending
+                    }
+                    className="w-full inline-flex items-center justify-center gap-2 px-5 py-3.5 rounded-xl bg-[#FFC928] hover:bg-[#F5B800] text-[#102A43] font-bold text-sm disabled:opacity-50 transition-colors"
+                  >
+                    <Send className="w-4 h-4" />
+                    {submitCustomMutation.isPending
+                      ? "Submitting Enquiry..."
+                      : "Get My Personalised Quote"}
+                  </button>
+                  <p className="text-xs text-[#475569] flex items-center justify-center gap-1.5 text-center pt-1">
+                    <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
+                    No advance payment required. Free quotation &amp; support.
+                  </p>
+                </form>
+              )}
+          </div>
         </div>
-      </div>
-      {/* One-Day Infeasibility Alert Popup (Section 12-14) */}
+      )}
+
+      {/* One-Day Conversion Modal */}
       {showInfeasibilityPopup && result && (
         <div
           role="dialog"
           aria-modal="true"
           aria-labelledby="infeasible-modal-title"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#102A43]/60 backdrop-blur-sm p-4"
         >
-          <div className="max-w-md w-full bg-[#001233] border border-[#FFD60A]/50 rounded-2xl p-6 space-y-4 shadow-2xl">
+          <div className="max-w-md w-full bg-white border border-[#E2E8F0] rounded-3xl p-6 sm:p-7 space-y-4 shadow-2xl">
             <h3
               id="infeasible-modal-title"
-              className="font-display font-bold text-lg text-[#FFD60A]"
+              className="rp-heading font-bold text-xl text-[#102A43]"
             >
-              Your Selection Requires More Time
+              A Little More Time to Explore?
             </h3>
-            <p className="text-xs text-[#CED0CE] leading-relaxed">
-              Your selected attractions cannot be comfortably covered within a
-              one-day tour while allowing sufficient time for travelling,
-              sightseeing, meals, rest and the return journey.
-            </p>
-            <p className="text-xs text-[#F7FFF7] leading-relaxed">
-              For the comfort of your family and driver, we recommend converting
-              your customized trip into a multi-day tour.
+            <p className="text-sm text-[#475569] leading-relaxed">
+              Your selected places need more time than a single day allows for
+              comfortable travel, sightseeing, meals, and returning home by
+              evening.
             </p>
             {(result.oneDayExpectedDropoffTime ||
               result.oneDaySightseeingEndTime ||
               (result.infeasibilityReasons?.length ?? 0) > 0) && (
-              <div className="bg-[#2B2D42]/50 border border-white/10 rounded-xl p-3 space-y-1 text-[11px] text-[#CED0CE]">
+              <div className="bg-[#F3F8FC] border border-[#E2E8F0] rounded-2xl p-4 space-y-1.5 text-xs text-[#334155]">
                 <p>
-                  Selected attractions:{" "}
-                  <strong className="text-[#F7FFF7]">
+                  Selected places:{" "}
+                  <strong className="text-[#102A43]">
                     {selectedIds.length}
                   </strong>
                 </p>
                 {result.oneDaySightseeingEndTime && (
                   <p>
                     Estimated sightseeing completion:{" "}
-                    <strong className="text-[#F7FFF7]">
+                    <strong className="text-[#102A43]">
                       {result.oneDaySightseeingEndTime}
                     </strong>
                   </p>
                 )}
                 {result.oneDayExpectedDropoffTime && (
                   <p>
-                    Estimated final drop-off:{" "}
-                    <strong className="text-[#F7FFF7]">
+                    Estimated home return:{" "}
+                    <strong className="text-[#102A43]">
                       {result.oneDayExpectedDropoffTime}
                     </strong>{" "}
-                    (Maximum permitted:{" "}
-                    <strong className="text-[#F7FFF7]">
+                    (Recommended by{" "}
+                    <strong className="text-[#102A43]">
                       {result.oneDayLatestDropoffDeadline ?? "20:00"}
                     </strong>
                     )
-                  </p>
-                )}
-                {(result.oneDayTimingOverrunMinutes ?? 0) > 0 && (
-                  <p>
-                    Additional time required: approximately{" "}
-                    <strong className="text-[#FFD60A]">
-                      {result.oneDayTimingOverrunMinutes} minutes
-                    </strong>
                   </p>
                 )}
                 {(result.infeasibilityReasons ?? []).map((r, i) => (
@@ -1718,11 +2197,11 @@ export default function CustomLocalTourConfigurator({
                 ))}
               </div>
             )}
-            <div className="flex flex-col gap-2 pt-1">
+            <div className="flex flex-col gap-2.5 pt-1">
               <button
                 type="button"
                 onClick={() => handleSelectTourMode("multi_day")}
-                className="w-full px-4 py-2.5 rounded-xl bg-[#FFD60A] text-[#001233] text-xs font-bold"
+                className="w-full px-4 py-3 rounded-xl bg-[#FFC928] hover:bg-[#F5B800] text-[#102A43] text-sm font-bold transition-colors"
               >
                 Convert to Multi-Day Tour
               </button>
@@ -1730,13 +2209,11 @@ export default function CustomLocalTourConfigurator({
                 type="button"
                 onClick={() => {
                   setShowInfeasibilityPopup(false);
-                  attractionSectionRef.current?.scrollIntoView({
-                    behavior: "smooth",
-                  });
+                  goToStep(2);
                 }}
-                className="w-full px-4 py-2.5 rounded-xl bg-white/10 border border-white/20 text-[#F7FFF7] text-xs font-semibold hover:bg-white/15"
+                className="w-full px-4 py-3 rounded-xl bg-white border border-[#CBD5E1] text-[#102A43] text-sm font-semibold hover:bg-[#F3F8FC]"
               >
-                Review Selected Attractions
+                Review Selected Places
               </button>
               {lastAddedAttractionIdRef.current !== null &&
                 !mandatoryIds.has(lastAddedAttractionIdRef.current) &&
@@ -1753,7 +2230,7 @@ export default function CustomLocalTourConfigurator({
                         );
                       }
                     }}
-                    className="w-full px-4 py-2 rounded-xl bg-transparent border border-white/10 text-[#CED0CE] text-xs hover:text-[#F7FFF7]"
+                    className="w-full px-4 py-2 rounded-xl text-[#475569] text-xs font-medium hover:text-[#102A43]"
                   >
                     Undo Last Selection
                   </button>

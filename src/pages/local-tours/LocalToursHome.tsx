@@ -1,52 +1,74 @@
-import { useEffect, useState } from "react";
-import { Link } from "react-router";
-import { useQueries } from "@tanstack/react-query";
+import { useEffect, useMemo, useState } from "react";
+import { Link, useNavigate, useSearchParams } from "react-router";
 import {
+  ArrowRight,
+  Car,
+  Compass,
   MapPin,
-  Clock,
   Route,
   Search,
-  Car,
-  ArrowRight,
-  ChevronLeft,
-  ChevronRight,
-  Loader2,
-  AlertCircle,
-  Compass,
+  Sparkles,
   X,
 } from "lucide-react";
 import Navigation from "@/components/Navigation";
 import Footer from "@/sections/Footer";
+import FloatingWhatsAppButton from "@/components/customer/FloatingWhatsAppButton";
+import {
+  CustomerContainer,
+  EmptyStateCard,
+  ErrorStateCard,
+  LoadingSkeletonGrid,
+  PageHeader,
+} from "@/components/customer/DesignPrimitives";
+import { FadeContent } from "@/components/customer/ReactBitsPrimitives";
 import { trpc } from "@/providers/trpc";
 import SafeTourImage from "./SafeTourImage";
 import {
-  formatDistanceKm,
-  formatDuration,
-  formatInrFromPaise,
-  getStartingVehiclePricePaise,
-} from "./utils";
+  groupLocalToursByDestination,
+  type DestinationGroup,
+} from "./destination-grouping";
 
-const PAGE_LIMIT = 18;
+const FILTER_CATEGORIES = [
+  "All Destinations",
+  "One-Day Trips",
+  "Multi-Day Trips",
+  "Hill Stations",
+  "Religious Tours",
+  "Heritage",
+  "Sightseeing",
+] as const;
 
 export default function LocalToursHome() {
-  const utils = trpc.useUtils();
-  const [departureCity, setDepartureCity] = useState("");
-  const [packageType, setPackageType] = useState<
-    "all" | "fixed" | "customizable"
-  >("all");
-  const [searchInput, setSearchInput] = useState("");
-  const [debouncedSearch, setDebouncedSearch] = useState("");
-  const [page, setPage] = useState(1);
+  const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const [searchInput, setSearchInput] = useState(
+    () => searchParams.get("search") ?? "",
+  );
+  const [debouncedSearch, setDebouncedSearch] = useState(
+    () => searchParams.get("search")?.trim() ?? "",
+  );
+  const [selectedCategory, setSelectedCategory] =
+    useState<string>("All Destinations");
+  const [selectedDepartureCity, setSelectedDepartureCity] = useState("");
+  const [choiceGroup, setChoiceGroup] = useState<DestinationGroup | null>(null);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
       setDebouncedSearch(searchInput.trim());
-      setPage(1);
-    }, 250);
+    }, 200);
     return () => window.clearTimeout(timer);
   }, [searchInput]);
 
-  const { data: departureCities, isLoading: citiesLoading } =
+  useEffect(() => {
+    if (!choiceGroup) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setChoiceGroup(null);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [choiceGroup]);
+
+  const { data: departureCities } =
     trpc.localTour.listDepartureCities.useQuery();
 
   const {
@@ -56,427 +78,384 @@ export default function LocalToursHome() {
     error,
     refetch,
   } = trpc.localTour.list.useQuery({
-    page,
-    limit: PAGE_LIMIT,
-    departureCity: departureCity || undefined,
-    search: debouncedSearch || undefined,
-    packageType,
+    page: 1,
+    limit: 50,
+    packageType: "all",
   });
 
-  const packages = packagePage?.items ?? [];
+  const allGroups = useMemo(
+    () => groupLocalToursByDestination(packagePage?.items ?? []),
+    [packagePage?.items],
+  );
 
-  const vehicleQueries = useQueries({
-    queries: packages.map((pkg) => ({
-      queryKey: ["localTourPublic", "packageVehicles", pkg.id],
-      queryFn: () =>
-        utils.localTour.getPackageVehicles.fetch({ packageId: pkg.id }),
-      staleTime: 60_000,
-    })),
-  });
+  // Only show categories supported by actual inventory
+  const availableCategories = useMemo(() => {
+    const present = new Set<string>(["All Destinations"]);
+    for (const g of allGroups) {
+      for (const c of g.categories) present.add(c);
+    }
+    return FILTER_CATEGORIES.filter((c) => present.has(c));
+  }, [allGroups]);
 
-  const handleSelectCity = (city: string) => {
-    setDepartureCity(city);
-    setPage(1);
-  };
+  const filteredGroups = useMemo(() => {
+    const q = debouncedSearch.toLowerCase();
+    return allGroups.filter((g) => {
+      if (
+        selectedDepartureCity &&
+        g.departureCity.toLowerCase() !== selectedDepartureCity.toLowerCase()
+      ) {
+        return false;
+      }
+      if (
+        selectedCategory !== "All Destinations" &&
+        !g.categories.includes(selectedCategory)
+      ) {
+        return false;
+      }
+      if (!q) return true;
+      return (
+        g.title.toLowerCase().includes(q) ||
+        g.destination.toLowerCase().includes(q) ||
+        g.departureCity.toLowerCase().includes(q) ||
+        g.representativeHighlights.some((h) => h.toLowerCase().includes(q)) ||
+        (g.fixedVariant?.title.toLowerCase().includes(q) ?? false) ||
+        (g.customVariant?.title.toLowerCase().includes(q) ?? false)
+      );
+    });
+  }, [allGroups, debouncedSearch, selectedCategory, selectedDepartureCity]);
 
-  const handleClearFilters = () => {
-    setDepartureCity("");
-    setPackageType("all");
-    setSearchInput("");
-    setDebouncedSearch("");
-    setPage(1);
-  };
-
-  const scrollToCatalogue = () => {
-    const el = document.getElementById("local-tour-catalogue");
-    if (el) {
-      el.scrollIntoView({ behavior: "smooth" });
+  const handleOpenDestination = (group: DestinationGroup) => {
+    if (group.fixedVariant && group.customVariant) {
+      setChoiceGroup(group);
+      return;
+    }
+    if (group.customVariant) {
+      navigate(`/local-tours/${group.customVariant.slug}/configure`);
+      return;
+    }
+    if (group.fixedVariant) {
+      navigate(`/local-tours/${group.fixedVariant.slug}`);
     }
   };
 
+  const handleClearFilters = () => {
+    setSearchInput("");
+    setDebouncedSearch("");
+    setSelectedCategory("All Destinations");
+    setSelectedDepartureCity("");
+  };
+
+  const hasMultipleDepartureCities = (departureCities?.length ?? 0) > 1;
+
   return (
-    <div
-      className="min-h-screen flex flex-col"
-      style={{ backgroundColor: "#001233" }}
-    >
+    <div className="rp-customer min-h-screen flex flex-col bg-white text-[#334155]">
       <Navigation />
 
-      {/* Hero Section */}
-      <section className="relative pt-28 pb-16 md:pt-36 md:pb-24 px-6 md:px-12 overflow-hidden">
-        <div className="absolute inset-0">
-          <SafeTourImage
-            src="/images/rajasthan.jpg"
-            alt="Royal Pravas private local road trips and heritage tours"
-            loading="eager"
-            className="w-full h-full object-cover opacity-30"
-          />
-          <div className="absolute inset-0 bg-gradient-to-b from-[#001233]/90 via-[#001233]/80 to-[#001233]" />
-        </div>
+      <main id="main-content" className="flex-1">
+        <PageHeader
+          title="Explore Local Tours from Pune"
+          subtitle="Discover beautiful destinations with private vehicles and itineraries designed around you."
+          breadcrumbs={[{ label: "Home", to: "/" }, { label: "Local Tours" }]}
+        />
 
-        <div className="relative z-10 max-w-6xl mx-auto text-center space-y-6">
-          <div className="inline-flex items-center gap-2 bg-[#FFD60A]/10 border border-[#FFD60A]/25 text-[#FFD60A] px-4 py-1.5 rounded-full text-xs font-mono-display uppercase tracking-widest">
-            <Car className="w-3.5 h-3.5" />
-            Private Vehicle Tours
-          </div>
-
-          <h1
-            className="font-display font-bold text-[#F7FFF7] leading-tight"
-            style={{ fontSize: "clamp(2.1rem, 4.8vw, 3.9rem)" }}
-          >
-            Curated Local &amp; Weekend Road Journeys
-          </h1>
-
-          <p className="font-body text-[#CED0CE] text-base md:text-lg max-w-2xl mx-auto leading-relaxed">
-            Explore handpicked regional getaways, sacred circuits, and scenic
-            hill retreats with dedicated private vehicles, transparent route
-            allowances, and customisable itineraries.
-          </p>
-
-          {/* Search & Departure City Bar */}
-          <div className="max-w-3xl mx-auto bg-[#2B2D42]/45 border border-[#F7FFF7]/15 rounded-2xl p-3 md:p-4 shadow-xl">
-            <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
-              <div className="md:col-span-4 relative">
-                <MapPin className="w-4 h-4 text-[#FFD60A] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <select
-                  aria-label="Departure City"
-                  value={departureCity}
-                  onChange={(e) => handleSelectCity(e.target.value)}
-                  className="w-full bg-[#001233]/85 border border-[#F7FFF7]/15 rounded-xl pl-10 pr-4 py-3 text-sm font-body text-[#F7FFF7] focus:outline-none focus:border-[#FFD60A]"
-                >
-                  <option value="">
-                    {citiesLoading
-                      ? "Loading cities..."
-                      : "All Departure Cities"}
-                  </option>
-                  {(departureCities ?? []).map((city) => (
-                    <option key={city} value={city}>
-                      From {city}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="md:col-span-5 relative">
-                <Search className="w-4 h-4 text-[#CED0CE]/70 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+        {/* Search & Filter Controls */}
+        <section className="py-6 border-b border-[#E2E8F0] bg-white">
+          <CustomerContainer className="space-y-4">
+            <div className="flex flex-col md:flex-row gap-3 items-stretch md:items-center">
+              <div className="relative flex-1">
+                <Search className="w-4 h-4 text-[#64748B] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
                   type="text"
-                  aria-label="Search destinations or package names"
+                  aria-label="Search local tour destinations"
+                  data-testid="local-tours-search-input"
                   value={searchInput}
                   onChange={(e) => setSearchInput(e.target.value)}
-                  placeholder="Search destination or tour..."
-                  className="w-full bg-[#001233]/85 border border-[#F7FFF7]/15 rounded-xl pl-10 pr-9 py-3 text-sm font-body text-[#F7FFF7] placeholder:text-[#CED0CE]/50 focus:outline-none focus:border-[#FFD60A]"
+                  placeholder="Where would you like to go?"
+                  className="w-full min-h-[48px] rounded-xl border border-[#CBD5E1] bg-white pl-10 pr-10 py-2.5 text-base text-[#102A43] placeholder:text-[#94A3B8] focus:outline-none focus:ring-2 focus:ring-[#102A43]"
                 />
                 {searchInput && (
                   <button
                     type="button"
                     aria-label="Clear search"
-                    onClick={() => setSearchInput("")}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-[#CED0CE]/70 hover:text-[#F7FFF7]"
+                    onClick={() => {
+                      setSearchInput("");
+                      setDebouncedSearch("");
+                    }}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-[#64748B] hover:text-[#102A43]"
                   >
                     <X className="w-4 h-4" />
                   </button>
                 )}
               </div>
 
-              <div className="md:col-span-3">
-                <button
-                  type="button"
-                  onClick={scrollToCatalogue}
-                  className="w-full h-full min-h-[44px] bg-[#FFD60A] text-[#001233] hover:bg-[#e6c109] font-body font-semibold text-sm rounded-xl px-5 py-3 inline-flex items-center justify-center gap-2 transition-colors"
+              {hasMultipleDepartureCities && departureCities && (
+                <select
+                  aria-label="Filter by departure city"
+                  value={selectedDepartureCity}
+                  onChange={(e) => setSelectedDepartureCity(e.target.value)}
+                  className="min-h-[48px] rounded-xl border border-[#CBD5E1] bg-white px-4 py-2.5 text-sm font-semibold text-[#102A43]"
                 >
-                  Explore Tours
-                  <ArrowRight className="w-4 h-4" />
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* Catalogue Section */}
-      <main
-        id="local-tour-catalogue"
-        className="flex-1 px-6 md:px-12 pb-20 pt-4"
-      >
-        <div className="max-w-6xl mx-auto space-y-8">
-          {/* Tour Type + City Filter Chips + Result Meta */}
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-[#F7FFF7]/10 pb-5">
-            <div className="flex flex-wrap items-center gap-2">
-              {(
-                [
-                  { id: "all", label: "All Tours" },
-                  { id: "fixed", label: "Fixed Tours" },
-                  { id: "customizable", label: "Customizable Tours" },
-                ] as const
-              ).map((tab) => (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => {
-                    setPackageType(tab.id);
-                    setPage(1);
-                  }}
-                  className={`px-4 py-1.5 rounded-full text-xs font-body font-semibold transition-colors border ${
-                    packageType === tab.id
-                      ? "bg-[#FFD60A] text-[#001233] border-[#FFD60A]"
-                      : "bg-[#2B2D42]/45 text-[#F7FFF7] border-[#F7FFF7]/15 hover:border-[#FFD60A]/50"
-                  }`}
-                >
-                  {tab.label}
-                </button>
-              ))}
-              <span className="h-4 w-px bg-[#F7FFF7]/15 mx-1 hidden sm:inline-block" />
-              <button
-                type="button"
-                onClick={() => handleSelectCity("")}
-                className={`px-4 py-1.5 rounded-full text-xs font-body font-medium transition-colors border ${
-                  departureCity === ""
-                    ? "bg-[#FFD60A] text-[#001233] border-[#FFD60A]"
-                    : "bg-[#2B2D42]/35 text-[#CED0CE] border-[#F7FFF7]/10 hover:border-[#FFD60A]/40 hover:text-[#F7FFF7]"
-                }`}
-              >
-                All Cities
-              </button>
-              {(departureCities ?? []).map((city) => (
-                <button
-                  key={city}
-                  type="button"
-                  onClick={() => handleSelectCity(city)}
-                  className={`px-4 py-1.5 rounded-full text-xs font-body font-medium transition-colors border ${
-                    departureCity === city
-                      ? "bg-[#FFD60A] text-[#001233] border-[#FFD60A]"
-                      : "bg-[#2B2D42]/35 text-[#CED0CE] border-[#F7FFF7]/10 hover:border-[#FFD60A]/40 hover:text-[#F7FFF7]"
-                  }`}
-                >
-                  {city}
-                </button>
-              ))}
+                  <option value="">All Departure Cities</option>
+                  {departureCities.map((city) => (
+                    <option key={city} value={city}>
+                      From {city}
+                    </option>
+                  ))}
+                </select>
+              )}
             </div>
 
-            {packagePage && (
-              <p className="text-xs font-mono-display text-[#CED0CE]/80">
-                Showing {packages.length} of {packagePage.total}{" "}
-                {packagePage.total === 1 ? "tour" : "tours"}
-              </p>
-            )}
-          </div>
+            {/* Category Chips (horizontally scrollable on mobile) */}
+            <div className="flex items-center gap-2 overflow-x-auto pb-1">
+              {availableCategories.map((cat) => {
+                const active = selectedCategory === cat;
+                return (
+                  <button
+                    key={cat}
+                    type="button"
+                    data-testid={`local-tours-filter-${cat.toLowerCase().replace(/\s+/g, "-")}`}
+                    onClick={() => setSelectedCategory(cat)}
+                    className={`shrink-0 min-h-[40px] px-4 py-1.5 rounded-full text-xs sm:text-sm font-semibold border transition-colors ${
+                      active
+                        ? "bg-[#FFC928] text-[#102A43] border-[#FFC928]"
+                        : "bg-[#F3F8FC] text-[#334155] border-[#E2E8F0] hover:border-[#CBD5E1] hover:text-[#102A43]"
+                    }`}
+                  >
+                    {cat}
+                  </button>
+                );
+              })}
 
-          {/* Content States */}
-          {isLoading ? (
-            <div className="flex flex-col items-center justify-center py-24 space-y-3">
-              <Loader2 className="w-8 h-8 text-[#FFD60A] animate-spin" />
-              <p className="text-sm font-body text-[#CED0CE]">
-                Loading curated local tours...
-              </p>
-            </div>
-          ) : isError ? (
-            <div className="bg-[#2B2D42]/30 border border-red-400/25 rounded-2xl p-10 text-center max-w-xl mx-auto space-y-4">
-              <AlertCircle className="w-10 h-10 text-red-400 mx-auto" />
-              <div className="space-y-1">
-                <h2 className="font-display font-bold text-[#F7FFF7] text-xl">
-                  Unable to load Local Tours
-                </h2>
-                <p className="text-sm font-body text-[#CED0CE]">
-                  {error?.message ||
-                    "Something went wrong while fetching packages."}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => refetch()}
-                className="bg-[#FFD60A] text-[#001233] hover:bg-[#e6c109] font-body font-semibold text-sm px-6 py-2.5 rounded-xl"
-              >
-                Try Again
-              </button>
-            </div>
-          ) : packages.length === 0 ? (
-            <div className="bg-[#2B2D42]/25 border border-[#F7FFF7]/10 rounded-2xl p-12 text-center max-w-xl mx-auto space-y-4">
-              <Compass className="w-10 h-10 text-[#FFD60A] mx-auto" />
-              <div className="space-y-2">
-                <h2 className="font-display font-bold text-[#F7FFF7] text-xl">
-                  No Local Tours Found
-                </h2>
-                <p className="text-sm font-body text-[#CED0CE]">
-                  {departureCity || debouncedSearch
-                    ? "No published local tours matched your current filter or search criteria."
-                    : "Published local tour packages will appear here as soon as our team activates routes."}
-                </p>
-              </div>
-              {(departureCity || debouncedSearch) && (
+              {(debouncedSearch ||
+                selectedCategory !== "All Destinations" ||
+                selectedDepartureCity) && (
                 <button
                   type="button"
                   onClick={handleClearFilters}
-                  className="border border-[#FFD60A]/40 text-[#FFD60A] hover:bg-[#FFD60A]/10 font-body font-semibold text-sm px-5 py-2 rounded-xl transition-colors"
+                  className="shrink-0 min-h-[40px] px-3 py-1.5 text-xs font-semibold text-[#102A43] underline underline-offset-2"
                 >
-                  Clear All Filters
+                  Clear filters
                 </button>
               )}
             </div>
-          ) : (
-            <>
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-7">
-                {packages.map((pkg, idx) => {
-                  const vehicleQuery = vehicleQueries[idx];
-                  const startingPricePaise = getStartingVehiclePricePaise(
-                    vehicleQuery?.data,
-                  );
 
-                  return (
+            {!isLoading && !isError && (
+              <p
+                data-testid="local-tours-results-count"
+                className="text-xs font-medium text-[#64748B]"
+              >
+                Showing {filteredGroups.length} destination
+                {filteredGroups.length === 1 ? "" : "s"}
+              </p>
+            )}
+          </CustomerContainer>
+        </section>
+
+        {/* Destination Cards Grid */}
+        <section id="local-tour-catalogue" className="py-10 md:py-14 bg-[#F3F8FC]">
+          <CustomerContainer>
+            {isLoading ? (
+              <LoadingSkeletonGrid count={6} />
+            ) : isError ? (
+              <ErrorStateCard
+                message={
+                  error?.message ||
+                  "Unable to load local tour destinations right now."
+                }
+                onRetry={() => void refetch()}
+              />
+            ) : filteredGroups.length === 0 ? (
+              <EmptyStateCard
+                title="No matching destinations found"
+                description="Try clearing your filters or searching for another nearby destination."
+                action={
+                  <button
+                    type="button"
+                    onClick={handleClearFilters}
+                    className="min-h-[44px] px-5 py-2.5 rounded-xl bg-[#FFC928] hover:bg-[#F5B800] text-[#102A43] text-sm font-semibold"
+                  >
+                    Show All Destinations
+                  </button>
+                }
+              />
+            ) : (
+              <FadeContent>
+                <div
+                  data-testid="local-tours-destination-grid"
+                  className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6"
+                >
+                  {filteredGroups.map((group) => (
                     <article
-                      key={pkg.id}
-                      className="group flex flex-col overflow-hidden rounded-2xl bg-[#2B2D42]/25 border border-[#F7FFF7]/10 hover:border-[#FFD60A]/35 transition-all duration-300"
+                      key={group.groupId}
+                      data-testid={`destination-card-${group.key}`}
+                      className="group flex flex-col overflow-hidden rounded-[20px] border border-[#E2E8F0] bg-white shadow-sm hover:shadow-md hover:-translate-y-1 transition-all duration-200"
                     >
-                      <Link
-                        to={`/local-tours/${pkg.slug}`}
-                        className="relative h-60 overflow-hidden block"
-                      >
+                      <div className="relative aspect-[16/10] w-full overflow-hidden bg-[#E2E8F0]">
                         <SafeTourImage
-                          src={pkg.heroImage}
-                          alt={pkg.title}
-                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-700"
+                          src={group.heroImage}
+                          alt={`${group.title} — private local tour from ${group.departureCity}`}
+                          loading="lazy"
+                          className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.04]"
                         />
-                        <div className="absolute inset-0 bg-gradient-to-t from-[#001233] via-[#001233]/25 to-transparent" />
-                        <div className="absolute top-4 left-4 bg-[#001233]/85 border border-[#F7FFF7]/15 text-[#F7FFF7] px-3 py-1 rounded-full text-xs font-body">
-                          From {pkg.departureCity}
-                        </div>
-                        {pkg.isCustomizable && (
-                          <div className="absolute top-4 right-4 bg-[#FFD60A]/90 text-[#001233] px-3 py-1 rounded-full text-[11px] font-bold">
-                            Customizable Tour
-                          </div>
+                        {group.customVariant && (
+                          <span className="absolute top-3 right-3 rounded-full bg-white/95 px-3 py-1 text-[11px] font-semibold text-[#102A43] shadow-sm">
+                            {group.fixedVariant
+                              ? "Planned & Custom"
+                              : "Flexible Itinerary"}
+                          </span>
                         )}
-                      </Link>
+                      </div>
 
-                      <div className="flex-1 p-6 flex flex-col justify-between space-y-5">
-                        <div className="space-y-3">
-                          <div className="flex items-center gap-1.5 text-[#FFD60A] text-xs font-mono-display uppercase tracking-wider">
-                            <MapPin className="w-3.5 h-3.5 shrink-0" />
-                            <span>
-                              {pkg.departureCity} → {pkg.destination}
-                            </span>
-                          </div>
-
-                          <Link to={`/local-tours/${pkg.slug}`}>
-                            <h2 className="font-display font-bold text-[#F7FFF7] text-xl leading-snug group-hover:text-[#FFD60A] transition-colors">
-                              {pkg.title}
-                            </h2>
-                          </Link>
-
-                          {pkg.shortDescription && (
-                            <p className="font-body text-[#CED0CE] text-sm line-clamp-2 leading-relaxed">
-                              {pkg.shortDescription}
+                      <div className="flex flex-1 flex-col justify-between p-5 space-y-4">
+                        <div className="space-y-2">
+                          <h2 className="rp-heading text-xl font-bold text-[#102A43]">
+                            {group.title}
+                          </h2>
+                          <p className="text-xs font-medium text-[#475569] flex items-center gap-1.5">
+                            <Car className="w-3.5 h-3.5 text-[#102A43]" />
+                            From {group.departureCity} • Private Vehicle
+                          </p>
+                          {group.attractionCount > 0 && (
+                            <p className="text-xs font-semibold text-[#102A43] flex items-center gap-1.5">
+                              <Compass className="w-3.5 h-3.5 text-[#047857]" />
+                              {group.attractionCount} attractions available
                             </p>
                           )}
-
-                          <div className="flex flex-wrap items-center gap-4 text-xs text-[#CED0CE] pt-1">
-                            <span className="inline-flex items-center gap-1.5">
-                              <Clock className="w-3.5 h-3.5 text-[#FFD60A]" />
-                              {pkg.isCustomizable
-                                ? "Flexible Duration"
-                                : formatDuration(
-                                    pkg.durationDays,
-                                    pkg.durationNights,
-                                  )}
-                            </span>
-                            {pkg.isCustomizable ? (
-                              <span className="inline-flex items-center gap-1.5">
-                                <Compass className="w-3.5 h-3.5 text-[#FFD60A]" />
-                                {pkg.attractionCount} Attractions
-                              </span>
-                            ) : (
-                              formatDistanceKm(pkg.totalDistanceKm) && (
-                                <span className="inline-flex items-center gap-1.5">
-                                  <Route className="w-3.5 h-3.5 text-[#FFD60A]" />
-                                  {formatDistanceKm(pkg.totalDistanceKm)}
-                                </span>
-                              )
-                            )}
-                          </div>
+                          {group.representativeHighlights.length > 0 && (
+                            <p className="text-xs text-[#64748B] line-clamp-1 pt-0.5">
+                              {group.representativeHighlights.join(" • ")}
+                            </p>
+                          )}
                         </div>
 
-                        <div className="pt-4 border-t border-[#F7FFF7]/10 flex items-center justify-between gap-3">
-                          <div>
-                            {pkg.isCustomizable ? (
-                              <span className="text-xs text-[#CED0CE]/80">
-                                Personalized quotation
-                              </span>
-                            ) : vehicleQuery?.isLoading ? (
-                              <span className="text-xs text-[#CED0CE]/60">
-                                Checking vehicles...
-                              </span>
-                            ) : startingPricePaise !== null ? (
-                              <div>
-                                <p className="text-[11px] text-[#CED0CE]/70 uppercase tracking-wider font-mono-display">
-                                  Vehicles from
-                                </p>
-                                <p className="text-[#FFD60A] font-mono-display font-bold text-base">
-                                  {formatInrFromPaise(startingPricePaise)}
-                                </p>
-                              </div>
-                            ) : (
-                              <span className="text-xs text-[#CED0CE]/75">
-                                Custom vehicle quote
-                              </span>
-                            )}
-                          </div>
-
-                          <div className="flex items-center gap-3">
-                            {pkg.isCustomizable && (
-                              <Link
-                                to={`/local-tours/${pkg.slug}/configure`}
-                                className="inline-flex items-center gap-1.5 text-xs font-body font-bold bg-[#FFD60A] text-[#001233] hover:bg-[#e6c109] px-3 py-1.5 rounded-lg transition-colors"
-                              >
-                                Configure Your Trip
-                              </Link>
-                            )}
-                            <Link
-                              to={`/local-tours/${pkg.slug}`}
-                              className="inline-flex items-center gap-1.5 text-sm font-body font-semibold text-[#FFD60A] hover:gap-2.5 transition-all"
-                            >
-                              View Details
-                              <ArrowRight className="w-4 h-4" />
-                            </Link>
-                          </div>
-                        </div>
+                        <button
+                          type="button"
+                          data-testid={`explore-destination-${group.key}`}
+                          onClick={() => handleOpenDestination(group)}
+                          className="w-full min-h-[48px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#FFC928] hover:bg-[#F5B800] px-4 py-2.5 text-sm font-semibold text-[#102A43] transition-colors"
+                        >
+                          <span>Explore {group.title}</span>
+                          <ArrowRight className="w-4 h-4" />
+                        </button>
                       </div>
                     </article>
-                  );
-                })}
-              </div>
-
-              {/* Pagination */}
-              {packagePage && packagePage.totalPages > 1 && (
-                <div className="flex items-center justify-center gap-4 pt-6">
-                  <button
-                    type="button"
-                    disabled={page <= 1}
-                    onClick={() => setPage((p) => Math.max(1, p - 1))}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-[#F7FFF7]/15 text-sm font-body text-[#F7FFF7] hover:border-[#FFD60A] disabled:opacity-40 disabled:pointer-events-none transition-colors"
-                  >
-                    <ChevronLeft className="w-4 h-4" />
-                    Previous
-                  </button>
-                  <span className="text-xs font-mono-display text-[#CED0CE]">
-                    Page {packagePage.page} of {packagePage.totalPages}
-                  </span>
-                  <button
-                    type="button"
-                    disabled={page >= packagePage.totalPages}
-                    onClick={() =>
-                      setPage((p) => Math.min(packagePage.totalPages, p + 1))
-                    }
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-[#F7FFF7]/15 text-sm font-body text-[#F7FFF7] hover:border-[#FFD60A] disabled:opacity-40 disabled:pointer-events-none transition-colors"
-                  >
-                    Next
-                    <ChevronRight className="w-4 h-4" />
-                  </button>
+                  ))}
                 </div>
-              )}
-            </>
-          )}
-        </div>
+              </FadeContent>
+            )}
+          </CustomerContainer>
+        </section>
       </main>
 
+      {/* Destination Experience Choice Modal (Ready-Made vs Customize My Tour) */}
+      {choiceGroup && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="destination-choice-title"
+          data-testid="destination-choice-modal"
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#071D33]/65 backdrop-blur-sm p-0 sm:p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setChoiceGroup(null);
+          }}
+        >
+          <div className="w-full sm:max-w-2xl rounded-t-3xl sm:rounded-3xl bg-white border border-[#E2E8F0] shadow-2xl overflow-hidden max-h-[90vh] overflow-y-auto">
+            <div className="relative h-40 sm:h-48 w-full overflow-hidden bg-[#102A43]">
+              <SafeTourImage
+                src={choiceGroup.heroImage}
+                alt={choiceGroup.title}
+                className="h-full w-full object-cover opacity-85"
+              />
+              <div className="absolute inset-0 bg-gradient-to-t from-[#071D33]/85 via-[#071D33]/35 to-transparent" />
+              <button
+                type="button"
+                aria-label="Close destination options"
+                onClick={() => setChoiceGroup(null)}
+                className="absolute top-3 right-3 min-w-[44px] min-h-[44px] rounded-full bg-white/90 text-[#102A43] inline-flex items-center justify-center shadow"
+              >
+                <X className="w-5 h-5" />
+              </button>
+              <div className="absolute bottom-4 left-5 right-5">
+                <p className="text-xs font-semibold text-[#FFC928] flex items-center gap-1">
+                  <MapPin className="w-3.5 h-3.5" />
+                  From {choiceGroup.departureCity} • Private Vehicle
+                </p>
+                <h2
+                  id="destination-choice-title"
+                  className="rp-heading text-xl sm:text-2xl font-bold text-white mt-0.5"
+                >
+                  How would you like to explore {choiceGroup.title}?
+                </h2>
+              </div>
+            </div>
+
+            <div className="p-5 sm:p-6 grid grid-cols-1 sm:grid-cols-2 gap-4">
+              {choiceGroup.fixedVariant && (
+                <div className="rounded-2xl border border-[#E2E8F0] bg-[#F3F8FC]/60 p-5 flex flex-col justify-between space-y-4">
+                  <div className="space-y-2">
+                    <div className="w-10 h-10 rounded-xl bg-white border border-[#E2E8F0] flex items-center justify-center">
+                      <Route className="w-5 h-5 text-[#102A43]" />
+                    </div>
+                    <h3 className="rp-heading text-lg font-bold text-[#102A43]">
+                      Ready-Made Tour
+                    </h3>
+                    <p className="text-sm text-[#475569]">
+                      Follow our planned sightseeing itinerary and enjoy a
+                      hassle-free journey.
+                    </p>
+                    <ul className="space-y-1.5 text-xs text-[#334155] pt-1">
+                      <li>• Pre-planned sightseeing</li>
+                      <li>• Defined tour duration</li>
+                      <li>• Available vehicle options</li>
+                    </ul>
+                  </div>
+                  <Link
+                    to={`/local-tours/${choiceGroup.fixedVariant.slug}`}
+                    data-testid="choice-ready-made"
+                    className="w-full min-h-[48px] inline-flex items-center justify-center gap-2 rounded-xl border border-[#102A43] bg-white hover:bg-[#F3F8FC] text-[#102A43] font-semibold text-sm transition-colors"
+                  >
+                    View Planned Tour
+                    <ArrowRight className="w-4 h-4" />
+                  </Link>
+                </div>
+              )}
+
+              {choiceGroup.customVariant && (
+                <div className="rounded-2xl border-2 border-[#FFC928] bg-[#FFF8DD]/40 p-5 flex flex-col justify-between space-y-4">
+                  <div className="space-y-2">
+                    <div className="w-10 h-10 rounded-xl bg-[#FFC928] flex items-center justify-center">
+                      <Sparkles className="w-5 h-5 text-[#102A43]" />
+                    </div>
+                    <h3 className="rp-heading text-lg font-bold text-[#102A43]">
+                      Customize My Tour
+                    </h3>
+                    <p className="text-sm text-[#475569]">
+                      Choose your favourite places and create a journey that
+                      suits your schedule.
+                    </p>
+                    <ul className="space-y-1.5 text-xs text-[#334155] pt-1">
+                      <li>• Choose your own attractions</li>
+                      <li>• Select your pickup location</li>
+                      <li>• Receive a personalised itinerary</li>
+                    </ul>
+                  </div>
+                  <Link
+                    to={`/local-tours/${choiceGroup.customVariant.slug}/configure`}
+                    data-testid="choice-customize"
+                    className="w-full min-h-[48px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#FFC928] hover:bg-[#F5B800] text-[#102A43] font-semibold text-sm transition-colors"
+                  >
+                    Build My Tour
+                    <ArrowRight className="w-4 h-4" />
+                  </Link>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
       <Footer />
+      <FloatingWhatsAppButton />
     </div>
   );
 }

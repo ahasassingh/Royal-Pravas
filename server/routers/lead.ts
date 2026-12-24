@@ -4,6 +4,7 @@ import * as schema from "../../db/schema.js";
 import { createRouter, publicQuery, adminQuery } from "../middleware.js";
 import { getDb } from "../queries/connection.js";
 import { notifier } from "../lib/notifier.js";
+import { checkPublicRateLimit } from "../lib/public-rate-limit.js";
 import { TRPCError } from "@trpc/server";
 import {
   createLeadInputSchema,
@@ -204,6 +205,91 @@ export const leadRouter = createRouter({
       }
 
       return { id: createdId, deduplicated: false };
+    }),
+
+  submitQuickEnquiry: publicQuery
+    .input(
+      z.object({
+        name: z.string().trim().min(2, "Please enter your full name.").max(160),
+        countryCode: z.string().trim().min(1).max(10).default("+91"),
+        phone: z
+          .string()
+          .trim()
+          .regex(/^\d{7,15}$/, "Please enter a valid phone or WhatsApp number."),
+        destination: z.string().trim().max(255).optional(),
+        idempotencyKey: z.string().trim().max(120).optional(),
+      }),
+    )
+    .mutation(async ({ input, ctx }) => {
+      const rl = await checkPublicRateLimit({
+        namespace: "lt_submit",
+        req: ctx.req,
+        limit: 15,
+      });
+      if (!rl.allowed) {
+        throw new TRPCError({
+          code: "TOO_MANY_REQUESTS",
+          message: `Too many requests. Please wait ${rl.retryAfterSeconds}s and try again.`,
+        });
+      }
+
+      const db = getDb();
+      const idempotencyKey = sanitizeText(input.idempotencyKey);
+      if (idempotencyKey) {
+        const existing = await db
+          .select({ id: schema.leads.id })
+          .from(schema.leads)
+          .where(eq(schema.leads.idempotencyKey, idempotencyKey))
+          .limit(1);
+        if (existing[0]) {
+          return { id: existing[0].id, deduplicated: true };
+        }
+      }
+
+      const cleanName = sanitizeText(input.name);
+      const cleanCountryCode = sanitizeText(input.countryCode) || "+91";
+      const cleanPhone = sanitizeText(input.phone);
+      const cleanDestination =
+        sanitizeText(input.destination) || "General Trip Enquiry";
+
+      const [created] = await db
+        .insert(schema.leads)
+        .values({
+          name: cleanName,
+          countryCode: cleanCountryCode,
+          phone: cleanPhone,
+          email: "",
+          destination: cleanDestination,
+          openToSuggestions: !input.destination?.trim(),
+          travelDates: null,
+          adults: 2,
+          children: 0,
+          seniorCitizens: 0,
+          enquirySource: "quick_enquiry",
+          idempotencyKey: idempotencyKey || null,
+          status: "new",
+        })
+        .returning({ id: schema.leads.id });
+
+      try {
+        await notifier.notifyAdminNewLead({
+          name: cleanName,
+          email: "",
+          countryCode: cleanCountryCode,
+          phone: cleanPhone,
+          departureCity: null,
+          destination: cleanDestination,
+          travelDates: null,
+          travellersSummary: "Callback requested",
+          tripType: "Quick Callback Enquiry",
+          budget: null,
+          enquirySource: "quick_enquiry",
+        });
+      } catch (notifyErr) {
+        console.error("Failed to send admin quick enquiry notification:", notifyErr);
+      }
+
+      return { id: created?.id ?? 1, deduplicated: false };
     }),
 
   list: adminQuery.query(async ({ ctx }) => {

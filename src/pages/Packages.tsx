@@ -11,7 +11,7 @@ import {
 } from 'lucide-react';
 
 export default function Packages() {
-  const { data: packages, isLoading } = trpc.package.list.useQuery();
+  const { data: packages, isLoading } = trpc.package.listUpcoming.useQuery();
 
   return (
     <div className="min-h-screen" style={{ backgroundColor: '#001233' }}>
@@ -28,8 +28,7 @@ export default function Packages() {
               Explore Our Packages
             </h1>
             <p className="font-body text-[#CED0CE] text-lg max-w-2xl mx-auto">
-              Handcrafted fixed departure tours to the world's most extraordinary destinations. 
-              Reserve your seat with a small confirmation fee.
+              Handcrafted holiday packages across India. Enquire for upcoming dates and personalised itineraries.
             </p>
           </div>
 
@@ -37,9 +36,23 @@ export default function Packages() {
             <div className="flex items-center justify-center py-20">
               <Loader2 className="w-8 h-8 text-[#FFD60A] animate-spin" />
             </div>
+          ) : !packages || packages.length === 0 ? (
+            <div className="max-w-xl mx-auto text-center bg-[#2B2D42]/40 border border-[#F7FFF7]/15 rounded-2xl p-8 space-y-4">
+              <Calendar className="w-10 h-10 text-[#FFD60A] mx-auto" />
+              <p className="font-body text-[#F7FFF7] text-base font-medium">
+                No upcoming departures are currently available. Contact us to plan your preferred dates.
+              </p>
+              <Link
+                to="/contact"
+                className="inline-flex items-center gap-2 bg-[#FFD60A] text-[#001233] px-6 py-3 rounded-xl font-body font-bold text-sm hover:bg-[#F5B800] transition-colors"
+              >
+                Enquire About Future Dates
+                <ArrowRight className="w-4 h-4" />
+              </Link>
+            </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-              {packages?.map((pkg: any) => (
+              {packages?.map((pkg) => (
                 <Link
                   key={pkg.id}
                   to={`/packages/${pkg.id}`}

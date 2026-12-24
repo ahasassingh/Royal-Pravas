@@ -33,6 +33,29 @@
     --silver: #CED0CE;
     --dark-slate: #2B2D42;
     --navy-glass: rgba(0, 18, 51, 0.6);
+
+    /* Royal Pravas Customer Light-First Design System */
+    --rp-navy: #102A43;
+    --rp-deep-navy: #071D33;
+    --rp-gold: #FFC928;
+    --rp-gold-hover: #F5B800;
+    --rp-gold-soft: #FFF8DD;
+    --rp-bg: #FFFFFF;
+    --rp-bg-secondary: #F3F8FC;
+    --rp-card: #FFFFFF;
+    --rp-text: #102A43;
+    --rp-text-body: #334155;
+    --rp-text-secondary: #475569;
+    --rp-text-muted: #64748B;
+    --rp-border: #E2E8F0;
+    --rp-success: #047857;
+    --rp-success-bg: #ECFDF5;
+    --rp-warning: #92400E;
+    --rp-warning-bg: #FFFBEB;
+    --rp-error: #B91C1C;
+    --rp-error-bg: #FEF2F2;
+    --rp-info: #1D4ED8;
+    --rp-info-bg: #EFF6FF;
   }
 
   .dark {
@@ -80,6 +103,26 @@
   }
   .font-body {
     font-family: 'Manrope', sans-serif;
+  }
+  .rp-customer {
+    background-color: var(--rp-bg);
+    color: var(--rp-text-body);
+    font-family: 'Inter', system-ui, -apple-system, sans-serif;
+    line-height: 1.6;
+  }
+  .rp-heading {
+    font-family: 'Plus Jakarta Sans', 'Inter', system-ui, sans-serif;
+    color: var(--rp-navy);
+    letter-spacing: -0.02em;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rp-animate,
+  .rp-animate * {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
   }
 }
 

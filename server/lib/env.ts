@@ -46,6 +46,10 @@ export function isLocalTourCustomerPricingEnabled(): boolean {
   return process.env.LOCAL_TOUR_CUSTOMER_PRICING_ENABLED?.trim().toLowerCase() === "true";
 }
 
+export function isEnquiryOnlyModeEnabled(): boolean {
+  return process.env.ROYAL_PRAVAS_ONLINE_PAYMENTS_ENABLED?.trim().toLowerCase() !== "true";
+}
+
 export function getOrsApiKey(): string {
   return process.env.ORS_API_KEY?.trim() || "";
 }

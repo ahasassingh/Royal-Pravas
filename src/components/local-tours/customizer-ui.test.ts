@@ -66,22 +66,20 @@ const sampleAttractions: PublicPackageAttractionItem[] = [
 ];
 
 describe("Phase LT-C3 Customer UI Components", () => {
-  it("renders AttractionSelector with search, filters, mandatory badges, and closure details", () => {
+  it("renders AttractionSelector with search, filters, selected state, and closure details", () => {
     const html = renderToStaticMarkup(
       React.createElement(AttractionSelector, {
         attractions: sampleAttractions,
         selectedIds: [1],
-        mustVisitIds: [1],
         onToggleSelect: () => undefined,
-        onToggleMustVisit: () => undefined,
       }),
     );
 
     expect(html).toContain("Gateway of India");
     expect(html).toContain("Elephanta Caves");
-    expect(html).toContain("Included");
-    expect(html).toContain("Closed: monday");
-    expect(html).toContain("Wheelchair accessible");
+    expect(html).toContain("Selected only (1)");
+    expect(html).toContain("View Details");
+    expect(html).toContain("Colaba");
   });
 
   it("renders CustomItineraryPreview with multi-day conversion, accommodation preview, and pricing safety notice", () => {
@@ -151,22 +149,17 @@ describe("Phase LT-C3 Customer UI Components", () => {
     const html = renderToStaticMarkup(
       React.createElement(CustomItineraryPreview, {
         result: mockResult,
-        confirmation: null,
         preferredHotelCategory: "3-Star Hotel",
         roomsRequested: 1,
         onHotelCategoryChange: () => undefined,
         onRoomsChange: () => undefined,
-        onConfirmDuration: () => undefined,
-        onApplyRemovalSuggestion: () => undefined,
-        onReviseAttractions: () => undefined,
       }),
     );
 
-    expect(html).toContain("2 Days / 1 Night(s) Recommended");
-    expect(html).toContain("Continue with 2-Day Tour");
-    expect(html).toContain("Overnight Accommodation Required (1 Night(s))");
-    expect(html).toContain("Remove Elephanta Caves");
-    expect(html).toContain("Quotation Pending");
+    expect(html).toContain("Day-Wise Schedule");
+    expect(html).toContain("Overnight Stay (1 Night)");
+    expect(html).toContain("Preferred Hotel Category");
+    expect(html).toContain("Day 1: Colaba");
     expect(html).not.toContain("Confirm &amp; Submit Enquiry");
   });
 });

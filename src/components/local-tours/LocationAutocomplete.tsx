@@ -536,34 +536,34 @@ export default function LocationAutocomplete({
       <div className="flex items-center justify-between gap-2">
         <label
           htmlFor={inputId}
-          className="block text-[#CED0CE] text-xs font-medium"
+          className="block text-[#102A43] text-sm font-semibold"
         >
           {label}
         </label>
         {confirmedCoords ? (
           <span
             data-testid={`${testIdPrefix}-status-confirmed`}
-            className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-300"
+            className="inline-flex items-center gap-1 text-xs font-semibold text-[#047857]"
           >
-            <CheckCircle2 className="w-3 h-3" />
+            <CheckCircle2 className="w-3.5 h-3.5" />
             {resolvedLocation?.source === "browser_geolocation" &&
             gpsAccuracyMetres != null
               ? `GPS pinned (±${gpsAccuracyMetres}m)`
-              : "Location pinned"}
+              : "Location selected"}
           </span>
         ) : (
           <span
             data-testid={`${testIdPrefix}-status-unconfirmed`}
-            className="inline-flex items-center gap-1 text-[10px] text-amber-300/90"
+            className="inline-flex items-center gap-1 text-xs text-[#92400E]"
           >
-            <Compass className="w-3 h-3" />
-            Select suggestion or pin location
+            <Compass className="w-3.5 h-3.5" />
+            Select suggestion or pin on map
           </span>
         )}
       </div>
 
       <div className="relative">
-        <MapPin className="w-3.5 h-3.5 text-[#FFD60A] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+        <MapPin className="w-4 h-4 text-[#102A43] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
         <input
           id={inputId}
           type="text"
@@ -580,10 +580,10 @@ export default function LocationAutocomplete({
           }}
           placeholder={placeholder}
           data-testid={`${testIdPrefix}-input`}
-          className="w-full bg-[#001233] border border-white/15 rounded-xl pl-8 pr-8 py-2 text-xs text-[#F7FFF7] placeholder:text-[#CED0CE]/50 focus:outline-none focus:border-[#FFD60A]/60 disabled:opacity-60"
+          className="w-full min-h-[46px] bg-white border border-[#CBD5E1] rounded-xl pl-10 pr-10 py-2.5 text-base text-[#102A43] placeholder:text-[#94A3B8] focus:outline-none focus:ring-2 focus:ring-[#102A43] disabled:opacity-60"
         />
         {isSearching ? (
-          <Loader2 className="w-3.5 h-3.5 text-[#FFD60A] animate-spin absolute right-3 top-1/2 -translate-y-1/2" />
+          <Loader2 className="w-4 h-4 text-[#102A43] animate-spin absolute right-3.5 top-1/2 -translate-y-1/2" />
         ) : (
           textValue.length > 0 &&
           !disabled && (
@@ -598,9 +598,9 @@ export default function LocationAutocomplete({
                 setIsOpen(false);
                 setErrorMessage(null);
               }}
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#CED0CE]/70 hover:text-[#F7FFF7]"
+              className="absolute right-3 top-1/2 -translate-y-1/2 text-[#64748B] hover:text-[#102A43]"
             >
-              <X className="w-3.5 h-3.5" />
+              <X className="w-4 h-4" />
             </button>
           )
         )}
@@ -610,7 +610,7 @@ export default function LocationAutocomplete({
             id={listboxId}
             role="listbox"
             data-testid={`${testIdPrefix}-suggestions`}
-            className="absolute z-40 left-0 right-0 mt-1 bg-[#001233] border border-[#FFD60A]/40 rounded-xl shadow-2xl overflow-hidden max-h-60 overflow-y-auto"
+            className="absolute z-40 left-0 right-0 mt-1.5 bg-white border border-[#CBD5E1] rounded-xl shadow-xl overflow-hidden max-h-60 overflow-y-auto"
           >
             {suggestions.map((s, idx) => (
               <button
@@ -620,21 +620,21 @@ export default function LocationAutocomplete({
                 aria-selected={idx === activeIndex}
                 data-testid={`${testIdPrefix}-suggestion-${idx}`}
                 onClick={() => handleSelectSuggestion(s)}
-                className={`w-full text-left px-3 py-2 text-xs border-b border-white/5 last:border-b-0 transition-colors ${
+                className={`w-full text-left px-3.5 py-2.5 text-sm border-b border-[#F1F5F9] last:border-b-0 transition-colors ${
                   idx === activeIndex
-                    ? "bg-[#FFD60A]/20 text-[#FFD60A]"
-                    : "text-[#F7FFF7] hover:bg-white/5"
+                    ? "bg-[#FFF8DD] text-[#102A43]"
+                    : "text-[#102A43] hover:bg-[#F3F8FC]"
                 }`}
               >
                 <p className="font-medium truncate">{s.label}</p>
                 {s.formattedAddress && s.formattedAddress !== s.label && (
-                  <p className="text-[10px] text-[#CED0CE]/75 truncate">
+                  <p className="text-xs text-[#64748B] truncate">
                     {s.formattedAddress}
                   </p>
                 )}
               </button>
             ))}
-            <div className="px-3 py-1.5 bg-black/30 text-[10px] text-[#CED0CE]/70 border-t border-white/10">
+            <div className="px-3.5 py-1.5 bg-[#F3F8FC] text-[11px] text-[#64748B] border-t border-[#E2E8F0]">
               Address search by OpenStreetMap / OpenRouteService (HeiGIT)
             </div>
           </div>
@@ -642,40 +642,40 @@ export default function LocationAutocomplete({
       </div>
 
       {!disabled && (
-        <div className="flex flex-wrap items-center gap-2 pt-0.5">
+        <div className="flex flex-wrap items-center gap-2 pt-1">
           <button
             type="button"
             disabled={isLocating}
             data-testid={`${testIdPrefix}-use-current`}
             onClick={handleUseCurrentLocation}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#FFD60A]/15 hover:bg-[#FFD60A]/25 border border-[#FFD60A]/40 text-[11px] font-semibold text-[#FFD60A] disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 py-1.5 rounded-xl bg-[#F3F8FC] hover:bg-[#FFF8DD] border border-[#CBD5E1] text-xs font-semibold text-[#102A43] disabled:opacity-50 transition-colors"
           >
             {isLocating ? (
-              <Loader2 className="w-3.5 h-3.5 animate-spin text-[#FFD60A]" />
+              <Loader2 className="w-3.5 h-3.5 animate-spin text-[#102A43]" />
             ) : (
-              <Crosshair className="w-3.5 h-3.5 text-[#FFD60A]" />
+              <Crosshair className="w-3.5 h-3.5 text-[#102A43]" />
             )}
-            Use My Current Location
+            Use Current Location
           </button>
 
           <button
             type="button"
             data-testid={`${testIdPrefix}-map-toggle`}
             onClick={() => setShowMapPicker(true)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 border border-white/15 text-[11px] font-medium text-[#F7FFF7]"
+            className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 py-1.5 rounded-xl bg-[#FFF8DD] hover:bg-[#FFC928] border border-[#FFC928] text-xs font-semibold text-[#102A43] transition-colors"
           >
-            <MapIcon className="w-3.5 h-3.5 text-[#FFD60A]" />
-            Select Location on Map
+            <MapIcon className="w-3.5 h-3.5 text-[#102A43]" />
+            Choose on Map
           </button>
 
           <button
             type="button"
             data-testid={`${testIdPrefix}-manual-toggle`}
             onClick={() => setShowManualFallback((prev) => !prev)}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-[11px] text-[#CED0CE]"
+            className="inline-flex items-center gap-1.5 min-h-[40px] px-3 py-1.5 rounded-xl bg-white hover:bg-[#F3F8FC] border border-[#E2E8F0] text-xs font-medium text-[#475569] transition-colors"
           >
-            <Edit3 className="w-3 h-3 text-[#FFD60A]" />
-            {showManualFallback ? "Hide Manual Address" : "Enter Address Manually"}
+            <Edit3 className="w-3.5 h-3.5 text-[#102A43]" />
+            {showManualFallback ? "Hide manual address" : "Enter address manually"}
           </button>
         </div>
       )}
@@ -712,19 +712,19 @@ export default function LocationAutocomplete({
       {showManualFallback && !disabled && (
         <div
           data-testid={`${testIdPrefix}-manual-panel`}
-          className="bg-[#001233]/80 border border-white/15 rounded-xl p-3 space-y-2.5 text-xs"
+          className="bg-[#F3F8FC] border border-[#E2E8F0] rounded-xl p-4 space-y-3 text-sm"
         >
-          <p className="text-[11px] font-semibold text-[#FFD60A]">
+          <p className="text-xs font-semibold text-[#102A43]">
             Manual Address Details
           </p>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <input
               type="text"
               value={manualStreet}
               onChange={(e) => setManualStreet(e.target.value)}
               placeholder="House / Building / Street"
               data-testid={`${testIdPrefix}-manual-street`}
-              className="w-full bg-[#001233] border border-white/15 rounded-lg px-2.5 py-1.5 text-xs text-[#F7FFF7]"
+              className="w-full min-h-[42px] bg-white border border-[#CBD5E1] rounded-lg px-3 py-2 text-sm text-[#102A43]"
             />
             <input
               type="text"
@@ -732,7 +732,7 @@ export default function LocationAutocomplete({
               onChange={(e) => setManualLandmark(e.target.value)}
               placeholder="Nearby Landmark"
               data-testid={`${testIdPrefix}-manual-landmark`}
-              className="w-full bg-[#001233] border border-white/15 rounded-lg px-2.5 py-1.5 text-xs text-[#F7FFF7]"
+              className="w-full min-h-[42px] bg-white border border-[#CBD5E1] rounded-lg px-3 py-2 text-sm text-[#102A43]"
             />
             <input
               type="text"
@@ -740,7 +740,7 @@ export default function LocationAutocomplete({
               onChange={(e) => setManualLocality(e.target.value)}
               placeholder="Locality / Area (e.g. Kothrud)"
               data-testid={`${testIdPrefix}-manual-locality`}
-              className="w-full bg-[#001233] border border-white/15 rounded-lg px-2.5 py-1.5 text-xs text-[#F7FFF7]"
+              className="w-full min-h-[42px] bg-white border border-[#CBD5E1] rounded-lg px-3 py-2 text-sm text-[#102A43]"
             />
             <div className="grid grid-cols-2 gap-2">
               <input
@@ -749,7 +749,7 @@ export default function LocationAutocomplete({
                 onChange={(e) => setManualCity(e.target.value)}
                 placeholder="City"
                 data-testid={`${testIdPrefix}-manual-city`}
-                className="w-full bg-[#001233] border border-white/15 rounded-lg px-2.5 py-1.5 text-xs text-[#F7FFF7]"
+                className="w-full min-h-[42px] bg-white border border-[#CBD5E1] rounded-lg px-3 py-2 text-sm text-[#102A43]"
               />
               <input
                 type="text"
@@ -757,7 +757,7 @@ export default function LocationAutocomplete({
                 onChange={(e) => setManualPostalCode(e.target.value)}
                 placeholder="PIN Code"
                 data-testid={`${testIdPrefix}-manual-pin`}
-                className="w-full bg-[#001233] border border-white/15 rounded-lg px-2.5 py-1.5 text-xs text-[#F7FFF7]"
+                className="w-full min-h-[42px] bg-white border border-[#CBD5E1] rounded-lg px-3 py-2 text-sm text-[#102A43]"
               />
             </div>
           </div>
@@ -765,7 +765,7 @@ export default function LocationAutocomplete({
             <button
               type="button"
               onClick={() => setShowManualFallback(false)}
-              className="px-2.5 py-1 rounded-lg text-[11px] text-[#CED0CE] hover:text-[#F7FFF7]"
+              className="px-3 py-1.5 rounded-lg text-xs font-medium text-[#475569] hover:text-[#102A43]"
             >
               Cancel
             </button>
@@ -774,10 +774,10 @@ export default function LocationAutocomplete({
               disabled={isResolvingManual}
               data-testid={`${testIdPrefix}-manual-apply`}
               onClick={() => void handleResolveManualAddress()}
-              className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-[#FFD60A] text-[#001233] font-semibold text-[11px] disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#FFC928] hover:bg-[#F5B800] text-[#102A43] font-semibold text-xs disabled:opacity-50"
             >
               {isResolvingManual && (
-                <Loader2 className="w-3 h-3 animate-spin" />
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
               )}
               Use This Address
             </button>
@@ -789,7 +789,7 @@ export default function LocationAutocomplete({
         <p
           role="alert"
           data-testid={`${testIdPrefix}-error`}
-          className="text-[11px] text-amber-300"
+          className="text-xs font-medium text-[#92400E] bg-[#FFFBEB] border border-[#FDE68A] rounded-xl px-3 py-2"
         >
           {errorMessage}
         </p>

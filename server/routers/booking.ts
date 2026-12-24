@@ -5,6 +5,8 @@ import { createRouter, publicQuery, adminQuery } from "../middleware.js";
 import { getDb } from "../queries/connection.js";
 import { notifier } from "../lib/notifier.js";
 import { TRPCError } from "@trpc/server";
+import { isDepartureExpiredIndia } from "../../contracts/package-trust.js";
+import { isEnquiryOnlyModeEnabled } from "../lib/env.js";
 
 export const bookingRouter = createRouter({
   create: publicQuery
@@ -17,8 +19,37 @@ export const bookingRouter = createRouter({
         travelers: z.number().default(1),
       })
     )
-    .mutation(async ({ input }: { input: Record<string, unknown> }) => {
+    .mutation(async ({ input }) => {
+      if (isEnquiryOnlyModeEnabled()) {
+        throw new TRPCError({
+          code: "PRECONDITION_FAILED",
+          message:
+            "Online seat reservations are currently disabled. Please submit a trip enquiry and our team will assist you.",
+        });
+      }
       const db = getDb();
+      const [pkg] = await db
+        .select({
+          id: schema.packages.id,
+          departureDate: schema.packages.departureDate,
+          isActive: schema.packages.isActive,
+        })
+        .from(schema.packages)
+        .where(eq(schema.packages.id, input.packageId))
+        .limit(1);
+      if (!pkg || !pkg.isActive) {
+        throw new TRPCError({
+          code: "NOT_FOUND",
+          message: "Package not found.",
+        });
+      }
+      if (isDepartureExpiredIndia(pkg.departureDate)) {
+        throw new TRPCError({
+          code: "BAD_REQUEST",
+          message:
+            "This departure date has already passed. Please enquire about future dates.",
+        });
+      }
       const insertData = {
         ...input,
         paymentStatus: "pending",

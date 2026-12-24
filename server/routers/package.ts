@@ -4,11 +4,38 @@ import * as schema from "../../db/schema.js";
 import { createRouter, publicQuery, adminQuery } from "../middleware.js";
 import { getDb } from "../queries/connection.js";
 import { TRPCError } from "@trpc/server";
+import { isDepartureExpiredIndia } from "../../contracts/package-trust.js";
+import { isEnquiryOnlyModeEnabled } from "../lib/env.js";
 
 export const packageRouter = createRouter({
   list: publicQuery.query(async () => {
     const db = getDb();
-    return db.select().from(schema.packages).where(eq(schema.packages.isActive, true));
+    const rows = await db
+      .select()
+      .from(schema.packages)
+      .where(eq(schema.packages.isActive, true));
+    const enquiryOnlyMode = isEnquiryOnlyModeEnabled();
+    return rows.map((row) => ({
+      ...row,
+      isDepartureExpired: isDepartureExpiredIndia(row.departureDate),
+      enquiryOnlyMode,
+    }));
+  }),
+
+  listUpcoming: publicQuery.query(async () => {
+    const db = getDb();
+    const rows = await db
+      .select()
+      .from(schema.packages)
+      .where(eq(schema.packages.isActive, true));
+    const enquiryOnlyMode = isEnquiryOnlyModeEnabled();
+    return rows
+      .filter((row) => !isDepartureExpiredIndia(row.departureDate))
+      .map((row) => ({
+        ...row,
+        isDepartureExpired: false,
+        enquiryOnlyMode,
+      }));
   }),
 
   getById: publicQuery
@@ -20,7 +47,13 @@ export const packageRouter = createRouter({
         .from(schema.packages)
         .where(eq(schema.packages.id, input.id))
         .limit(1);
-      return results[0] ?? null;
+      const row = results[0];
+      if (!row) return null;
+      return {
+        ...row,
+        isDepartureExpired: isDepartureExpiredIndia(row.departureDate),
+        enquiryOnlyMode: isEnquiryOnlyModeEnabled(),
+      };
     }),
 
   create: adminQuery

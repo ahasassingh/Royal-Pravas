@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import Navigation from "@/components/Navigation";
 import Footer from "@/sections/Footer";
+import FloatingWhatsAppButton from "@/components/customer/FloatingWhatsAppButton";
 import { computeTripDurationLabel } from "@/lib/uploadImage";
 import { trpc } from "@/providers/trpc";
 import CustomLocalTourConfigurator from "@/components/local-tours/CustomLocalTourConfigurator";
@@ -259,11 +260,8 @@ export default function LocalTourConfigure() {
 
   if (pkgLoading) {
     return (
-      <div
-        className="min-h-screen flex items-center justify-center"
-        style={{ backgroundColor: "#001233" }}
-      >
-        <Loader2 className="w-8 h-8 text-[#FFD60A] animate-spin" />
+      <div className="rp-customer min-h-screen flex items-center justify-center bg-[#F3F8FC]">
+        <Loader2 className="w-8 h-8 text-[#102A43] animate-spin" />
       </div>
     );
   }
@@ -275,23 +273,20 @@ export default function LocalTourConfigure() {
       );
     }
     return (
-      <div
-        className="min-h-screen flex flex-col"
-        style={{ backgroundColor: "#001233" }}
-      >
+      <div className="rp-customer min-h-screen flex flex-col bg-[#F3F8FC]">
         <Navigation />
-        <div className="flex-1 flex items-center justify-center px-6 pt-24 pb-20">
-          <div className="max-w-md text-center space-y-4 bg-[#2B2D42]/30 border border-[#F7FFF7]/10 rounded-2xl p-8">
-            <h1 className="font-display font-bold text-[#F7FFF7] text-2xl">
+        <div className="flex-1 flex items-center justify-center px-6 pt-28 pb-20">
+          <div className="max-w-md text-center space-y-4 bg-white border border-[#E2E8F0] rounded-2xl p-8 shadow-sm">
+            <h1 className="rp-heading font-bold text-[#102A43] text-2xl">
               Package Unavailable
             </h1>
-            <p className="font-body text-sm text-[#CED0CE]">
+            <p className="text-sm text-[#475569]">
               {pkgError?.message ||
                 "This local tour package could not be loaded for configuration."}
             </p>
             <Link
               to="/local-tours"
-              className="inline-flex items-center gap-2 bg-[#FFD60A] text-[#001233] hover:bg-[#e6c109] font-body font-semibold text-sm px-5 py-2.5 rounded-xl"
+              className="inline-flex items-center gap-2 bg-[#FFC928] hover:bg-[#F5B800] text-[#102A43] font-semibold text-sm px-5 py-2.5 rounded-xl transition-colors"
             >
               <ArrowLeft className="w-4 h-4" />
               Back to Local Tours
@@ -299,16 +294,14 @@ export default function LocalTourConfigure() {
           </div>
         </div>
         <Footer />
+        <FloatingWhatsAppButton />
       </div>
     );
   }
 
   if (pkg.isCustomizable) {
     return (
-      <div
-        className="min-h-screen flex flex-col"
-        style={{ backgroundColor: "#001233" }}
-      >
+      <div className="rp-customer min-h-screen flex flex-col bg-[#F3F8FC]">
         <Navigation />
         <main className="flex-1">
           <CustomLocalTourConfigurator
@@ -329,6 +322,7 @@ export default function LocalTourConfigure() {
           />
         </main>
         <Footer />
+        <FloatingWhatsAppButton />
       </div>
     );
   }

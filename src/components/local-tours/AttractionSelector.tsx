@@ -1,26 +1,44 @@
-import { useMemo, useState } from "react";
-import { Check, Clock, MapPin, Search, ShieldCheck, Star } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import {
+  Check,
+  Clock,
+  Compass,
+  Info,
+  MapPin,
+  Search,
+  X,
+} from "lucide-react";
 import SafeTourImage from "@/pages/local-tours/SafeTourImage";
 import type { PublicPackageAttractionItem } from "../../../contracts/local-tour-customizer";
 
 interface AttractionSelectorProps {
   attractions: PublicPackageAttractionItem[];
   selectedIds: number[];
-  mustVisitIds: number[];
   onToggleSelect: (attractionId: number) => void;
-  onToggleMustVisit: (attractionId: number) => void;
+  onClearAll?: () => void;
 }
 
 export default function AttractionSelector({
   attractions,
   selectedIds,
-  mustVisitIds,
   onToggleSelect,
-  onToggleMustVisit,
+  onClearAll,
 }: AttractionSelectorProps) {
   const [search, setSearch] = useState("");
   const [zoneFilter, setZoneFilter] = useState("all");
   const [categoryFilter, setCategoryFilter] = useState("all");
+  const [selectedOnly, setSelectedOnly] = useState(false);
+  const [detailAttr, setDetailAttr] =
+    useState<PublicPackageAttractionItem | null>(null);
+
+  useEffect(() => {
+    if (!detailAttr) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setDetailAttr(null);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [detailAttr]);
 
   const zones = useMemo(
     () => Array.from(new Set(attractions.map((a) => a.zone))).sort(),
@@ -31,9 +49,12 @@ export default function AttractionSelector({
     [attractions],
   );
 
+  const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds]);
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return attractions.filter((a) => {
+      if (selectedOnly && !selectedSet.has(a.attractionId)) return false;
       if (zoneFilter !== "all" && a.zone !== zoneFilter) return false;
       if (categoryFilter !== "all" && a.category !== categoryFilter) {
         return false;
@@ -48,11 +69,18 @@ export default function AttractionSelector({
       }
       return true;
     });
-  }, [attractions, categoryFilter, search, zoneFilter]);
+  }, [
+    attractions,
+    categoryFilter,
+    search,
+    selectedOnly,
+    selectedSet,
+    zoneFilter,
+  ]);
 
   if (attractions.length === 0) {
     return (
-      <div className="bg-[#2B2D42]/30 border border-[#F7FFF7]/10 rounded-2xl p-6 text-center text-sm text-[#CED0CE]">
+      <div className="rounded-2xl border border-[#E2E8F0] bg-[#F3F8FC] p-6 text-center text-sm text-[#475569]">
         No active attractions are configured for this customizable package yet.
       </div>
     );
@@ -60,24 +88,24 @@ export default function AttractionSelector({
 
   return (
     <div className="space-y-4">
-      {/* Search & Filters */}
-      <div className="flex flex-col sm:flex-row gap-3">
+      {/* Search & Compact Filters */}
+      <div className="flex flex-col sm:flex-row gap-2.5">
         <div className="relative flex-1">
-          <Search className="w-4 h-4 text-[#CED0CE]/60 absolute left-3 top-1/2 -translate-y-1/2" />
+          <Search className="w-4 h-4 text-[#64748B] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             type="text"
             aria-label="Search attractions"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search attractions or areas..."
-            className="w-full bg-[#001233] border border-[#F7FFF7]/15 rounded-xl pl-9 pr-3 py-2 text-xs text-[#F7FFF7] focus:outline-none focus:border-[#FFD60A]"
+            placeholder="Search places or areas..."
+            className="w-full min-h-[44px] bg-white border border-[#CBD5E1] rounded-xl pl-10 pr-3 py-2 text-sm text-[#102A43] placeholder:text-[#94A3B8] focus:outline-none focus:ring-2 focus:ring-[#102A43]"
           />
         </div>
         <select
-          aria-label="Filter by geographical area"
+          aria-label="Filter by area"
           value={zoneFilter}
           onChange={(e) => setZoneFilter(e.target.value)}
-          className="bg-[#001233] border border-[#F7FFF7]/15 rounded-xl px-3 py-2 text-xs text-[#F7FFF7]"
+          className="min-h-[44px] bg-white border border-[#CBD5E1] rounded-xl px-3 py-2 text-sm text-[#102A43]"
         >
           <option value="all">All Areas</option>
           {zones.map((z) => (
@@ -90,7 +118,7 @@ export default function AttractionSelector({
           aria-label="Filter by category"
           value={categoryFilter}
           onChange={(e) => setCategoryFilter(e.target.value)}
-          className="bg-[#001233] border border-[#F7FFF7]/15 rounded-xl px-3 py-2 text-xs text-[#F7FFF7]"
+          className="min-h-[44px] bg-white border border-[#CBD5E1] rounded-xl px-3 py-2 text-sm text-[#102A43]"
         >
           <option value="all">All Categories</option>
           {categories.map((c) => (
@@ -101,141 +129,217 @@ export default function AttractionSelector({
         </select>
       </div>
 
-      {/* Attraction Cards */}
-      {filtered.length === 0 ? (
-        <p className="text-xs text-[#CED0CE] py-4 text-center">
-          No attractions match your current search or filter.
-        </p>
-      ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {filtered.map((attr) => {
-            const isSelected = selectedIds.includes(attr.attractionId);
-            const isMustVisit = mustVisitIds.includes(attr.attractionId);
-            const isMandatory = Boolean(
-              attr.selectionRules?.mustIncludeByDefault,
-            );
-            const hoursLabel =
-              attr.openingHoursMode === "fixed_hours" &&
-              attr.openingTime &&
-              attr.closingTime
-                ? `${attr.openingTime}–${attr.closingTime}`
-                : attr.openingHoursMode === "open_24_hours"
-                  ? "Open 24 hrs"
-                  : "Hours unverified";
+      {/* Selected Filter & Clear */}
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setSelectedOnly((p) => !p)}
+            className={`min-h-[36px] px-3 py-1 rounded-full font-semibold border transition-colors ${
+              selectedOnly
+                ? "bg-[#FFC928] text-[#102A43] border-[#FFC928]"
+                : "bg-[#F3F8FC] text-[#334155] border-[#E2E8F0]"
+            }`}
+          >
+            Selected only ({selectedIds.length})
+          </button>
+          {selectedIds.length > 0 && onClearAll && (
+            <button
+              type="button"
+              onClick={onClearAll}
+              className="min-h-[36px] px-2.5 py-1 text-xs font-semibold text-[#B91C1C] hover:underline"
+            >
+              Clear selection
+            </button>
+          )}
+        </div>
+        <span className="text-[#64748B]">
+          Showing {filtered.length} of {attractions.length} places
+        </span>
+      </div>
 
-            return (
-              <div
-                key={attr.attractionId}
-                className={`rounded-2xl border overflow-hidden transition-colors flex flex-col ${
-                  isSelected
-                    ? "bg-[#FFD60A]/10 border-[#FFD60A]/60"
-                    : "bg-[#2B2D42]/30 border-[#F7FFF7]/10 hover:border-[#F7FFF7]/25"
-                }`}
-              >
-                <div className="relative h-36 bg-[#001233] overflow-hidden">
+      {/* Photography-First Attraction Cards */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        {filtered.map((attr) => {
+          const isSelected = selectedSet.has(attr.attractionId);
+          const firstImage = attr.images[0] || null;
+          return (
+            <div
+              key={attr.attractionId}
+              data-testid={`attraction-card-${attr.attractionId}`}
+              className={`group rounded-2xl border-2 overflow-hidden bg-white transition-all duration-200 flex flex-col justify-between ${
+                isSelected
+                  ? "border-[#FFC928] bg-[#FFF8DD]/25 shadow-md"
+                  : "border-[#E2E8F0] hover:border-[#CBD5E1] shadow-sm"
+              }`}
+            >
+              {/* Top Image + Top-Right Checkbox */}
+              <div className="relative aspect-[16/10] w-full overflow-hidden bg-[#F3F8FC]">
+                {firstImage ? (
                   <SafeTourImage
-                    src={attr.images[0] ?? null}
+                    src={firstImage}
                     alt={attr.name}
-                    className="w-full h-full object-cover"
+                    loading="lazy"
+                    className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
                   />
-                  <span className="absolute top-2 left-2 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#001233]/85 text-[#FFD60A] border border-[#FFD60A]/30">
-                    {attr.zone}
-                  </span>
-                  <div
-                    className="absolute top-1 right-1 z-10 flex items-center gap-1.5"
-                    onClick={(e) => e.stopPropagation()}
-                  >
-                    {isMandatory && (
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#FFD60A] text-[#001233]">
-                        Included
+                ) : (
+                  <div className="w-full h-full flex flex-col items-center justify-center text-[#64748B] bg-[#F3F8FC]">
+                    <Compass className="w-8 h-8 text-[#102A43]/40 mb-1" />
+                    <span className="text-xs font-medium">{attr.zone}</span>
+                  </div>
+                )}
+
+                <button
+                  type="button"
+                  role="checkbox"
+                  aria-checked={isSelected}
+                  aria-label={`${isSelected ? "Deselect" : "Select"} ${attr.name}`}
+                  data-testid={`attraction-toggle-${attr.attractionId}`}
+                  onClick={() => onToggleSelect(attr.attractionId)}
+                  className={`absolute top-3 right-3 min-w-[44px] min-h-[44px] rounded-xl border-2 flex items-center justify-center shadow-md transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#102A43] ${
+                    isSelected
+                      ? "bg-[#FFC928] border-[#102A43] text-[#102A43]"
+                      : "bg-white/95 border-[#CBD5E1] text-transparent hover:border-[#102A43]"
+                  }`}
+                >
+                  <Check className="w-5 h-5 stroke-[3]" />
+                </button>
+              </div>
+
+              <div className="p-4 flex-1 flex flex-col justify-between space-y-3">
+                <div>
+                  <div className="flex items-start justify-between gap-2">
+                    <h3 className="rp-heading font-bold text-base text-[#102A43]">
+                      {attr.name}
+                    </h3>
+                    {attr.isDefaultSelected && (
+                      <span className="shrink-0 text-[11px] font-semibold px-2 py-0.5 rounded-full bg-[#FFF8DD] text-[#102A43] border border-[#FFC928]/40">
+                        Recommended
                       </span>
                     )}
-                    <label
-                      className={`relative min-w-[44px] min-h-[44px] flex items-center justify-center ${
-                        isMandatory ? "cursor-default" : "cursor-pointer"
-                      }`}
-                    >
-                      <input
-                        type="checkbox"
-                        checked={isSelected}
-                        disabled={isMandatory}
-                        aria-label={
-                          isMandatory
-                            ? `${attr.name} (Required stop)`
-                            : `Select ${attr.name}`
-                        }
-                        onChange={() => onToggleSelect(attr.attractionId)}
-                        className={`peer absolute inset-0 w-full h-full opacity-0 z-20 ${
-                          isMandatory ? "cursor-default" : "cursor-pointer"
-                        }`}
-                      />
-                      <span
-                        className={`pointer-events-none w-7 h-7 rounded-lg border-2 flex items-center justify-center shadow-md transition-colors peer-focus-visible:ring-2 peer-focus-visible:ring-[#FFD60A] ${
-                          isSelected
-                            ? "bg-[#FFD60A] border-[#FFD60A] text-[#001233]"
-                            : "bg-[#001233]/80 border-white/75 text-transparent hover:border-[#FFD60A]"
-                        }`}
-                      >
-                        <Check className="w-4 h-4 stroke-[3]" />
-                      </span>
-                    </label>
                   </div>
-                </div>
-
-                <div className="p-4 flex-1 flex flex-col justify-between gap-3">
-                  <div className="space-y-1.5">
-                    <div className="flex items-start justify-between gap-2">
-                      <h3 className="font-display font-bold text-sm text-[#F7FFF7]">
-                        {attr.name}
-                      </h3>
-                      <span className="text-[11px] text-[#FFD60A] font-semibold shrink-0 inline-flex items-center gap-1">
-                        <Clock className="w-3 h-3" />
-                        {attr.estimatedVisitMinutes}m
-                      </span>
-                    </div>
-                    <p className="text-xs text-[#CED0CE]/85 line-clamp-2">
+                  <p className="text-xs font-medium text-[#475569] mt-1 flex items-center gap-1.5">
+                    <MapPin className="w-3.5 h-3.5 text-[#102A43]" />
+                    {attr.zone} •{" "}
+                    <Clock className="w-3.5 h-3.5 text-[#102A43]" />
+                    {attr.estimatedVisitMinutes} min visit
+                  </p>
+                  {attr.shortDescription && (
+                    <p className="text-xs text-[#64748B] line-clamp-2 mt-2 leading-relaxed">
                       {attr.shortDescription}
                     </p>
-                    <div className="flex flex-wrap gap-1.5 pt-1 text-[10px] text-[#CED0CE]/80">
-                      <span className="px-2 py-0.5 rounded bg-white/5 inline-flex items-center gap-1">
-                        <MapPin className="w-2.5 h-2.5 text-[#FFD60A]" />
-                        {hoursLabel}
-                      </span>
-                      <span className="px-2 py-0.5 rounded bg-white/5 capitalize">
-                        Walk: {attr.walkingIntensity}
-                      </span>
-                      {attr.weeklyClosureDays.length > 0 && (
-                        <span className="px-2 py-0.5 rounded bg-amber-500/15 text-amber-200 capitalize">
-                          Closed: {attr.weeklyClosureDays.join(", ")}
-                        </span>
-                      )}
-                      {attr.accessibilityInfo && (
-                        <span className="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-200 inline-flex items-center gap-1">
-                          <ShieldCheck className="w-2.5 h-2.5" />
-                          {attr.accessibilityInfo}
-                        </span>
-                      )}
-                    </div>
-                  </div>
+                  )}
+                </div>
 
-                  <div className="flex items-center justify-end gap-2 pt-2 border-t border-white/10">
-                    <button
-                      type="button"
-                      onClick={() => onToggleMustVisit(attr.attractionId)}
-                      className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors ${
-                        isMustVisit
-                          ? "bg-[#FFD60A] text-[#001233]"
-                          : "bg-white/10 text-[#CED0CE] hover:bg-white/15"
-                      }`}
-                    >
-                      <Star className="w-3 h-3" />
-                      {isMustVisit ? "Must Visit" : "Mark Must Visit"}
-                    </button>
-                  </div>
+                <div className="pt-2 border-t border-[#F1F5F9] flex items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setDetailAttr(attr)}
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-[#102A43] hover:underline min-h-[36px]"
+                  >
+                    <Info className="w-3.5 h-3.5" />
+                    View Details
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onToggleSelect(attr.attractionId)}
+                    className={`min-h-[36px] px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                      isSelected
+                        ? "bg-[#102A43] text-white"
+                        : "bg-[#F3F8FC] text-[#102A43] hover:bg-[#FFF8DD]"
+                    }`}
+                  >
+                    {isSelected ? "Selected" : "Add Place"}
+                  </button>
                 </div>
               </div>
-            );
-          })}
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Attraction Details Modal */}
+      {detailAttr && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="attr-detail-title"
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#071D33]/65 backdrop-blur-sm p-0 sm:p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setDetailAttr(null);
+          }}
+        >
+          <div className="w-full sm:max-w-lg rounded-t-3xl sm:rounded-3xl bg-white border border-[#E2E8F0] shadow-2xl overflow-hidden max-h-[88vh] overflow-y-auto">
+            <div className="flex items-center justify-between px-6 py-4 border-b border-[#E2E8F0]">
+              <div>
+                <p className="text-xs font-semibold text-[#64748B]">
+                  {detailAttr.zone}
+                </p>
+                <h3
+                  id="attr-detail-title"
+                  className="rp-heading text-lg font-bold text-[#102A43]"
+                >
+                  {detailAttr.name}
+                </h3>
+              </div>
+              <button
+                type="button"
+                aria-label="Close details"
+                onClick={() => setDetailAttr(null)}
+                className="min-w-[44px] min-h-[44px] rounded-xl inline-flex items-center justify-center text-[#64748B] hover:bg-[#F3F8FC]"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="p-6 space-y-4 text-sm text-[#334155]">
+              <p className="leading-relaxed">
+                {detailAttr.shortDescription ||
+                  "Popular sightseeing stop included in this destination."}
+              </p>
+              <div className="grid grid-cols-2 gap-3 text-xs bg-[#F3F8FC] rounded-2xl p-4">
+                <div>
+                  <p className="text-[#64748B]">Estimated Visit</p>
+                  <p className="font-semibold text-[#102A43]">
+                    {detailAttr.estimatedVisitMinutes} mins
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[#64748B]">Walking Intensity</p>
+                  <p className="font-semibold text-[#102A43] capitalize">
+                    {detailAttr.walkingIntensity}
+                  </p>
+                </div>
+                {detailAttr.openingTime && detailAttr.closingTime && (
+                  <div>
+                    <p className="text-[#64748B]">Opening Hours</p>
+                    <p className="font-semibold text-[#102A43]">
+                      {detailAttr.openingTime} – {detailAttr.closingTime}
+                    </p>
+                  </div>
+                )}
+                {detailAttr.weeklyClosureDays.length > 0 && (
+                  <div>
+                    <p className="text-[#64748B]">Weekly Closure</p>
+                    <p className="font-semibold text-[#92400E] capitalize">
+                      {detailAttr.weeklyClosureDays.join(", ")}
+                    </p>
+                  </div>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  onToggleSelect(detailAttr.attractionId);
+                  setDetailAttr(null);
+                }}
+                className="w-full min-h-[48px] rounded-xl bg-[#FFC928] hover:bg-[#F5B800] text-[#102A43] font-semibold text-sm"
+              >
+                {selectedSet.has(detailAttr.attractionId)
+                  ? "Remove from Trip"
+                  : "Add to My Trip"}
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>

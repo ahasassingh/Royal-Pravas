@@ -1,5 +1,7 @@
 import { z } from "zod";
+import { TRPCError } from "@trpc/server";
 import { createRouter, publicQuery } from "../middleware.js";
+import { isEnquiryOnlyModeEnabled } from "../lib/env.js";
 
 export const paymentRouter = createRouter({
   createOrder: publicQuery
@@ -10,6 +12,13 @@ export const paymentRouter = createRouter({
       })
     )
     .mutation(async ({ input }: { input: { amount: number; bookingId?: number } }) => {
+      if (isEnquiryOnlyModeEnabled()) {
+        throw new TRPCError({
+          code: "PRECONDITION_FAILED",
+          message:
+            "Online payments are currently disabled. No advance payment is required to submit an enquiry.",
+        });
+      }
       const razorpayKeyId = process.env.RAZORPAY_KEY_ID || "";
       const razorpayKeySecret = process.env.RAZORPAY_KEY_SECRET || "";
 
