@@ -118,6 +118,15 @@ test.describe("Location Services Recovery & Interactive Map Picker", () => {
     const pickupInput = page.getByTestId("pickup-location-input");
     await expect(pickupInput).toBeVisible({ timeout: 15000 });
 
+    // 0. Verify zero initial attraction selection and no premature conversion modal
+    await expect(
+      page.getByText(/3\. Select Sightseeing Attractions \(0 selected\)/i),
+    ).toBeVisible();
+    await expect(
+      page.getByTestId("empty-attraction-selection-state"),
+    ).toBeVisible();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+
     // 1. Trigger autocomplete 503 and verify graceful non-blocking fallback message
     await pickupInput.fill("Wakad");
     await expect(page.getByTestId("pickup-location-error")).toContainText(

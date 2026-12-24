@@ -210,4 +210,180 @@ describe("Location Services Recovery & Provisional Timing", () => {
     expect(parsed.source).toBe("map_pin");
     expect(parsed.accuracyMetres).toBe(18);
   });
+
+  it("overrides static 180m Mahabaleshwar corridor with dynamic pickup/drop routes and updates fingerprint", () => {
+    const policy = mergeWithDefaultPlanningPolicy(DEFAULT_LOCAL_TOUR_PLANNING_POLICY);
+
+    const buildMahabaleshwarEval = (params: {
+      pickupLat: number;
+      pickupLon: number;
+      outboundMins: number | null;
+      outboundKm: number | null;
+      returnMins: number | null;
+      returnKm: number | null;
+      useProviderRouting: boolean;
+    }) =>
+      evaluateLocalTourFeasibility({
+        packageId: 717,
+        destination: "Mahabaleshwar & Panchgani",
+        destinationKey: "mahabaleshwar",
+        destinationTimezone: "Asia/Kolkata",
+        pickupCity: "Pune",
+        pickupLocation: `Pinned (${params.pickupLat}, ${params.pickupLon})`,
+        dropCity: "Pune",
+        dropLocation: "Katraj, Pune",
+        pickupResolvedLocation: {
+          enteredAddress: `Pinned (${params.pickupLat}, ${params.pickupLon})`,
+          formattedAddress: `Pinned (${params.pickupLat}, ${params.pickupLon})`,
+          latitude: params.pickupLat,
+          longitude: params.pickupLon,
+          providerName: "openstreetmap",
+          providerLocationId: null,
+          source: "map_pin",
+          precision: "exact",
+          confidence: "high",
+          customerConfirmed: true,
+          accuracyMetres: 12,
+          verificationRequired: false,
+          resolvedAt: new Date().toISOString(),
+        },
+        dropResolvedLocation: {
+          enteredAddress: "Katraj, Pune",
+          formattedAddress: "Katraj, Pune",
+          latitude: 18.4575,
+          longitude: 73.8677,
+          providerName: "openstreetmap",
+          providerLocationId: null,
+          source: "map_pin",
+          precision: "exact",
+          confidence: "high",
+          customerConfirmed: true,
+          accuracyMetres: 15,
+          verificationRequired: false,
+          resolvedAt: new Date().toISOString(),
+        },
+        travelDate: "2026-12-28",
+        preferredPickupTime: "07:00",
+        adults: 2,
+        children: 0,
+        tourMode: "one_day",
+        maxDurationDays: 2,
+        planningPolicy: policy,
+        selectedAttractionIds: [952],
+        mustVisitAttractionIds: [],
+        attractions: [
+          {
+            attractionId: 952,
+            name: "Parsi Point",
+            destination: "Mahabaleshwar & Panchgani",
+            destinationKey: "mahabaleshwar",
+            zone: "Panchgani",
+            zoneKey: "panchgani",
+            estimatedVisitMinutes: 45,
+            visitDurationOverrideMinutes: null,
+            openingTime: "06:00",
+            closingTime: "19:00",
+            openingHoursMode: "fixed_hours",
+            weeklyClosureDays: [],
+            recommendedVisitTime: "morning",
+            walkingIntensity: "low",
+            indicativeEntryFeePaise: 0,
+            latitude: 17.9194,
+            longitude: 73.8017,
+            roadAccessLatitude: null,
+            roadAccessLongitude: null,
+            roadAccessLabel: null,
+            sameStopGroupKey: null,
+            transportMode: "road",
+            displayOrder: 1,
+            isActive: true,
+          },
+        ],
+        zoneTravelTimes: [],
+        attractionTravelTimes: [],
+        intercityTravelTimes: [
+          {
+            originCityKey: "pune",
+            destinationKey: "mahabaleshwar",
+            destinationEntryZoneKey: "panchgani",
+            estimatedMinutes: 180,
+            estimatedDistanceKm: 110,
+            estimateSource: "admin_configured",
+            verificationStatus: "agency_verified",
+          },
+        ],
+        resolvedEndpointRoutes: params.useProviderRouting
+          ? [
+              {
+                direction: "pickup_to_attraction",
+                attractionId: 952,
+                durationMinutes: params.outboundMins,
+                distanceKm: params.outboundKm,
+                estimateSource: "provider_routing",
+                status: "ok",
+                verificationRequired: false,
+              },
+              {
+                direction: "attraction_to_drop",
+                attractionId: 952,
+                durationMinutes: params.returnMins,
+                distanceKm: params.returnKm,
+                estimateSource: "provider_routing",
+                status: "ok",
+                verificationRequired: false,
+              },
+            ]
+          : [],
+      });
+
+    const evalWakad = buildMahabaleshwarEval({
+      pickupLat: 18.5913,
+      pickupLon: 73.7389,
+      outboundMins: 123,
+      outboundKm: 115,
+      returnMins: 96,
+      returnKm: 98,
+      useProviderRouting: true,
+    });
+    const evalHadapsar = buildMahabaleshwarEval({
+      pickupLat: 18.5089,
+      pickupLon: 73.9272,
+      outboundMins: 105,
+      outboundKm: 107.6,
+      returnMins: 96,
+      returnKm: 98,
+      useProviderRouting: true,
+    });
+    const evalFallback = buildMahabaleshwarEval({
+      pickupLat: 18.5913,
+      pickupLon: 73.7389,
+      outboundMins: null,
+      outboundKm: null,
+      returnMins: null,
+      returnKm: null,
+      useProviderRouting: false,
+    });
+
+    const outWakad = evalWakad.proposedDays[0]!.blocks.find((b) =>
+      b.category === "intercity_travel" && b.title.includes("Parsi Point"),
+    );
+    const outHadapsar = evalHadapsar.proposedDays[0]!.blocks.find((b) =>
+      b.category === "intercity_travel" && b.title.includes("Parsi Point"),
+    );
+    const outFallback = evalFallback.proposedDays[0]!.blocks.find((b) =>
+      b.category === "intercity_travel" && b.title.includes("Parsi Point"),
+    );
+
+    expect(outWakad?.durationMinutes).toBe(148); // 123 * 1.20
+    expect(outWakad?.estimatedDistanceKm).toBe(115);
+    expect(outWakad?.travelEstimateSource).toBe("provider_routing");
+    expect(outHadapsar?.durationMinutes).toBe(126); // 105 * 1.20
+    expect(outHadapsar?.estimatedDistanceKm).toBe(107.6);
+    expect(evalWakad.itineraryFingerprint).not.toBe(
+      evalHadapsar.itineraryFingerprint,
+    );
+    // Fallback with confirmed coordinates uses coordinate_estimate rather than static 180m
+    expect(outFallback?.travelEstimateSource).toBe("coordinate_estimate");
+    expect(outFallback?.durationMinutes).not.toBe(180);
+  });
 });

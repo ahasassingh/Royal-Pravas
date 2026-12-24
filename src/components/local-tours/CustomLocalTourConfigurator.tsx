@@ -83,16 +83,6 @@ export default function CustomLocalTourConfigurator({
   const requestSeqRef = useRef(0);
   const pricingSeqRef = useRef(0);
 
-  const defaultSelected = useMemo(() => {
-    const defaults = pkg.customizableAttractions
-      .filter(
-        (a) => a.isDefaultSelected || a.selectionRules?.mustIncludeByDefault,
-      )
-      .map((a) => a.attractionId);
-    if (defaults.length > 0) return defaults;
-    return pkg.customizableAttractions.slice(0, 2).map((a) => a.attractionId);
-  }, [pkg.customizableAttractions]);
-
   const [travelDate, setTravelDate] = useState(() =>
     addDaysToIsoDate(todayIsoLocal(), 7),
   );
@@ -126,7 +116,7 @@ export default function CustomLocalTourConfigurator({
   const customerPricingEnabled = pkg.customerPricingEnabled ?? false;
   const [travelPace, setTravelPace] = useState<TravelPace>("balanced");
 
-  const [selectedIds, setSelectedIds] = useState<number[]>(defaultSelected);
+  const [selectedIds, setSelectedIds] = useState<number[]>([]);
   const [mustVisitIds, setMustVisitIds] = useState<number[]>([]);
   const [tourMode, setTourMode] = useState<TourMode | null>(null);
   const [showInfeasibilityPopup, setShowInfeasibilityPopup] = useState(false);
@@ -270,8 +260,14 @@ export default function CustomLocalTourConfigurator({
   useEffect(() => {
     setConfirmation(null);
     setIsItineraryStale(true);
+    setResult(null);
     setPricingResult(null);
     setIdempotencyKey(generateIdempotencyKey("cenq"));
+    if (selectedIds.length === 0) {
+      setShowInfeasibilityPopup(false);
+      wasOneDayFeasibleRef.current = true;
+      alertShownForFingerprintRef.current = null;
+    }
   }, [
     adults,
     childAges,
@@ -307,26 +303,29 @@ export default function CustomLocalTourConfigurator({
     const timer = window.setTimeout(async () => {
       setIsEvaluating(true);
       try {
-        const res = await utils.localTour.evaluateCustomItinerary.fetch({
-          packageId: pkg.id,
-          selectedAttractionIds: selectedIds,
-          mustVisitAttractionIds: mustVisitIds,
-          travelDate,
-          preferredPickupTime: pickupTime,
-          pickupCity: pickupCity.trim(),
-          pickupLocation: pickupLocation.trim(),
-          pickupResolvedLocation,
-          dropCity: dropCity.trim(),
-          dropLocation: dropLocation.trim(),
-          dropResolvedLocation,
-          adults,
-          children,
-          childAges,
-          seniorCitizens,
-          travelPace,
-          tourMode,
-          preferredHotelZone: preferredHotelZone.trim() || null,
-        });
+        const res = await utils.localTour.evaluateCustomItinerary.fetch(
+          {
+            packageId: pkg.id,
+            selectedAttractionIds: selectedIds,
+            mustVisitAttractionIds: mustVisitIds,
+            travelDate,
+            preferredPickupTime: pickupTime,
+            pickupCity: pickupCity.trim(),
+            pickupLocation: pickupLocation.trim(),
+            pickupResolvedLocation,
+            dropCity: dropCity.trim(),
+            dropLocation: dropLocation.trim(),
+            dropResolvedLocation,
+            adults,
+            children,
+            childAges,
+            seniorCitizens,
+            travelPace,
+            tourMode,
+            preferredHotelZone: preferredHotelZone.trim() || null,
+          },
+          { staleTime: 0 },
+        );
 
         if (seq !== requestSeqRef.current) return;
 
@@ -1072,6 +1071,17 @@ export default function CustomLocalTourConfigurator({
               onToggleMustVisit={handleToggleMustVisit}
             />
 
+            {selectedIds.length === 0 && (
+              <div
+                data-testid="empty-attraction-selection-state"
+                className="bg-[#001233]/70 border border-white/15 rounded-2xl p-4 text-xs text-[#CED0CE]"
+              >
+                Select the attractions you would like to visit. We will
+                automatically calculate your itinerary and check whether your
+                selection fits within your chosen tour duration.
+              </div>
+            )}
+
             {/* Live One-Day Tour Feasibility Summary (Section 11) */}
             {tourMode === "one_day" && result && !isItineraryStale && (
               <div
@@ -1665,15 +1675,30 @@ export default function CustomLocalTourConfigurator({
               your customized trip into a multi-day tour.
             </p>
             {(result.oneDayExpectedDropoffTime ||
+              result.oneDaySightseeingEndTime ||
               (result.infeasibilityReasons?.length ?? 0) > 0) && (
               <div className="bg-[#2B2D42]/50 border border-white/10 rounded-xl p-3 space-y-1 text-[11px] text-[#CED0CE]">
+                <p>
+                  Selected attractions:{" "}
+                  <strong className="text-[#F7FFF7]">
+                    {selectedIds.length}
+                  </strong>
+                </p>
+                {result.oneDaySightseeingEndTime && (
+                  <p>
+                    Estimated sightseeing completion:{" "}
+                    <strong className="text-[#F7FFF7]">
+                      {result.oneDaySightseeingEndTime}
+                    </strong>
+                  </p>
+                )}
                 {result.oneDayExpectedDropoffTime && (
                   <p>
-                    Expected home arrival:{" "}
+                    Estimated final drop-off:{" "}
                     <strong className="text-[#F7FFF7]">
                       {result.oneDayExpectedDropoffTime}
                     </strong>{" "}
-                    (One-day deadline:{" "}
+                    (Maximum permitted:{" "}
                     <strong className="text-[#F7FFF7]">
                       {result.oneDayLatestDropoffDeadline ?? "20:00"}
                     </strong>

@@ -311,9 +311,13 @@ export function resolveLocalTravelTime(
       params.toLon,
     );
     const roadKm = Math.round(straightKm * ROAD_DETOUR_FACTOR * 10) / 10;
+    const effectiveSpeedKmh =
+      roadKm > 35
+        ? CONSERVATIVE_INTERCITY_SPEED_KMH
+        : CONSERVATIVE_LOCAL_SPEED_KMH;
     const rawMins = Math.max(
       MIN_COORDINATE_TRAVEL_MINUTES,
-      Math.round((roadKm / CONSERVATIVE_LOCAL_SPEED_KMH) * 60),
+      Math.round((roadKm / effectiveSpeedKmh) * 60),
     );
     const bufferedMins = applyTrafficBufferOnce(
       rawMins,

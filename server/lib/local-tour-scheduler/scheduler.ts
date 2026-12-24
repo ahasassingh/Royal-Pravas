@@ -13,6 +13,7 @@ import {
   type ScheduledItineraryBlock,
   type UnscheduledAttractionReason,
 } from "../../../contracts/local-tour-customizer.js";
+import { hasConfirmedCoordinates } from "../../../contracts/location-services.js";
 import { evaluateAttractionAvailability } from "./availability.js";
 import { evaluateDayDriverWorkload } from "./driver-workload.js";
 import { computeFeasibilityFingerprint } from "./fingerprint.js";
@@ -189,6 +190,7 @@ function buildDaySchedule(params: {
           toZone: input.dropCity,
           travelEstimateSource: toDrop.source,
           travelEstimateMissing: toDrop.isMissing,
+          estimatedDistanceKm: toDrop.estimatedRoadKm,
           driverDrivingMinutes: mins,
           driverDutyMinutes: mins,
           isQualifyingDriverRest: false,
@@ -273,6 +275,7 @@ function buildDaySchedule(params: {
   const pushIntercityLeg = (params: {
     title: string;
     mins: number;
+    distanceKm?: number | null;
     fromZone: string;
     toZone: string;
     source: ReturnType<typeof resolveIntercityTravelTime>["source"];
@@ -297,6 +300,7 @@ function buildDaySchedule(params: {
         toZone: params.toZone,
         travelEstimateSource: params.source,
         travelEstimateMissing: params.isMissing,
+        estimatedDistanceKm: params.distanceKm ?? null,
         driverDrivingMinutes: leg1,
         driverDutyMinutes: leg1,
         isQualifyingDriverRest: false,
@@ -354,6 +358,7 @@ function buildDaySchedule(params: {
       toZone: params.toZone,
       travelEstimateSource: params.source,
       travelEstimateMissing: params.isMissing,
+      estimatedDistanceKm: params.distanceKm ?? null,
       driverDrivingMinutes: params.mins,
       driverDutyMinutes: params.mins,
       isQualifyingDriverRest: false,
@@ -394,17 +399,25 @@ function buildDaySchedule(params: {
       const preOutbound = travelCtx.resolvedEndpointRouteMap.get(
         `pickup_to_attraction:${firstAttr.attractionId}`,
       );
-      const effectiveOutbound =
-        preOutbound &&
-        preOutbound.status === "ok" &&
-        preOutbound.estimateSource === "provider_routing" &&
-        preOutbound.durationMinutes != null
+      const endpointCandidate =
+        preOutbound?.status === "ok" ||
+        preOutbound?.status === "same_location" ||
+        (hasConfirmedCoordinates(input.pickupResolvedLocation) &&
+          getEffectiveAttractionRoadPoint(firstAttr).lat != null)
           ? resolveEndpointTravelTime(travelCtx, {
               direction: "pickup_to_attraction",
               attraction: firstAttr,
               endpointCity: input.pickupCity,
               endpointResolvedLocation: input.pickupResolvedLocation,
             })
+          : null;
+      const effectiveOutbound =
+        endpointCandidate &&
+        !endpointCandidate.isMissing &&
+        (endpointCandidate.source === "provider_routing" ||
+          endpointCandidate.source === "same_location" ||
+          endpointCandidate.source === "coordinate_estimate")
+          ? endpointCandidate
           : outbound;
 
       const mins = effectiveOutbound.estimatedMinutes ?? 0;
@@ -418,6 +431,7 @@ function buildDaySchedule(params: {
         pushIntercityLeg({
           title: `Intercity travel: ${input.pickupCity} to ${firstAttr.name}`,
           mins,
+          distanceKm: effectiveOutbound.estimatedRoadKm,
           fromZone: input.pickupCity,
           toZone: firstAttr.zone,
           source: effectiveOutbound.source,
@@ -479,6 +493,7 @@ function buildDaySchedule(params: {
           toZone: firstAttr.zone,
           travelEstimateSource: localStart.source,
           travelEstimateMissing: localStart.isMissing,
+          estimatedDistanceKm: localStart.estimatedRoadKm,
           driverDrivingMinutes: mins,
           driverDutyMinutes: mins,
           isQualifyingDriverRest: false,
@@ -885,17 +900,25 @@ function buildDaySchedule(params: {
       const preReturn = travelCtx.resolvedEndpointRouteMap.get(
         `attraction_to_drop:${lastAttr.attractionId}`,
       );
-      const effectiveRet =
-        preReturn &&
-        preReturn.status === "ok" &&
-        preReturn.estimateSource === "provider_routing" &&
-        preReturn.durationMinutes != null
+      const endpointReturnCandidate =
+        preReturn?.status === "ok" ||
+        preReturn?.status === "same_location" ||
+        (hasConfirmedCoordinates(input.dropResolvedLocation) &&
+          getEffectiveAttractionRoadPoint(lastAttr).lat != null)
           ? resolveEndpointTravelTime(travelCtx, {
               direction: "attraction_to_drop",
               attraction: lastAttr,
               endpointCity: input.dropCity,
               endpointResolvedLocation: input.dropResolvedLocation,
             })
+          : null;
+      const effectiveRet =
+        endpointReturnCandidate &&
+        !endpointReturnCandidate.isMissing &&
+        (endpointReturnCandidate.source === "provider_routing" ||
+          endpointReturnCandidate.source === "same_location" ||
+          endpointReturnCandidate.source === "coordinate_estimate")
+          ? endpointReturnCandidate
           : ret;
 
       const mins = effectiveRet.estimatedMinutes ?? 0;
@@ -933,6 +956,7 @@ function buildDaySchedule(params: {
         pushIntercityLeg({
           title: `Intercity return: ${input.destination} to ${input.dropCity}`,
           mins,
+          distanceKm: effectiveRet.estimatedRoadKm,
           fromZone: lastAttr.zone,
           toZone: input.dropCity,
           source: effectiveRet.source,
@@ -966,6 +990,7 @@ function buildDaySchedule(params: {
           toZone: input.dropCity,
           travelEstimateSource: toDrop.source,
           travelEstimateMissing: toDrop.isMissing,
+          estimatedDistanceKm: toDrop.estimatedRoadKm,
           driverDrivingMinutes: mins,
           driverDutyMinutes: mins,
           isQualifyingDriverRest: false,

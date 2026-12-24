@@ -376,16 +376,25 @@ export default function CustomItineraryPreview({
                               : b.timingProvisional
                                 ? `Provisional (~${b.startTime}–${b.endTime}, pending travel verification)`
                                 : `${b.startTime}–${b.endTime} (indicative)`}
-                            {!b.travelEstimateMissing && b.notes?.includes("Agency-verified")
-                              ? " • Agency-adjusted travel estimate"
-                              : !b.travelEstimateMissing &&
-                                  (b.notes?.includes("Road-based") ||
-                                    b.notes?.includes("Road route"))
-                                ? " • Road-based travel estimate"
-                                : !b.travelEstimateMissing &&
-                                    b.notes?.includes("Approximate")
-                                  ? " • Approximate travel time"
-                                  : ""}
+                            {!b.travelEstimateMissing &&
+                            b.estimatedDistanceKm != null &&
+                            b.estimatedDistanceKm > 0
+                              ? ` • Road distance: ${b.estimatedDistanceKm} km`
+                              : ""}
+                            {!b.travelEstimateMissing &&
+                              (b.travelEstimateSource === "provider_routing"
+                                ? " • Road-based estimate"
+                                : b.travelEstimateSource === "admin_configured" ||
+                                    b.travelEstimateSource === "manual_survey"
+                                  ? b.category === "intercity_travel"
+                                    ? " • Static corridor fallback"
+                                    : " • Agency-verified route estimate"
+                                  : b.travelEstimateSource ===
+                                      "coordinate_estimate"
+                                    ? " • Approximate coordinate-based estimate"
+                                    : b.travelEstimateSource === "cached_route"
+                                      ? " • Road-based estimate"
+                                      : "")}
                           </p>
                         </div>
                       </div>

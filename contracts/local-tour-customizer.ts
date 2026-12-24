@@ -873,6 +873,7 @@ export interface ScheduledItineraryBlock {
   toZone: string | null;
   travelEstimateSource: ResolvedTravelSource | null;
   travelEstimateMissing: boolean;
+  estimatedDistanceKm?: number | null;
   timingProvisional?: boolean;
   driverDrivingMinutes: number;
   driverDutyMinutes: number;
@@ -1127,6 +1128,8 @@ export interface PublicItineraryBlock {
   fromZone: string | null;
   toZone: string | null;
   travelEstimateMissing: boolean;
+  travelEstimateSource?: ResolvedTravelSource | null;
+  estimatedDistanceKm?: number | null;
   timingProvisional?: boolean;
   isIndicative: boolean;
   notes: string | null;

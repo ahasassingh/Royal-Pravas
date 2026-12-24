@@ -1336,6 +1336,8 @@ export const localTourPublicProcedures = {
             fromZone: b.fromZone,
             toZone: b.toZone,
             travelEstimateMissing: b.travelEstimateMissing,
+            travelEstimateSource: b.travelEstimateSource ?? null,
+            estimatedDistanceKm: b.estimatedDistanceKm ?? null,
             timingProvisional: b.timingProvisional ?? b.travelEstimateMissing,
             isIndicative: true,
             notes: b.notes,
@@ -2293,7 +2295,11 @@ async function evaluateAndPriceCustomPackage(
           }
         }
       }
-    } catch {
+    } catch (err) {
+      console.warn(
+        "[LOCAL_TOUR_ROUTING_FALLBACK]",
+        err instanceof Error ? err.message : "Dynamic matrix lookup failed",
+      );
       // Gracefully fall back to DB/coordinate/pending-verification estimates
     }
   }
@@ -2471,6 +2477,8 @@ async function evaluateAndPriceCustomPackage(
         fromZone: b.fromZone,
         toZone: b.toZone,
         travelEstimateMissing: b.travelEstimateMissing,
+        travelEstimateSource: b.travelEstimateSource ?? null,
+        estimatedDistanceKm: b.estimatedDistanceKm ?? null,
         timingProvisional: b.timingProvisional ?? b.travelEstimateMissing,
         isIndicative: true,
         notes: b.notes,
