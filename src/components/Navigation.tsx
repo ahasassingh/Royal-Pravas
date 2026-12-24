@@ -297,12 +297,12 @@ export default function Navigation({
           </nav>
 
           {/* Right: Primary Gold Enquire Now + Mobile Controls */}
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <button
               type="button"
               data-testid="nav-enquire-now"
               onClick={() => setEnquiryOpen(true)}
-              className="min-h-[44px] px-4 sm:px-5 py-2 rounded-xl bg-[#FFC928] hover:bg-[#F5B800] text-[#102A43] font-semibold text-sm sm:text-[15px] transition-colors shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#102A43]"
+              className="min-h-[44px] px-3 sm:px-5 py-2 rounded-xl bg-[#FFC928] hover:bg-[#F5B800] text-[#102A43] font-semibold text-xs sm:text-[15px] transition-colors shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#102A43]"
             >
               Enquire Now
             </button>

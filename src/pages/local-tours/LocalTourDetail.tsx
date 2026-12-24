@@ -24,6 +24,7 @@ import {
   CustomerContainer,
 } from "@/components/customer/DesignPrimitives";
 import { trpc } from "@/providers/trpc";
+import { usePageMeta } from "@/lib/usePageMeta";
 import SafeTourImage from "./SafeTourImage";
 import {
   formatDistanceKm,
@@ -59,6 +60,13 @@ export default function LocalTourDetail() {
     { slug: slug ?? "" },
     { enabled: Boolean(slug) },
   );
+
+  usePageMeta({
+    title: pkg ? `${pkg.title} | Royal Pravas` : "Local Tour | Royal Pravas",
+    description:
+      pkg?.shortDescription ||
+      "View itinerary, vehicle options, and customise your private local tour from Pune with Royal Pravas.",
+  });
 
   const { data: allLocalTours } = trpc.localTour.list.useQuery(
     { packageType: "customizable", limit: 30 },

@@ -33,6 +33,7 @@ import {
   SplitText,
 } from "@/components/customer/ReactBitsPrimitives";
 import { trpc } from "@/providers/trpc";
+import { usePageMeta } from "@/lib/usePageMeta";
 import { groupLocalToursByDestination } from "@/pages/local-tours/destination-grouping";
 
 const HERO_SLIDES = [
@@ -98,6 +99,11 @@ interface SearchItem {
 }
 
 export default function Home() {
+  usePageMeta({
+    title: "Royal Pravas | Private Local Tours & Custom Holidays from Pune",
+    description:
+      "Explore private local sightseeing tours from Pune, customised multi-day road trips, holiday packages, and AI trip planning with Royal Pravas.",
+  });
   const navigate = useNavigate();
   const [slideIdx, setSlideIdx] = useState(0);
   const [isPaused, setIsPaused] = useState(false);

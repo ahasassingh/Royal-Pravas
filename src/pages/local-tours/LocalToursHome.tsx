@@ -22,6 +22,7 @@ import {
 } from "@/components/customer/DesignPrimitives";
 import { FadeContent } from "@/components/customer/ReactBitsPrimitives";
 import { trpc } from "@/providers/trpc";
+import { usePageMeta } from "@/lib/usePageMeta";
 import SafeTourImage from "./SafeTourImage";
 import {
   groupLocalToursByDestination,
@@ -39,6 +40,11 @@ const FILTER_CATEGORIES = [
 ] as const;
 
 export default function LocalToursHome() {
+  usePageMeta({
+    title: "Local Sightseeing Tours from Pune | Royal Pravas",
+    description:
+      "Explore private local tours from Pune to Mumbai, Mahabaleshwar, Shirdi, Ajanta-Ellora, Nashik, Bhimashankar, and Pune Darshan.",
+  });
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const [searchInput, setSearchInput] = useState(

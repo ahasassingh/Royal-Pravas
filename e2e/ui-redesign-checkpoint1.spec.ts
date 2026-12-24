@@ -78,7 +78,7 @@ test.describe("UI-0 to UI-3 Checkpoint 1: Light-First Homepage, Nav, Footer & Tr
     // UI-0: Packages page hides expired departures and never displays Reserve My Seat
     await page.goto("/packages");
     await expect(
-      page.getByText(/No upcoming departures are currently available/i),
+      page.getByRole("heading", { name: /Planning Your Next Holiday\?/i }),
     ).toBeVisible({ timeout: 20000 });
     await expect(page.getByText(/Reserve My Seat/i)).toHaveCount(0);
   });

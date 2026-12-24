@@ -67,7 +67,7 @@ export function TripPlanningEnquiryForm() {
     null,
   );
   const [todayIso] = useState<string>(() => getTodayIsoDate());
-  const [idempotencyKey, setIdempotencyKey] = useState<string>(() =>
+  const [idempotencyKey] = useState<string>(() =>
     generateEnquiryIdempotencyKey(),
   );
 
@@ -301,46 +301,35 @@ export function TripPlanningEnquiryForm() {
     });
   }
 
-  function handlePlanAnother() {
-    setValues(createInitialTripEnquiryValues());
-    setCustomDestinationInput("");
-    setErrors({});
-    setSubmitError(null);
-    setSubmittedEnquiryId(null);
-    setStep(1);
-    setIdempotencyKey(generateEnquiryIdempotencyKey());
-  }
-
   if (submittedEnquiryId !== null) {
     return (
-      <div className="bg-[#041537] border border-[#FFD60A]/30 rounded-3xl p-8 md:p-12 shadow-2xl text-center space-y-6">
-        <div className="w-16 h-16 rounded-full bg-emerald-500/15 border border-emerald-400/30 flex items-center justify-center mx-auto text-emerald-400">
+      <div className="bg-white border border-emerald-200 rounded-3xl p-8 md:p-12 shadow-2xl text-center space-y-6">
+        <div className="w-16 h-16 rounded-full bg-emerald-50 border border-emerald-200 flex items-center justify-center mx-auto text-emerald-700">
           <CheckCircle2 className="w-9 h-9" />
         </div>
         <div className="space-y-3 max-w-xl mx-auto">
-          <span className="inline-block px-3 py-1 rounded-full bg-[#FFD60A]/15 text-[#FFD60A] text-xs font-semibold uppercase tracking-widest">
+          <span className="inline-block px-3 py-1 rounded-full bg-[#FFF8DD] text-[#102A43] border border-[#FFC928]/50 text-xs font-semibold uppercase tracking-widest">
             Enquiry Reference #{submittedEnquiryId}
           </span>
-          <h2 className="text-2xl md:text-3xl font-bold text-white">
-            Your Trip Enquiry Has Been Received!
+          <h2 className="rp-heading text-2xl md:text-3xl font-bold text-[#102A43]">
+            Thank You for Reaching Out!
           </h2>
-          <p className="text-gray-300 leading-relaxed">
-            Thank you for choosing Royal Pravas. Our travel team will review your
-            requirements and get in touch with you shortly to discuss your
-            personalised travel plan.
+          <p className="text-[#475569] leading-relaxed">
+            Our travel team has received your enquiry and will contact you
+            shortly.
           </p>
         </div>
 
-        <div className="bg-[#001233]/80 border border-white/10 rounded-2xl p-5 max-w-lg mx-auto text-left text-sm space-y-2">
+        <div className="bg-[#F3F8FC] border border-[#E2E8F0] rounded-2xl p-5 max-w-lg mx-auto text-left text-sm space-y-2">
           <div className="flex justify-between gap-4">
-            <span className="text-gray-400">Starting City</span>
-            <span className="text-white font-medium">
+            <span className="text-[#475569]">Starting City</span>
+            <span className="text-[#102A43] font-medium">
               {values.departureCity}
             </span>
           </div>
           <div className="flex justify-between gap-4">
-            <span className="text-gray-400">Destination(s)</span>
-            <span className="text-white font-medium text-right">
+            <span className="text-[#475569]">Destination(s)</span>
+            <span className="text-[#102A43] font-medium text-right">
               {computeDestinationSummary(
                 values.destinations,
                 values.openToSuggestions,
@@ -348,8 +337,8 @@ export function TripPlanningEnquiryForm() {
             </span>
           </div>
           <div className="flex justify-between gap-4">
-            <span className="text-gray-400">Travellers</span>
-            <span className="text-white font-medium">
+            <span className="text-[#475569]">Travellers</span>
+            <span className="text-[#102A43] font-medium">
               {values.adults} Adults
               {values.children > 0 ? `, ${values.children} Children` : ""}
               {values.seniorCitizens > 0
@@ -358,27 +347,54 @@ export function TripPlanningEnquiryForm() {
             </span>
           </div>
           <div className="flex justify-between gap-4">
-            <span className="text-gray-400">Budget</span>
-            <span className="text-[#FFD60A] font-semibold">
+            <span className="text-[#475569]">Budget</span>
+            <span className="text-[#102A43] font-semibold">
               {values.budget} ({values.budgetType})
             </span>
           </div>
         </div>
 
-        <div className="flex flex-col sm:flex-row gap-3 justify-center pt-2">
-          <Button
-            type="button"
-            onClick={handlePlanAnother}
-            variant="outline"
-            className="bg-transparent border-white/25 text-white hover:bg-white/10 hover:text-white"
-          >
-            Submit Another Enquiry
-          </Button>
-          <Link to="/local-tours">
-            <Button className="w-full sm:w-auto bg-[#FFD60A] hover:bg-[#e5c009] text-[#001233] font-bold">
-              Explore Pune Local Tours
+        <div className="flex flex-wrap gap-3 justify-center pt-2">
+          <Link to="/">
+            <Button
+              type="button"
+              variant="outline"
+              className="bg-white border-[#CBD5E1] text-[#102A43] hover:bg-[#F3F8FC]"
+            >
+              Return Home
             </Button>
           </Link>
+          <Link to="/local-tours">
+            <Button className="bg-[#FFC928] hover:bg-[#F5B800] text-[#102A43] font-bold">
+              Explore Local Tours
+            </Button>
+          </Link>
+          <Link to="/packages">
+            <Button
+              type="button"
+              variant="outline"
+              className="bg-white border-[#CBD5E1] text-[#102A43] hover:bg-[#F3F8FC]"
+            >
+              Explore Holiday Packages
+            </Button>
+          </Link>
+          <a
+            href={`https://wa.me/917709805086?text=${encodeURIComponent(
+              `Hi Royal Pravas, I just submitted Trip Enquiry #${submittedEnquiryId} for ${computeDestinationSummary(
+                values.destinations,
+                values.openToSuggestions,
+              )}.`,
+            )}`}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            <Button
+              type="button"
+              className="bg-emerald-600 hover:bg-emerald-700 text-white font-semibold"
+            >
+              Contact on WhatsApp
+            </Button>
+          </a>
         </div>
       </div>
     );
@@ -397,27 +413,27 @@ export function TripPlanningEnquiryForm() {
     <form
       onSubmit={handleSubmit}
       noValidate
-      className="bg-[#041537] border border-white/10 rounded-3xl p-6 sm:p-8 lg:p-10 shadow-2xl space-y-8"
+      className="bg-white border border-[#E2E8F0] rounded-3xl p-6 sm:p-8 lg:p-10 shadow-2xl space-y-8"
     >
       {/* Progress Header */}
       <div className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <span className="text-xs font-semibold uppercase tracking-widest text-[#FFD60A]">
+            <span className="text-xs font-semibold uppercase tracking-widest text-[#102A43]">
               Step {step} of {TRIP_ENQUIRY_STEPS.length}
             </span>
-            <h2 className="text-2xl font-bold text-white mt-0.5">
+            <h2 className="text-2xl font-bold text-[#102A43] mt-0.5">
               {TRIP_ENQUIRY_STEPS[step - 1]?.title}
             </h2>
           </div>
-          <span className="text-xs text-gray-400 font-medium">
+          <span className="text-xs text-[#475569] font-medium">
             {Math.round(progressPercent)}% Completed
           </span>
         </div>
 
-        <div className="h-2 w-full bg-[#001233] rounded-full overflow-hidden border border-white/5">
+        <div className="h-2 w-full bg-white rounded-full overflow-hidden border border-white/5">
           <div
-            className="h-full bg-[#FFD60A] transition-all duration-300 rounded-full"
+            className="h-full bg-[#FFC928] transition-all duration-300 rounded-full"
             style={{ width: `${progressPercent}%` }}
           />
         </div>
@@ -439,19 +455,19 @@ export function TripPlanningEnquiryForm() {
                 }}
                 className={`flex items-center gap-2 px-3 py-2 rounded-xl border text-left text-xs font-medium transition-all ${
                   isCurrent
-                    ? "bg-[#FFD60A]/15 border-[#FFD60A] text-[#FFD60A]"
+                    ? "bg-[#FFF8DD] border-[#FFD60A] text-[#102A43]"
                     : isCompleted
-                      ? "bg-emerald-500/10 border-emerald-400/30 text-emerald-300 hover:bg-emerald-500/15 cursor-pointer"
-                      : "bg-[#001233]/60 border-white/10 text-gray-500 cursor-not-allowed"
+                      ? "bg-emerald-500/10 border-emerald-200 text-emerald-700 hover:bg-emerald-50 cursor-pointer"
+                      : "bg-[#F8FAFC] border-[#E2E8F0] text-[#64748B] cursor-not-allowed"
                 }`}
               >
                 <span
                   className={`w-5 h-5 rounded-full flex items-center justify-center shrink-0 text-[11px] font-bold ${
                     isCurrent
-                      ? "bg-[#FFD60A] text-[#001233]"
+                      ? "bg-[#FFC928] text-[#102A43]"
                       : isCompleted
-                        ? "bg-emerald-400 text-[#001233]"
-                        : "bg-white/10 text-gray-400"
+                        ? "bg-emerald-400 text-[#102A43]"
+                        : "bg-[#E2E8F0] text-[#475569]"
                   }`}
                 >
                   {isCompleted ? <Check className="w-3 h-3" /> : item.id}
@@ -468,9 +484,9 @@ export function TripPlanningEnquiryForm() {
       {/* STEP 1: CONTACT INFORMATION */}
       {step === 1 && (
         <div className="space-y-6">
-          <div className="flex items-start gap-3 p-4 rounded-2xl bg-[#001233]/70 border border-white/10">
-            <User className="w-5 h-5 text-[#FFD60A] shrink-0 mt-0.5" />
-            <p className="text-sm text-gray-300">
+          <div className="flex items-start gap-3 p-4 rounded-2xl bg-white border border-[#E2E8F0]">
+            <User className="w-5 h-5 text-[#102A43] shrink-0 mt-0.5" />
+            <p className="text-sm text-[#475569]">
               Share your contact details so our travel specialists can send your
               custom itinerary and quotation via WhatsApp, call, or email.
             </p>
@@ -480,9 +496,9 @@ export function TripPlanningEnquiryForm() {
             <div>
               <label
                 htmlFor="enquiry-name"
-                className="block text-sm font-medium text-gray-200 mb-1.5"
+                className="block text-sm font-medium text-[#334155] mb-1.5"
               >
-                Full Name <span className="text-[#FFD60A]">*</span>
+                Full Name <span className="text-[#102A43]">*</span>
               </label>
               <input
                 id="enquiry-name"
@@ -490,21 +506,21 @@ export function TripPlanningEnquiryForm() {
                 value={values.name}
                 onChange={(e) => updateField("name", e.target.value)}
                 placeholder="e.g. Aarav Deshmukh"
-                className={`w-full bg-[#001233] border ${
-                  errors.name ? "border-red-400" : "border-white/15"
-                } rounded-xl px-4 py-3 text-white placeholder-gray-500 focus:outline-none focus:border-[#FFD60A] transition-colors`}
+                className={`w-full bg-white border ${
+                  errors.name ? "border-red-400" : "border-[#CBD5E1]"
+                } rounded-xl px-4 py-3 text-[#102A43] placeholder-gray-500 focus:outline-none focus:border-[#102A43] transition-colors`}
               />
               {errors.name && (
-                <p className="text-xs text-red-400 mt-1.5">{errors.name}</p>
+                <p className="text-xs text-rose-700 mt-1.5">{errors.name}</p>
               )}
             </div>
 
             <div>
               <label
                 htmlFor="enquiry-email"
-                className="block text-sm font-medium text-gray-200 mb-1.5"
+                className="block text-sm font-medium text-[#334155] mb-1.5"
               >
-                Email Address <span className="text-[#FFD60A]">*</span>
+                Email Address <span className="text-[#102A43]">*</span>
               </label>
               <input
                 id="enquiry-email"
@@ -512,21 +528,21 @@ export function TripPlanningEnquiryForm() {
                 value={values.email}
                 onChange={(e) => updateField("email", e.target.value)}
                 placeholder="e.g. aarav@example.com"
-                className={`w-full bg-[#001233] border ${
-                  errors.email ? "border-red-400" : "border-white/15"
-                } rounded-xl px-4 py-3 text-white placeholder-gray-500 focus:outline-none focus:border-[#FFD60A] transition-colors`}
+                className={`w-full bg-white border ${
+                  errors.email ? "border-red-400" : "border-[#CBD5E1]"
+                } rounded-xl px-4 py-3 text-[#102A43] placeholder-gray-500 focus:outline-none focus:border-[#102A43] transition-colors`}
               />
               {errors.email && (
-                <p className="text-xs text-red-400 mt-1.5">{errors.email}</p>
+                <p className="text-xs text-rose-700 mt-1.5">{errors.email}</p>
               )}
             </div>
 
             <div className="md:col-span-2">
               <label
                 htmlFor="enquiry-phone"
-                className="block text-sm font-medium text-gray-200 mb-1.5"
+                className="block text-sm font-medium text-[#334155] mb-1.5"
               >
-                Phone / WhatsApp Number <span className="text-[#FFD60A]">*</span>
+                Phone / WhatsApp Number <span className="text-[#102A43]">*</span>
               </label>
               <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
                 <div className="sm:col-span-4">
@@ -534,7 +550,7 @@ export function TripPlanningEnquiryForm() {
                     aria-label="Country Code"
                     value={values.countryCode}
                     onChange={(e) => updateField("countryCode", e.target.value)}
-                    className="w-full bg-[#001233] border border-white/15 rounded-xl px-3.5 py-3 text-white focus:outline-none focus:border-[#FFD60A] transition-colors"
+                    className="w-full bg-white border border-[#CBD5E1] rounded-xl px-3.5 py-3 text-[#102A43] focus:outline-none focus:border-[#102A43] transition-colors"
                   >
                     {COUNTRY_CODES.map((c) => (
                       <option key={c.code} value={c.code}>
@@ -550,14 +566,14 @@ export function TripPlanningEnquiryForm() {
                     value={values.phone}
                     onChange={(e) => updateField("phone", e.target.value)}
                     placeholder="e.g. 98765 43210"
-                    className={`w-full bg-[#001233] border ${
-                      errors.phone ? "border-red-400" : "border-white/15"
-                    } rounded-xl px-4 py-3 text-white placeholder-gray-500 focus:outline-none focus:border-[#FFD60A] transition-colors`}
+                    className={`w-full bg-white border ${
+                      errors.phone ? "border-red-400" : "border-[#CBD5E1]"
+                    } rounded-xl px-4 py-3 text-[#102A43] placeholder-gray-500 focus:outline-none focus:border-[#102A43] transition-colors`}
                   />
                 </div>
               </div>
               {errors.phone && (
-                <p className="text-xs text-red-400 mt-1.5">{errors.phone}</p>
+                <p className="text-xs text-rose-700 mt-1.5">{errors.phone}</p>
               )}
             </div>
           </div>
@@ -571,9 +587,9 @@ export function TripPlanningEnquiryForm() {
           <div>
             <label
               htmlFor="enquiry-departure-city"
-              className="block text-sm font-medium text-gray-200 mb-1.5"
+              className="block text-sm font-medium text-[#334155] mb-1.5"
             >
-              Starting Location (City) <span className="text-[#FFD60A]">*</span>
+              Starting Location (City) <span className="text-[#102A43]">*</span>
             </label>
             <input
               id="enquiry-departure-city"
@@ -581,12 +597,12 @@ export function TripPlanningEnquiryForm() {
               value={values.departureCity}
               onChange={(e) => updateField("departureCity", e.target.value)}
               placeholder="e.g. Pune, Mumbai, Bengaluru"
-              className={`w-full bg-[#001233] border ${
-                errors.departureCity ? "border-red-400" : "border-white/15"
-              } rounded-xl px-4 py-3 text-white placeholder-gray-500 focus:outline-none focus:border-[#FFD60A] transition-colors`}
+              className={`w-full bg-white border ${
+                errors.departureCity ? "border-red-400" : "border-[#CBD5E1]"
+              } rounded-xl px-4 py-3 text-[#102A43] placeholder-gray-500 focus:outline-none focus:border-[#102A43] transition-colors`}
             />
             {errors.departureCity && (
-              <p className="text-xs text-red-400 mt-1.5">
+              <p className="text-xs text-rose-700 mt-1.5">
                 {errors.departureCity}
               </p>
             )}
@@ -595,13 +611,13 @@ export function TripPlanningEnquiryForm() {
           {/* Preferred Destinations */}
           <div className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <label className="text-sm font-medium text-gray-200">
+              <label className="text-sm font-medium text-[#334155]">
                 Preferred Destinations{" "}
                 {!values.openToSuggestions && (
-                  <span className="text-[#FFD60A]">*</span>
+                  <span className="text-[#102A43]">*</span>
                 )}
               </label>
-              <span className="text-xs text-gray-400">
+              <span className="text-xs text-[#475569]">
                 Select one or more, or add your own
               </span>
             </div>
@@ -621,8 +637,8 @@ export function TripPlanningEnquiryForm() {
                     }
                     className={`px-3.5 py-1.5 rounded-full text-xs sm:text-sm font-medium border transition-all flex items-center gap-1.5 ${
                       selected
-                        ? "bg-[#FFD60A] text-[#001233] border-[#FFD60A] font-semibold"
-                        : "bg-[#001233] text-gray-200 border-white/15 hover:border-[#FFD60A]/60"
+                        ? "bg-[#FFC928] text-[#102A43] border-[#FFD60A] font-semibold"
+                        : "bg-white text-[#334155] border-[#CBD5E1] hover:border-[#FFD60A]/60"
                     }`}
                   >
                     {selected && <Check className="w-3.5 h-3.5" />}
@@ -639,13 +655,13 @@ export function TripPlanningEnquiryForm() {
                 onChange={(e) => setCustomDestinationInput(e.target.value)}
                 onKeyDown={handleCustomDestinationKeyDown}
                 placeholder="Add another destination (e.g. Hampi, Spiti Valley, Dubai)..."
-                className="flex-1 bg-[#001233] border border-white/15 rounded-xl px-4 py-2.5 text-sm text-white placeholder-gray-500 focus:outline-none focus:border-[#FFD60A]"
+                className="flex-1 bg-white border border-[#CBD5E1] rounded-xl px-4 py-2.5 text-sm text-[#102A43] placeholder-gray-500 focus:outline-none focus:border-[#102A43]"
               />
               <Button
                 type="button"
                 variant="outline"
                 onClick={addCustomDestination}
-                className="bg-transparent border-[#FFD60A]/40 text-[#FFD60A] hover:bg-[#FFD60A]/10 hover:text-[#FFD60A]"
+                className="bg-transparent border-[#FFC928] text-[#102A43] hover:bg-[#FFF8DD] hover:text-[#102A43]"
               >
                 <Plus className="w-4 h-4 mr-1" /> Add Destination
               </Button>
@@ -656,7 +672,7 @@ export function TripPlanningEnquiryForm() {
                 {values.destinations.map((dest) => (
                   <span
                     key={dest}
-                    className="inline-flex items-center gap-1.5 bg-[#FFD60A]/15 text-[#FFD60A] border border-[#FFD60A]/30 rounded-full px-3 py-1 text-xs font-medium"
+                    className="inline-flex items-center gap-1.5 bg-[#FFF8DD] text-[#102A43] border border-[#FFC928]/50 border border-[#FFC928] rounded-full px-3 py-1 text-xs font-medium"
                   >
                     <MapPin className="w-3 h-3" />
                     {dest}
@@ -669,7 +685,7 @@ export function TripPlanningEnquiryForm() {
                           values.destinations.filter((d) => d !== dest),
                         )
                       }
-                      className="hover:text-white"
+                      className="hover:text-[#102A43]"
                     >
                       <X className="w-3 h-3" />
                     </button>
@@ -678,7 +694,7 @@ export function TripPlanningEnquiryForm() {
               </div>
             )}
 
-            <label className="flex items-center gap-3 p-3.5 rounded-xl bg-[#001233]/80 border border-white/10 cursor-pointer hover:border-[#FFD60A]/40 transition-colors">
+            <label className="flex items-center gap-3 p-3.5 rounded-xl bg-[#F3F8FC] border border-[#E2E8F0] cursor-pointer hover:border-[#FFC928] transition-colors">
               <input
                 type="checkbox"
                 checked={values.openToSuggestions}
@@ -688,23 +704,23 @@ export function TripPlanningEnquiryForm() {
                 }}
                 className="w-4 h-4 accent-[#FFD60A] rounded"
               />
-              <span className="text-sm text-gray-200 flex items-center gap-2">
-                <Compass className="w-4 h-4 text-[#FFD60A]" />
+              <span className="text-sm text-[#334155] flex items-center gap-2">
+                <Compass className="w-4 h-4 text-[#102A43]" />
                 I&apos;m open to destination suggestions from Royal Pravas
               </span>
             </label>
 
             {errors.destinations && (
-              <p className="text-xs text-red-400">{errors.destinations}</p>
+              <p className="text-xs text-rose-700">{errors.destinations}</p>
             )}
           </div>
 
           {/* Travel Dates & Flexible Toggle */}
-          <div className="space-y-4 p-4 sm:p-5 rounded-2xl bg-[#001233]/70 border border-white/10">
+          <div className="space-y-4 p-4 sm:p-5 rounded-2xl bg-white border border-[#E2E8F0]">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2">
-                <Calendar className="w-4 h-4 text-[#FFD60A]" />
-                <span className="text-sm font-medium text-white">
+                <Calendar className="w-4 h-4 text-[#102A43]" />
+                <span className="text-sm font-medium text-[#102A43]">
                   Travel Dates
                 </span>
               </div>
@@ -723,7 +739,7 @@ export function TripPlanningEnquiryForm() {
                   }}
                   className="w-4 h-4 accent-[#FFD60A] rounded"
                 />
-                <span className="text-xs sm:text-sm text-gray-200 font-medium">
+                <span className="text-xs sm:text-sm text-[#334155] font-medium">
                   Flexible Dates (exact dates optional)
                 </span>
               </label>
@@ -733,13 +749,13 @@ export function TripPlanningEnquiryForm() {
               <div>
                 <label
                   htmlFor="enquiry-departure-date"
-                  className="block text-xs font-medium text-gray-300 mb-1.5"
+                  className="block text-xs font-medium text-[#475569] mb-1.5"
                 >
                   Departure Date{" "}
                   {values.flexibleDates ? (
-                    <span className="text-gray-400">(Optional)</span>
+                    <span className="text-[#475569]">(Optional)</span>
                   ) : (
-                    <span className="text-[#FFD60A]">*</span>
+                    <span className="text-[#102A43]">*</span>
                   )}
                 </label>
                 <input
@@ -749,11 +765,11 @@ export function TripPlanningEnquiryForm() {
                   value={values.departureDate}
                   onChange={(e) => updateField("departureDate", e.target.value)}
                   className={`w-full bg-[#041537] border ${
-                    errors.departureDate ? "border-red-400" : "border-white/15"
-                  } rounded-xl px-4 py-2.5 text-white focus:outline-none focus:border-[#FFD60A]`}
+                    errors.departureDate ? "border-red-400" : "border-[#CBD5E1]"
+                  } rounded-xl px-4 py-2.5 text-[#102A43] focus:outline-none focus:border-[#102A43]`}
                 />
                 {errors.departureDate && (
-                  <p className="text-xs text-red-400 mt-1">
+                  <p className="text-xs text-rose-700 mt-1">
                     {errors.departureDate}
                   </p>
                 )}
@@ -762,13 +778,13 @@ export function TripPlanningEnquiryForm() {
               <div>
                 <label
                   htmlFor="enquiry-return-date"
-                  className="block text-xs font-medium text-gray-300 mb-1.5"
+                  className="block text-xs font-medium text-[#475569] mb-1.5"
                 >
                   Return Date{" "}
                   {values.flexibleDates ? (
-                    <span className="text-gray-400">(Optional)</span>
+                    <span className="text-[#475569]">(Optional)</span>
                   ) : (
-                    <span className="text-[#FFD60A]">*</span>
+                    <span className="text-[#102A43]">*</span>
                   )}
                 </label>
                 <input
@@ -778,11 +794,11 @@ export function TripPlanningEnquiryForm() {
                   value={values.returnDate}
                   onChange={(e) => updateField("returnDate", e.target.value)}
                   className={`w-full bg-[#041537] border ${
-                    errors.returnDate ? "border-red-400" : "border-white/15"
-                  } rounded-xl px-4 py-2.5 text-white focus:outline-none focus:border-[#FFD60A]`}
+                    errors.returnDate ? "border-red-400" : "border-[#CBD5E1]"
+                  } rounded-xl px-4 py-2.5 text-[#102A43] focus:outline-none focus:border-[#102A43]`}
                 />
                 {errors.returnDate && (
-                  <p className="text-xs text-red-400 mt-1">
+                  <p className="text-xs text-rose-700 mt-1">
                     {errors.returnDate}
                   </p>
                 )}
@@ -794,13 +810,13 @@ export function TripPlanningEnquiryForm() {
                 values.returnDate || null,
               );
               return calculatedDuration ? (
-                <div className="flex items-center justify-between gap-3 px-4 py-3 rounded-xl bg-[#041537] border border-[#FFD60A]/30">
-                  <span className="text-xs font-medium text-gray-300">
+                <div className="flex items-center justify-between gap-3 px-4 py-3 rounded-xl bg-white border border-emerald-200">
+                  <span className="text-xs font-medium text-[#475569]">
                     Calculated Trip Duration
                   </span>
                   <span
                     data-testid="calculated-trip-duration"
-                    className="text-sm font-bold text-[#FFD60A]"
+                    className="text-sm font-bold text-[#102A43]"
                   >
                     {calculatedDuration}
                   </span>
@@ -817,13 +833,13 @@ export function TripPlanningEnquiryForm() {
             ) && (
               <div className="space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <label className="block text-sm font-medium text-gray-200">
+                  <label className="block text-sm font-medium text-[#334155]">
                     Approximate Trip Duration{" "}
-                    <span className="text-xs font-normal text-gray-400">
+                    <span className="text-xs font-normal text-[#475569]">
                       (Optional)
                     </span>
                   </label>
-                  <span className="text-xs text-gray-400">
+                  <span className="text-xs text-[#475569]">
                     Leave unselected if undecided
                   </span>
                 </div>
@@ -842,8 +858,8 @@ export function TripPlanningEnquiryForm() {
                         }
                         className={`px-3.5 py-2.5 rounded-xl border text-sm font-medium transition-all ${
                           selected
-                            ? "bg-[#FFD60A] text-[#001233] border-[#FFD60A] font-semibold"
-                            : "bg-[#001233] text-gray-200 border-white/15 hover:border-[#FFD60A]/60"
+                            ? "bg-[#FFC928] text-[#102A43] border-[#FFD60A] font-semibold"
+                            : "bg-white text-[#334155] border-[#CBD5E1] hover:border-[#FFD60A]/60"
                         }`}
                       >
                         {duration}
@@ -857,11 +873,11 @@ export function TripPlanningEnquiryForm() {
           {/* Travellers */}
           <div className="space-y-4">
             <div className="flex items-center justify-between">
-              <label className="text-sm font-medium text-gray-200 flex items-center gap-2">
-                <Users className="w-4 h-4 text-[#FFD60A]" />
-                Travellers <span className="text-[#FFD60A]">*</span>
+              <label className="text-sm font-medium text-[#334155] flex items-center gap-2">
+                <Users className="w-4 h-4 text-[#102A43]" />
+                Travellers <span className="text-[#102A43]">*</span>
               </label>
-              <span className="text-xs text-gray-400">
+              <span className="text-xs text-[#475569]">
                 Total: {totalTravellers}{" "}
                 {totalTravellers === 1 ? "person" : "people"}
               </span>
@@ -890,32 +906,32 @@ export function TripPlanningEnquiryForm() {
               ].map((item) => (
                 <div
                   key={item.key}
-                  className="bg-[#001233] border border-white/15 rounded-2xl p-4 flex items-center justify-between"
+                  className="bg-white border border-[#CBD5E1] rounded-2xl p-4 flex items-center justify-between"
                 >
                   <div>
-                    <p className="text-sm font-semibold text-white">
+                    <p className="text-sm font-semibold text-[#102A43]">
                       {item.label}
                     </p>
-                    <p className="text-xs text-gray-400">{item.hint}</p>
+                    <p className="text-xs text-[#475569]">{item.hint}</p>
                   </div>
                   <div className="flex items-center gap-2.5">
                     <button
                       type="button"
                       aria-label={`Decrease ${item.label}`}
                       onClick={() => adjustTravellerCount(item.key, -1)}
-                      className="w-8 h-8 rounded-lg bg-[#041537] border border-white/15 flex items-center justify-center text-white hover:border-[#FFD60A] disabled:opacity-40"
+                      className="w-8 h-8 rounded-lg bg-[#041537] border border-[#CBD5E1] flex items-center justify-center text-[#102A43] hover:border-[#FFD60A] disabled:opacity-40"
                       disabled={item.count <= 0}
                     >
                       <Minus className="w-3.5 h-3.5" />
                     </button>
-                    <span className="w-6 text-center font-bold text-white">
+                    <span className="w-6 text-center font-bold text-[#102A43]">
                       {item.count}
                     </span>
                     <button
                       type="button"
                       aria-label={`Increase ${item.label}`}
                       onClick={() => adjustTravellerCount(item.key, 1)}
-                      className="w-8 h-8 rounded-lg bg-[#041537] border border-white/15 flex items-center justify-center text-white hover:border-[#FFD60A]"
+                      className="w-8 h-8 rounded-lg bg-[#041537] border border-[#CBD5E1] flex items-center justify-center text-[#102A43] hover:border-[#FFD60A]"
                     >
                       <Plus className="w-3.5 h-3.5" />
                     </button>
@@ -924,13 +940,13 @@ export function TripPlanningEnquiryForm() {
               ))}
             </div>
             {errors.travellers && (
-              <p className="text-xs text-red-400">{errors.travellers}</p>
+              <p className="text-xs text-rose-700">{errors.travellers}</p>
             )}
 
             {/* Conditional Children Ages */}
             {values.children > 0 && (
-              <div className="bg-[#001233]/80 border border-[#FFD60A]/30 rounded-2xl p-4 space-y-3">
-                <p className="text-sm font-medium text-[#FFD60A]">
+              <div className="bg-[#F8FAFC] border border-[#FFC928] rounded-2xl p-4 space-y-3">
+                <p className="text-sm font-medium text-[#102A43]">
                   Children&apos;s Ages ({values.children}{" "}
                   {values.children === 1 ? "child" : "children"}) *
                 </p>
@@ -939,7 +955,7 @@ export function TripPlanningEnquiryForm() {
                     <div key={idx}>
                       <label
                         htmlFor={`child-age-${idx}`}
-                        className="block text-xs text-gray-300 mb-1"
+                        className="block text-xs text-[#475569] mb-1"
                       >
                         Child {idx + 1} Age
                       </label>
@@ -947,7 +963,7 @@ export function TripPlanningEnquiryForm() {
                         id={`child-age-${idx}`}
                         value={values.childrenAges[idx] ?? ""}
                         onChange={(e) => updateChildAge(idx, e.target.value)}
-                        className="w-full bg-[#041537] border border-white/15 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-[#FFD60A]"
+                        className="w-full bg-[#041537] border border-[#CBD5E1] rounded-xl px-3 py-2 text-sm text-[#102A43] focus:outline-none focus:border-[#102A43]"
                       >
                         <option value="">Select age</option>
                         {CHILD_AGE_OPTIONS.map((age) => (
@@ -960,7 +976,7 @@ export function TripPlanningEnquiryForm() {
                   ))}
                 </div>
                 {errors.childrenAges && (
-                  <p className="text-xs text-red-400">{errors.childrenAges}</p>
+                  <p className="text-xs text-rose-700">{errors.childrenAges}</p>
                 )}
               </div>
             )}
@@ -973,8 +989,8 @@ export function TripPlanningEnquiryForm() {
         <div className="space-y-8">
           {/* A. Trip Type */}
           <div className="space-y-3">
-            <label className="block text-sm font-medium text-gray-200">
-              A. Trip Type <span className="text-[#FFD60A]">*</span>
+            <label className="block text-sm font-medium text-[#334155]">
+              A. Trip Type <span className="text-[#102A43]">*</span>
             </label>
             <div className="flex flex-wrap gap-2">
               {TRIP_TYPES.map((type) => {
@@ -986,8 +1002,8 @@ export function TripPlanningEnquiryForm() {
                     onClick={() => updateField("tripType", type)}
                     className={`px-3.5 py-2 rounded-xl border text-xs sm:text-sm font-medium transition-all ${
                       selected
-                        ? "bg-[#FFD60A] text-[#001233] border-[#FFD60A] font-semibold"
-                        : "bg-[#001233] text-gray-200 border-white/15 hover:border-[#FFD60A]/60"
+                        ? "bg-[#FFC928] text-[#102A43] border-[#FFD60A] font-semibold"
+                        : "bg-white text-[#334155] border-[#CBD5E1] hover:border-[#FFD60A]/60"
                     }`}
                   >
                     {type}
@@ -996,14 +1012,14 @@ export function TripPlanningEnquiryForm() {
               })}
             </div>
             {errors.tripType && (
-              <p className="text-xs text-red-400">{errors.tripType}</p>
+              <p className="text-xs text-rose-700">{errors.tripType}</p>
             )}
 
             {values.tripType === "Other" && (
               <div className="pt-2">
                 <label
                   htmlFor="enquiry-custom-trip-type"
-                  className="block text-xs font-medium text-[#FFD60A] mb-1.5"
+                  className="block text-xs font-medium text-[#102A43] mb-1.5"
                 >
                   Specify Your Trip Type *
                 </label>
@@ -1015,10 +1031,10 @@ export function TripPlanningEnquiryForm() {
                     updateField("customTripType", e.target.value)
                   }
                   placeholder="e.g. College Reunion, Photography Expedition, Destination Wedding"
-                  className="w-full bg-[#001233] border border-white/15 rounded-xl px-4 py-2.5 text-sm text-white placeholder-gray-500 focus:outline-none focus:border-[#FFD60A]"
+                  className="w-full bg-white border border-[#CBD5E1] rounded-xl px-4 py-2.5 text-sm text-[#102A43] placeholder-gray-500 focus:outline-none focus:border-[#102A43]"
                 />
                 {errors.customTripType && (
-                  <p className="text-xs text-red-400 mt-1">
+                  <p className="text-xs text-rose-700 mt-1">
                     {errors.customTripType}
                   </p>
                 )}
@@ -1027,19 +1043,19 @@ export function TripPlanningEnquiryForm() {
           </div>
 
           {/* B. Approximate Budget */}
-          <div className="space-y-3 p-4 sm:p-5 rounded-2xl bg-[#001233]/70 border border-white/10">
+          <div className="space-y-3 p-4 sm:p-5 rounded-2xl bg-white border border-[#E2E8F0]">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <label className="text-sm font-medium text-white flex items-center gap-2">
-                  <Wallet className="w-4 h-4 text-[#FFD60A]" />
-                  B. Approximate Budget <span className="text-[#FFD60A]">*</span>
+                <label className="text-sm font-medium text-[#102A43] flex items-center gap-2">
+                  <Wallet className="w-4 h-4 text-[#102A43]" />
+                  B. Approximate Budget <span className="text-[#102A43]">*</span>
                 </label>
-                <p className="text-xs text-gray-400 mt-1">
+                <p className="text-xs text-[#475569] mt-1">
                   Consider your expected overall trip expenditure including
                   accommodation, transportation, and activities.
                 </p>
               </div>
-              <div className="inline-flex rounded-xl bg-[#041537] p-1 border border-white/10">
+              <div className="inline-flex rounded-xl bg-[#041537] p-1 border border-[#E2E8F0]">
                 {BUDGET_TYPES.map((type) => {
                   const active = values.budgetType === type;
                   return (
@@ -1049,8 +1065,8 @@ export function TripPlanningEnquiryForm() {
                       onClick={() => updateField("budgetType", type)}
                       className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
                         active
-                          ? "bg-[#FFD60A] text-[#001233]"
-                          : "text-gray-300 hover:text-white"
+                          ? "bg-[#FFC928] text-[#102A43]"
+                          : "text-[#475569] hover:text-[#102A43]"
                       }`}
                     >
                       {type}
@@ -1070,8 +1086,8 @@ export function TripPlanningEnquiryForm() {
                     onClick={() => updateField("budget", range)}
                     className={`px-3.5 py-2.5 rounded-xl border text-xs sm:text-sm font-medium transition-all ${
                       selected
-                        ? "bg-[#FFD60A] text-[#001233] border-[#FFD60A] font-semibold"
-                        : "bg-[#041537] text-gray-200 border-white/15 hover:border-[#FFD60A]/60"
+                        ? "bg-[#FFC928] text-[#102A43] border-[#FFD60A] font-semibold"
+                        : "bg-[#041537] text-[#334155] border-[#CBD5E1] hover:border-[#FFD60A]/60"
                     }`}
                   >
                     {range}
@@ -1080,16 +1096,16 @@ export function TripPlanningEnquiryForm() {
               })}
             </div>
             {errors.budget && (
-              <p className="text-xs text-red-400">{errors.budget}</p>
+              <p className="text-xs text-rose-700">{errors.budget}</p>
             )}
           </div>
 
           {/* C. Transportation Preference */}
           <div className="space-y-2.5">
-            <label className="block text-sm font-medium text-gray-200">
+            <label className="block text-sm font-medium text-[#334155]">
               C. Transportation Preference{" "}
-              <span className="text-[#FFD60A]">*</span>{" "}
-              <span className="text-xs font-normal text-gray-400">
+              <span className="text-[#102A43]">*</span>{" "}
+              <span className="text-xs font-normal text-[#475569]">
                 (Select one or more)
               </span>
             </label>
@@ -1104,8 +1120,8 @@ export function TripPlanningEnquiryForm() {
                     onClick={() => toggleTransportPreference(mode)}
                     className={`px-3.5 py-2 rounded-xl border text-xs sm:text-sm font-medium transition-all flex items-center gap-1.5 ${
                       selected
-                        ? "bg-[#FFD60A] text-[#001233] border-[#FFD60A] font-semibold"
-                        : "bg-[#001233] text-gray-200 border-white/15 hover:border-[#FFD60A]/60"
+                        ? "bg-[#FFC928] text-[#102A43] border-[#FFD60A] font-semibold"
+                        : "bg-white text-[#334155] border-[#CBD5E1] hover:border-[#FFD60A]/60"
                     }`}
                   >
                     {selected && <Check className="w-3.5 h-3.5" />}
@@ -1115,7 +1131,7 @@ export function TripPlanningEnquiryForm() {
               })}
             </div>
             {errors.transportationPreferences && (
-              <p className="text-xs text-red-400">
+              <p className="text-xs text-rose-700">
                 {errors.transportationPreferences}
               </p>
             )}
@@ -1123,10 +1139,10 @@ export function TripPlanningEnquiryForm() {
 
           {/* D. Accommodation Preference */}
           <div className="space-y-3">
-            <label className="block text-sm font-medium text-gray-200 flex items-center gap-2">
-              <Hotel className="w-4 h-4 text-[#FFD60A]" />
+            <label className="block text-sm font-medium text-[#334155] flex items-center gap-2">
+              <Hotel className="w-4 h-4 text-[#102A43]" />
               D. Accommodation Preference{" "}
-              <span className="text-[#FFD60A]">*</span>
+              <span className="text-[#102A43]">*</span>
             </label>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
               {ACCOMMODATION_PREFERENCES.map((acc) => {
@@ -1138,8 +1154,8 @@ export function TripPlanningEnquiryForm() {
                     onClick={() => updateField("accommodationPreference", acc)}
                     className={`px-3.5 py-2.5 rounded-xl border text-xs sm:text-sm font-medium text-left transition-all ${
                       selected
-                        ? "bg-[#FFD60A] text-[#001233] border-[#FFD60A] font-semibold"
-                        : "bg-[#001233] text-gray-200 border-white/15 hover:border-[#FFD60A]/60"
+                        ? "bg-[#FFC928] text-[#102A43] border-[#FFD60A] font-semibold"
+                        : "bg-white text-[#334155] border-[#CBD5E1] hover:border-[#FFD60A]/60"
                     }`}
                   >
                     {acc}
@@ -1148,7 +1164,7 @@ export function TripPlanningEnquiryForm() {
               })}
             </div>
             {errors.accommodationPreference && (
-              <p className="text-xs text-red-400">
+              <p className="text-xs text-rose-700">
                 {errors.accommodationPreference}
               </p>
             )}
@@ -1158,7 +1174,7 @@ export function TripPlanningEnquiryForm() {
                 <div className="max-w-xs pt-1">
                   <label
                     htmlFor="enquiry-rooms-required"
-                    className="block text-xs text-gray-300 mb-1.5"
+                    className="block text-xs text-[#475569] mb-1.5"
                   >
                     Number of Rooms Required (Optional)
                   </label>
@@ -1172,10 +1188,10 @@ export function TripPlanningEnquiryForm() {
                       updateField("roomsRequired", e.target.value)
                     }
                     placeholder="e.g. 2"
-                    className="w-full bg-[#001233] border border-white/15 rounded-xl px-4 py-2.5 text-sm text-white placeholder-gray-500 focus:outline-none focus:border-[#FFD60A]"
+                    className="w-full bg-white border border-[#CBD5E1] rounded-xl px-4 py-2.5 text-sm text-[#102A43] placeholder-gray-500 focus:outline-none focus:border-[#102A43]"
                   />
                   {errors.roomsRequired && (
-                    <p className="text-xs text-red-400 mt-1">
+                    <p className="text-xs text-rose-700 mt-1">
                       {errors.roomsRequired}
                     </p>
                   )}
@@ -1185,10 +1201,10 @@ export function TripPlanningEnquiryForm() {
 
           {/* E. Travel Experiences */}
           <div className="space-y-2.5">
-            <label className="block text-sm font-medium text-gray-200 flex items-center gap-2">
-              <Sparkles className="w-4 h-4 text-[#FFD60A]" />
+            <label className="block text-sm font-medium text-[#334155] flex items-center gap-2">
+              <Sparkles className="w-4 h-4 text-[#102A43]" />
               E. Travel Experiences{" "}
-              <span className="text-xs font-normal text-gray-400">
+              <span className="text-xs font-normal text-[#475569]">
                 (Optional — select all that interest you)
               </span>
             </label>
@@ -1207,8 +1223,8 @@ export function TripPlanningEnquiryForm() {
                     }
                     className={`px-3.5 py-2 rounded-full border text-xs sm:text-sm font-medium transition-all flex items-center gap-1.5 ${
                       selected
-                        ? "bg-[#FFD60A] text-[#001233] border-[#FFD60A] font-semibold"
-                        : "bg-[#001233] text-gray-200 border-white/15 hover:border-[#FFD60A]/60"
+                        ? "bg-[#FFC928] text-[#102A43] border-[#FFD60A] font-semibold"
+                        : "bg-white text-[#334155] border-[#CBD5E1] hover:border-[#FFD60A]/60"
                     }`}
                   >
                     {selected && <Check className="w-3.5 h-3.5" />}
@@ -1228,7 +1244,7 @@ export function TripPlanningEnquiryForm() {
             <div className="md:col-span-2">
               <label
                 htmlFor="enquiry-must-visit"
-                className="block text-sm font-medium text-gray-200 mb-1.5"
+                className="block text-sm font-medium text-[#334155] mb-1.5"
               >
                 Must-Visit Places / Attractions (Optional)
               </label>
@@ -1238,14 +1254,14 @@ export function TripPlanningEnquiryForm() {
                 value={values.mustVisitPlaces}
                 onChange={(e) => updateField("mustVisitPlaces", e.target.value)}
                 placeholder="e.g. Pangong Lake, Dudhsagar Falls, Evening Ganga Aarti..."
-                className="w-full bg-[#001233] border border-white/15 rounded-xl px-4 py-3 text-sm text-white placeholder-gray-500 focus:outline-none focus:border-[#FFD60A]"
+                className="w-full bg-white border border-[#CBD5E1] rounded-xl px-4 py-3 text-sm text-[#102A43] placeholder-gray-500 focus:outline-none focus:border-[#102A43]"
               />
             </div>
 
             <div>
               <label
                 htmlFor="enquiry-dietary"
-                className="block text-sm font-medium text-gray-200 mb-1.5"
+                className="block text-sm font-medium text-[#334155] mb-1.5"
               >
                 Dietary Preferences
               </label>
@@ -1255,7 +1271,7 @@ export function TripPlanningEnquiryForm() {
                 onChange={(e) =>
                   updateField("dietaryPreference", e.target.value)
                 }
-                className="w-full bg-[#001233] border border-white/15 rounded-xl px-4 py-3 text-sm text-white focus:outline-none focus:border-[#FFD60A]"
+                className="w-full bg-white border border-[#CBD5E1] rounded-xl px-4 py-3 text-sm text-[#102A43] focus:outline-none focus:border-[#102A43]"
               >
                 {DIETARY_PREFERENCES.map((diet) => (
                   <option key={diet} value={diet}>
@@ -1268,7 +1284,7 @@ export function TripPlanningEnquiryForm() {
             <div>
               <label
                 htmlFor="enquiry-occasion"
-                className="block text-sm font-medium text-gray-200 mb-1.5"
+                className="block text-sm font-medium text-[#334155] mb-1.5"
               >
                 Special Occasion
               </label>
@@ -1276,7 +1292,7 @@ export function TripPlanningEnquiryForm() {
                 id="enquiry-occasion"
                 value={values.specialOccasion}
                 onChange={(e) => updateField("specialOccasion", e.target.value)}
-                className="w-full bg-[#001233] border border-white/15 rounded-xl px-4 py-3 text-sm text-white focus:outline-none focus:border-[#FFD60A]"
+                className="w-full bg-white border border-[#CBD5E1] rounded-xl px-4 py-3 text-sm text-[#102A43] focus:outline-none focus:border-[#102A43]"
               >
                 {SPECIAL_OCCASIONS.map((occ) => (
                   <option key={occ} value={occ}>
@@ -1290,7 +1306,7 @@ export function TripPlanningEnquiryForm() {
               <div className="md:col-span-2">
                 <label
                   htmlFor="enquiry-occasion-details"
-                  className="block text-sm font-medium text-[#FFD60A] mb-1.5"
+                  className="block text-sm font-medium text-[#102A43] mb-1.5"
                 >
                   Special Occasion Details{" "}
                   {values.specialOccasion === "Other" ? "*" : "(Optional)"}
@@ -1303,10 +1319,10 @@ export function TripPlanningEnquiryForm() {
                     updateField("specialOccasionDetails", e.target.value)
                   }
                   placeholder="Share celebration date, surprise setup wishes, cake/decor requests..."
-                  className="w-full bg-[#001233] border border-white/15 rounded-xl px-4 py-3 text-sm text-white placeholder-gray-500 focus:outline-none focus:border-[#FFD60A]"
+                  className="w-full bg-white border border-[#CBD5E1] rounded-xl px-4 py-3 text-sm text-[#102A43] placeholder-gray-500 focus:outline-none focus:border-[#102A43]"
                 />
                 {errors.specialOccasionDetails && (
-                  <p className="text-xs text-red-400 mt-1">
+                  <p className="text-xs text-rose-700 mt-1">
                     {errors.specialOccasionDetails}
                   </p>
                 )}
@@ -1316,7 +1332,7 @@ export function TripPlanningEnquiryForm() {
             <div className="md:col-span-2">
               <label
                 htmlFor="enquiry-accessibility"
-                className="block text-sm font-medium text-gray-200 mb-1.5"
+                className="block text-sm font-medium text-[#334155] mb-1.5"
               >
                 Accessibility Requirements (Optional)
               </label>
@@ -1328,14 +1344,14 @@ export function TripPlanningEnquiryForm() {
                   updateField("accessibilityRequirements", e.target.value)
                 }
                 placeholder="e.g. Wheelchair assistance, ground-floor hotel rooms, senior-friendly pace"
-                className="w-full bg-[#001233] border border-white/15 rounded-xl px-4 py-3 text-sm text-white placeholder-gray-500 focus:outline-none focus:border-[#FFD60A]"
+                className="w-full bg-white border border-[#CBD5E1] rounded-xl px-4 py-3 text-sm text-[#102A43] placeholder-gray-500 focus:outline-none focus:border-[#102A43]"
               />
             </div>
 
             <div className="md:col-span-2">
               <label
                 htmlFor="enquiry-notes"
-                className="block text-sm font-medium text-gray-200 mb-1.5"
+                className="block text-sm font-medium text-[#334155] mb-1.5"
               >
                 Additional Requests / Message (Optional)
               </label>
@@ -1347,18 +1363,18 @@ export function TripPlanningEnquiryForm() {
                   updateField("specialRequirements", e.target.value)
                 }
                 placeholder="Any other specific preferences, preferred callback time, or questions for our team..."
-                className="w-full bg-[#001233] border border-white/15 rounded-xl px-4 py-3 text-sm text-white placeholder-gray-500 focus:outline-none focus:border-[#FFD60A]"
+                className="w-full bg-white border border-[#CBD5E1] rounded-xl px-4 py-3 text-sm text-[#102A43] placeholder-gray-500 focus:outline-none focus:border-[#102A43]"
               />
             </div>
           </div>
 
           {/* Final Review Summary */}
-          <div className="bg-[#001233] border border-[#FFD60A]/25 rounded-2xl p-5 space-y-4">
-            <div className="flex items-center justify-between border-b border-white/10 pb-3">
-              <h3 className="text-base font-bold text-[#FFD60A]">
+          <div className="bg-white border border-[#FFD60A]/25 rounded-2xl p-5 space-y-4">
+            <div className="flex items-center justify-between border-b border-[#E2E8F0] pb-3">
+              <h3 className="text-base font-bold text-[#102A43]">
                 Final Enquiry Review
               </h3>
-              <span className="text-xs text-gray-400">
+              <span className="text-xs text-[#475569]">
                 Verify details before submitting
               </span>
             </div>
@@ -1366,38 +1382,38 @@ export function TripPlanningEnquiryForm() {
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
               <div className="space-y-1">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs uppercase tracking-wider text-gray-400">
+                  <span className="text-xs uppercase tracking-wider text-[#475569]">
                     Contact
                   </span>
                   <button
                     type="button"
                     onClick={() => setStep(1)}
-                    className="text-xs text-[#FFD60A] hover:underline"
+                    className="text-xs text-[#102A43] hover:underline"
                   >
                     Edit
                   </button>
                 </div>
-                <p className="text-white font-medium">{values.name}</p>
-                <p className="text-gray-300 text-xs">{values.email}</p>
-                <p className="text-gray-300 text-xs">
+                <p className="text-[#102A43] font-medium">{values.name}</p>
+                <p className="text-[#475569] text-xs">{values.email}</p>
+                <p className="text-[#475569] text-xs">
                   {values.countryCode} {values.phone}
                 </p>
               </div>
 
               <div className="space-y-1">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs uppercase tracking-wider text-gray-400">
+                  <span className="text-xs uppercase tracking-wider text-[#475569]">
                     Trip Overview
                   </span>
                   <button
                     type="button"
                     onClick={() => setStep(2)}
-                    className="text-xs text-[#FFD60A] hover:underline"
+                    className="text-xs text-[#102A43] hover:underline"
                   >
                     Edit
                   </button>
                 </div>
-                <p className="text-white font-medium">
+                <p className="text-[#102A43] font-medium">
                   From {values.departureCity} → {destinationSummary}
                 </p>
                 {(() => {
@@ -1410,7 +1426,7 @@ export function TripPlanningEnquiryForm() {
                       ? values.tripDuration || "Not decided yet"
                       : null);
                   return (
-                    <p className="text-gray-300 text-xs">
+                    <p className="text-[#475569] text-xs">
                       {computeTravelDatesSummary({
                         departureDate: values.departureDate || null,
                         returnDate: values.returnDate || null,
@@ -1421,7 +1437,7 @@ export function TripPlanningEnquiryForm() {
                     </p>
                   );
                 })()}
-                <p className="text-gray-300 text-xs">
+                <p className="text-[#475569] text-xs">
                   {values.adults} Adults, {values.children} Children
                   {values.children > 0
                     ? ` (${values.childrenAges.join(", ")})`
@@ -1432,18 +1448,18 @@ export function TripPlanningEnquiryForm() {
 
               <div className="space-y-1 sm:col-span-2">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs uppercase tracking-wider text-gray-400">
+                  <span className="text-xs uppercase tracking-wider text-[#475569]">
                     Preferences
                   </span>
                   <button
                     type="button"
                     onClick={() => setStep(3)}
-                    className="text-xs text-[#FFD60A] hover:underline"
+                    className="text-xs text-[#102A43] hover:underline"
                   >
                     Edit
                   </button>
                 </div>
-                <p className="text-gray-200 text-xs leading-relaxed">
+                <p className="text-[#334155] text-xs leading-relaxed">
                   <strong>Trip Type:</strong>{" "}
                   {values.tripType === "Other"
                     ? `Other (${values.customTripType})`
@@ -1458,7 +1474,7 @@ export function TripPlanningEnquiryForm() {
                     : ""}
                 </p>
                 {values.travelExperiences.length > 0 && (
-                  <p className="text-gray-300 text-xs">
+                  <p className="text-[#475569] text-xs">
                     <strong>Experiences:</strong>{" "}
                     {values.travelExperiences.join(", ")}
                   </p>
@@ -1476,19 +1492,19 @@ export function TripPlanningEnquiryForm() {
       )}
 
       {/* Navigation Buttons */}
-      <div className="flex flex-col-reverse sm:flex-row sm:items-center justify-between gap-3 pt-4 border-t border-white/10">
+      <div className="flex flex-col-reverse sm:flex-row sm:items-center justify-between gap-3 pt-4 border-t border-[#E2E8F0]">
         {step > 1 ? (
           <Button
             type="button"
             variant="outline"
             onClick={handleBack}
             disabled={createLeadMutation.isPending}
-            className="bg-transparent border-white/25 text-white hover:bg-white/10 hover:text-white"
+            className="bg-transparent border-[#CBD5E1] text-[#102A43] hover:bg-[#E2E8F0] hover:text-[#102A43]"
           >
             <ArrowLeft className="w-4 h-4 mr-2" /> Back
           </Button>
         ) : (
-          <div className="text-xs text-gray-400">
+          <div className="text-xs text-[#475569]">
             No payment required — personalised quotation sent after review
           </div>
         )}
@@ -1497,7 +1513,7 @@ export function TripPlanningEnquiryForm() {
           <Button
             type="button"
             onClick={handleNext}
-            className="bg-[#FFD60A] hover:bg-[#e5c009] text-[#001233] font-bold px-6"
+            className="bg-[#FFC928] hover:bg-[#F5B800] text-[#102A43] font-bold px-6"
           >
             Continue <ArrowRight className="w-4 h-4 ml-2" />
           </Button>
@@ -1505,7 +1521,7 @@ export function TripPlanningEnquiryForm() {
           <Button
             type="submit"
             disabled={createLeadMutation.isPending}
-            className="bg-[#FFD60A] hover:bg-[#e5c009] text-[#001233] font-bold px-8 h-11"
+            className="bg-[#FFC928] hover:bg-[#F5B800] text-[#102A43] font-bold px-8 h-11"
           >
             {createLeadMutation.isPending ? (
               <>

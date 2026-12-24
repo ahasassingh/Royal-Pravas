@@ -1,67 +1,89 @@
-import Navigation from '@/components/Navigation';
-import Footer from '@/sections/Footer';
-import { Award, Compass, Users, Heart } from 'lucide-react';
+import Navigation from "@/components/Navigation";
+import Footer from "@/sections/Footer";
+import FloatingWhatsAppButton from "@/components/customer/FloatingWhatsAppButton";
+import { CustomerContainer } from "@/components/customer/DesignPrimitives";
+import { usePageMeta } from "@/lib/usePageMeta";
+import { Award, Compass, Heart, Users } from "lucide-react";
 
 export default function About() {
+  usePageMeta({
+    title: "About Us | Royal Pravas",
+    description:
+      "Learn about Royal Pravas (Royal Tours & Travels) — private local sightseeing tours from Pune, custom holiday packages, and personalised trip planning.",
+  });
+
   return (
-    <div className="min-h-screen" style={{ backgroundColor: '#001233' }}>
+    <div className="rp-customer min-h-screen flex flex-col bg-[#F3F8FC]">
       <Navigation />
 
-      <div className="pt-28 pb-20 px-6 md:px-12">
-        <div className="max-w-4xl mx-auto">
-          {/* Header */}
-          <div className="text-center mb-16">
-            <div className="inline-flex items-center gap-2 bg-[#FFD60A]/10 text-[#FFD60A] px-4 py-2 rounded-full text-sm font-body mb-4">
-              <Compass className="w-4 h-4" />
+      <main id="main-content" className="flex-1 pt-24 pb-20">
+        <section className="bg-white border-b border-[#E2E8F0] py-10 sm:py-12">
+          <CustomerContainer className="max-w-4xl text-center space-y-3">
+            <div className="inline-flex items-center gap-2 bg-[#FFF8DD] border border-[#FFC928]/50 text-[#102A43] px-3.5 py-1.5 rounded-full text-xs font-bold">
+              <Compass className="w-3.5 h-3.5" />
               Our Story
             </div>
-            <h1 className="font-display font-bold text-[#F7FFF7] mb-6" style={{ fontSize: 'clamp(2rem, 4vw, 3.5rem)' }}>
-              About Royal Tours & Travels
+            <h1 className="rp-heading font-bold text-3xl sm:text-4xl text-[#102A43]">
+              About Royal Pravas (Royal Tours &amp; Travels)
             </h1>
-            <p className="font-body text-[#CED0CE] text-lg max-w-2xl mx-auto leading-relaxed">
-              Crafting extraordinary journeys and first-class travel experiences for discerning explorers since 2012.
+            <p className="text-sm sm:text-base text-[#475569] max-w-2xl mx-auto">
+              Thoughtfully planned private road journeys, local sightseeing tours
+              from Pune, and customised holidays across India.
             </p>
-          </div>
+          </CustomerContainer>
+        </section>
 
-          {/* Core Content */}
-          <div className="space-y-12 font-body text-[#CED0CE] text-base md:text-lg leading-relaxed">
-            <section className="bg-[#2B2D42]/20 border border-[#F7FFF7]/10 p-8 rounded-2xl">
-              <h2 className="font-display font-bold text-[#F7FFF7] text-2xl mb-4">Our Vision</h2>
-              <p>
-                At Royal Tours & Travels, we believe travel should be more than just visiting new places—it should be a transformative experience. We combine state-of-the-art AI trip personalization with real human travel experts to design custom itineraries that perfectly match your pace, budget, and curiosity. Whether you are seeking a luxury escape or a curated fixed departure group tour, we handle every detail so you can focus on the journey.
+        <CustomerContainer className="max-w-4xl pt-10 space-y-8">
+          <section className="bg-white border border-[#E2E8F0] p-6 sm:p-8 rounded-2xl shadow-sm space-y-3">
+            <h2 className="rp-heading font-bold text-[#102A43] text-2xl">
+              Our Vision
+            </h2>
+            <p className="text-sm sm:text-base text-[#334155] leading-relaxed">
+              At Royal Pravas, we believe travel should be comfortable,
+              transparent, and tailored to your family&apos;s pace. We combine
+              smart itinerary planning with experienced local travel experts to
+              design custom road trips and holiday packages that match your
+              schedule, group size, and preferences.
+            </p>
+          </section>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+            <div className="bg-white border border-[#E2E8F0] p-6 rounded-2xl shadow-sm text-center space-y-2">
+              <Users className="w-8 h-8 text-[#102A43] mx-auto" />
+              <h3 className="rp-heading font-bold text-[#102A43] text-lg">
+                Local Expertise
+              </h3>
+              <p className="text-xs sm:text-sm text-[#475569]">
+                Practical route planning and verified sightseeing timings across
+                Maharashtra and India.
               </p>
-            </section>
-
-            {/* Core Values */}
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-6 pt-6">
-              <div className="bg-[#2B2D42]/20 border border-[#F7FFF7]/10 p-6 rounded-2xl text-center">
-                <Users className="w-8 h-8 text-[#FFD60A] mx-auto mb-3" />
-                <h3 className="font-display font-bold text-[#F7FFF7] text-xl mb-2">Expert Guides</h3>
-                <p className="text-sm">Our handpicked guides bring local secrets and cultural depth to every excursion.</p>
-              </div>
-              <div className="bg-[#2B2D42]/20 border border-[#F7FFF7]/10 p-6 rounded-2xl text-center">
-                <Award className="w-8 h-8 text-[#FFD60A] mx-auto mb-3" />
-                <h3 className="font-display font-bold text-[#F7FFF7] text-xl mb-2">Premium Quality</h3>
-                <p className="text-sm">First-class accommodations, seamless logistics, and VIP treatment standard.</p>
-              </div>
-              <div className="bg-[#2B2D42]/20 border border-[#F7FFF7]/10 p-6 rounded-2xl text-center">
-                <Heart className="w-8 h-8 text-[#FFD60A] mx-auto mb-3" />
-                <h3 className="font-display font-bold text-[#F7FFF7] text-xl mb-2">Customer First</h3>
-                <p className="text-sm">24/7 travel concierge support to ensure your trip is safe, smooth, and worry-free.</p>
-              </div>
             </div>
-
-            <section className="pt-6">
-              <h2 className="font-display font-bold text-[#F7FFF7] text-2xl mb-4">Why Choose Royal Tours?</h2>
-              <p>
-                With over a decade of experience mapping out unique routes across Asia, Europe, and the Americas, our expertise ensures that every trip is robust and deeply engaging. Our newly introduced AI Travel Concierge enables you to generate a personalized day-by-day plan instantly. Once generated, our dedicated booking consultants take over to customize and finalize the logistics, ensuring your peace of mind from takeoff to landing.
+            <div className="bg-white border border-[#E2E8F0] p-6 rounded-2xl shadow-sm text-center space-y-2">
+              <Award className="w-8 h-8 text-[#102A43] mx-auto" />
+              <h3 className="rp-heading font-bold text-[#102A43] text-lg">
+                Comfortable Vehicles
+              </h3>
+              <p className="text-xs sm:text-sm text-[#475569]">
+                Well-maintained private AC hatchbacks, sedans, MPVs, and SUVs
+                for families and groups.
               </p>
-            </section>
+            </div>
+            <div className="bg-white border border-[#E2E8F0] p-6 rounded-2xl shadow-sm text-center space-y-2">
+              <Heart className="w-8 h-8 text-[#102A43] mx-auto" />
+              <h3 className="rp-heading font-bold text-[#102A43] text-lg">
+                Personalised Support
+              </h3>
+              <p className="text-xs sm:text-sm text-[#475569]">
+                Direct assistance from our Pune travel team via phone, WhatsApp,
+                and email.
+              </p>
+            </div>
           </div>
-        </div>
-      </div>
+        </CustomerContainer>
+      </main>
 
       <Footer />
+      <FloatingWhatsAppButton />
     </div>
   );
 }
