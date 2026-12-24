@@ -11,6 +11,7 @@ import {
 } from "../lib/env.js";
 import {
   classifyLocationDiagnosticCode,
+  extractSanitizedPgErrorDetails,
   LocationServiceError,
 } from "../lib/location-services/errors.js";
 import { callOrsApi } from "../lib/location-services/providers/ors/client.js";
@@ -385,5 +386,19 @@ describe("Location Services Recovery & Provisional Timing", () => {
     // Fallback with confirmed coordinates uses coordinate_estimate rather than static 180m
     expect(outFallback?.travelEstimateSource).toBe("coordinate_estimate");
     expect(outFallback?.durationMinutes).not.toBe(180);
+  });
+
+  it("extracts sanitized PostgreSQL SQLSTATE details without leaking credentials", () => {
+    const pgErr = Object.assign(
+      new Error(
+        "Failed query: insert into public_rate_limits ... postgresql://user:secretpass@db.example.com:5432/postgres",
+      ),
+      { code: "42P10" },
+    );
+    const details = extractSanitizedPgErrorDetails(pgErr);
+    expect(details.sqlState).toBe("42P10");
+    expect(details.isTimeout).toBe(false);
+    expect(details.message).not.toContain("secretpass");
+    expect(details.message).toContain("[REDACTED_DSN]");
   });
 });

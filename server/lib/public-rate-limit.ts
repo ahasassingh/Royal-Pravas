@@ -2,6 +2,7 @@ import { createHmac } from "node:crypto";
 import { lt, sql } from "drizzle-orm";
 import * as schema from "../../db/schema.js";
 import { getDb } from "../queries/connection.js";
+import { extractSanitizedPgErrorDetails } from "./location-services/errors.js";
 
 export type PublicRateLimitNamespace =
   | "lt_eval"
@@ -192,7 +193,18 @@ export async function checkPublicRateLimit(params: {
       remaining: Math.max(0, limit - count),
     };
   } catch (err) {
-    console.error("[PUBLIC RATE LIMIT] Database check failed:", err);
+    const pgDetails = extractSanitizedPgErrorDetails(err);
+    console.error("[LOCATION_DATABASE_OPERATION_FAILED]", {
+      event: "LOCATION_DATABASE_OPERATION_FAILED",
+      subsystem: "public_rate_limiter",
+      operation: "increment_rate_limit",
+      namespace: params.namespace,
+      sqlState: pgDetails.sqlState,
+      errorClass: pgDetails.errorClass,
+      isTimeout: pgDetails.isTimeout,
+      providerRequestAttempted: false,
+      message: pgDetails.message,
+    });
     return {
       allowed: false,
       retryAfterSeconds: 30,

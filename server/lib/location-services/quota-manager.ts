@@ -2,7 +2,10 @@ import { sql } from "drizzle-orm";
 import * as schema from "../../../db/schema.js";
 import { getDb } from "../../queries/connection.js";
 import { LOCATION_SERVICE_CONFIG } from "./config.js";
-import { LocationServiceError } from "./errors.js";
+import {
+  extractSanitizedPgErrorDetails,
+  LocationServiceError,
+} from "./errors.js";
 
 let consecutiveFailures = 0;
 let circuitOpenUntilMs = 0;
@@ -48,40 +51,34 @@ async function incrementAtomicQuota(params: {
   windowSeconds: number;
 }): Promise<{ allowed: boolean; retryAfterSeconds: number }> {
   const db = getDb();
-  const windowMs = params.windowSeconds * 1000;
-  const nowMs = Date.now();
-  const windowStartMs = Math.floor(nowMs / windowMs) * windowMs;
-  const windowStart = new Date(windowStartMs);
-  const expiresAt = new Date(windowStartMs + windowMs);
-  const retryAfterSeconds = Math.max(
-    1,
-    Math.ceil((expiresAt.getTime() - nowMs) / 1000),
-  );
+  const rateKey = `${params.namespace}:${params.bucketKey}`;
+  const windowSeconds = Math.max(1, Math.round(params.windowSeconds));
 
   const [row] = await db
     .insert(schema.publicRateLimits)
     .values({
-      rateKey: params.bucketKey,
+      rateKey,
       namespace: params.namespace,
-      windowStart,
+      windowStart: sql`NOW()`,
       requestCount: 1,
-      expiresAt,
+      expiresAt: sql`NOW() + (${windowSeconds} * interval '1 second')`,
     })
     .onConflictDoUpdate({
-      target: [
-        schema.publicRateLimits.rateKey,
-        schema.publicRateLimits.windowStart,
-      ],
+      target: schema.publicRateLimits.rateKey,
       set: {
-        requestCount: sql`${schema.publicRateLimits.requestCount} + 1`,
-        expiresAt,
+        windowStart: sql`CASE WHEN ${schema.publicRateLimits.expiresAt} <= NOW() THEN NOW() ELSE ${schema.publicRateLimits.windowStart} END`,
+        requestCount: sql`CASE WHEN ${schema.publicRateLimits.expiresAt} <= NOW() THEN 1 ELSE ${schema.publicRateLimits.requestCount} + 1 END`,
+        expiresAt: sql`CASE WHEN ${schema.publicRateLimits.expiresAt} <= NOW() THEN NOW() + (${windowSeconds} * interval '1 second') ELSE ${schema.publicRateLimits.expiresAt} END`,
       },
     })
-    .returning({ requestCount: schema.publicRateLimits.requestCount });
+    .returning({
+      requestCount: schema.publicRateLimits.requestCount,
+      retrySeconds: sql<number>`GREATEST(1, CEIL(EXTRACT(EPOCH FROM (${schema.publicRateLimits.expiresAt} - NOW()))))::int`,
+    });
 
   return {
     allowed: (row?.requestCount ?? 1) <= params.maxRequests,
-    retryAfterSeconds,
+    retryAfterSeconds: Math.max(1, row?.retrySeconds ?? windowSeconds),
   };
 }
 
@@ -90,6 +87,8 @@ async function incrementAtomicQuota(params: {
  * so Vercel serverless instances share a single conservative quota cap.
  */
 export async function consumeProviderQuota(provider: string): Promise<void> {
+  const startedAt = Date.now();
+  let activeNamespace = "loc_global_min";
   try {
     const minCheck = await incrementAtomicQuota({
       namespace: "loc_global_min",
@@ -105,6 +104,7 @@ export async function consumeProviderQuota(provider: string): Promise<void> {
       );
     }
 
+    activeNamespace = "loc_global_day";
     const dayCheck = await incrementAtomicQuota({
       namespace: "loc_global_day",
       bucketKey: provider,
@@ -120,6 +120,20 @@ export async function consumeProviderQuota(provider: string): Promise<void> {
     }
   } catch (err) {
     if (err instanceof LocationServiceError) throw err;
+    const pgDetails = extractSanitizedPgErrorDetails(err);
+    console.error("[LOCATION_DATABASE_OPERATION_FAILED]", {
+      event: "LOCATION_DATABASE_OPERATION_FAILED",
+      subsystem: "provider_quota_manager",
+      operation: "increment_provider_quota",
+      namespace: activeNamespace,
+      provider,
+      sqlState: pgDetails.sqlState,
+      errorClass: pgDetails.errorClass,
+      isTimeout: pgDetails.isTimeout,
+      providerRequestAttempted: false,
+      durationMs: Date.now() - startedAt,
+      message: pgDetails.message,
+    });
     throw new LocationServiceError(
       "DATABASE_UNAVAILABLE",
       "Location quota database check unavailable.",

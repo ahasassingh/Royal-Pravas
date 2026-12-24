@@ -850,7 +850,7 @@ export default function LocalTourAttractionsManager({
             {runLocationDiagMutation.data && (
               <div
                 data-testid="admin-location-diagnostics-results"
-                className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2 pt-1"
+                className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 pt-1"
               >
                 {runLocationDiagMutation.data.checks.map((c) => (
                   <div

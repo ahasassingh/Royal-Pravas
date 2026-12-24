@@ -82,6 +82,41 @@ export function classifyLocationDiagnosticCode(
 
 export function redactSensitiveText(input: string): string {
   return input
-    .replace(/(api_key|authorization|bearer)\s*[=:]\s*[^\s,;]+/gi, "$1=[REDACTED]")
+    .replace(/postgres(?:ql)?:\/\/[^\s,;]+/gi, "[REDACTED_DSN]")
+    .replace(/(api_key|authorization|bearer|password)\s*[=:]\s*[^\s,;]+/gi, "$1=[REDACTED]")
     .replace(/[A-Za-z0-9+/=_-]{32,}/g, "[REDACTED_TOKEN]");
+}
+
+export function extractSanitizedPgErrorDetails(err: unknown): {
+  errorClass: string;
+  sqlState: string | null;
+  isTimeout: boolean;
+  message: string;
+} {
+  const obj = err && typeof err === "object" ? (err as Record<string, unknown>) : null;
+  const cause =
+    obj?.cause && typeof obj.cause === "object"
+      ? (obj.cause as Record<string, unknown>)
+      : null;
+  const sqlState =
+    (typeof obj?.code === "string" && obj.code) ||
+    (typeof cause?.code === "string" && cause.code) ||
+    null;
+  const rawMessage =
+    err instanceof Error
+      ? err.message
+      : typeof cause?.message === "string"
+        ? cause.message
+        : String(err ?? "Unknown database error");
+  const lower = rawMessage.toLowerCase();
+  const isTimeout =
+    lower.includes("timeout") ||
+    lower.includes("timed out") ||
+    sqlState === "57014";
+  return {
+    errorClass: err instanceof Error ? err.constructor.name : typeof err,
+    sqlState,
+    isTimeout,
+    message: redactSensitiveText(rawMessage).slice(0, 240),
+  };
 }

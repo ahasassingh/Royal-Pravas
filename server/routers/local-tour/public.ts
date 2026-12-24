@@ -8,7 +8,10 @@ import {
   isLocalTourCustomerPricingEnabled,
   isLocalTourDynamicRoutingEnabled,
 } from "../../lib/env.js";
-import { hasConfirmedCoordinates } from "../../../contracts/location-services.js";
+import {
+  hasConfirmedCoordinates,
+  type NormalizedLocation,
+} from "../../../contracts/location-services.js";
 import {
   createRoutingProvider,
   isRoutingProviderConfigured,
@@ -213,6 +216,336 @@ function assertCustomizerEnabled() {
         "Customized local tour planning is temporarily unavailable. Please enquire using our standard fixed packages.",
     });
   }
+}
+
+type DynamicAttractionRow = {
+  id: number;
+  name: string;
+  latitude: string | null;
+  longitude: string | null;
+  roadAccessLatitude: string | null;
+  roadAccessLongitude: string | null;
+  roadAccessLabel: string | null;
+  sameStopGroupKey: string | null;
+  updatedAt: Date;
+};
+
+async function resolveDynamicRoutingForEvaluation(params: {
+  db: ReturnType<typeof getDb>;
+  resolvedPolicy: ReturnType<typeof mergeWithDefaultPlanningPolicy>;
+  selectedAttractionIds: number[];
+  getAttractionById: (id: number) => DynamicAttractionRow | undefined;
+  pickupLocation: string;
+  pickupResolvedLocation: NormalizedLocation | null;
+  dropLocation: string;
+  dropResolvedLocation: NormalizedLocation | null;
+  hotel: {
+    name: string;
+    latitude: string | null;
+    longitude: string | null;
+  } | null;
+}): Promise<{
+  dynamicEndpointRoutes: ResolvedEndpointRouteInput[];
+  dynamicAttractionRoutes: FeasibilityAttractionTravelInput[];
+}> {
+  const dynamicEndpointRoutes: ResolvedEndpointRouteInput[] = [];
+  const dynamicAttractionRoutes: FeasibilityAttractionTravelInput[] = [];
+
+  if (
+    !isLocalTourDynamicRoutingEnabled() ||
+    !params.resolvedPolicy.dynamicRoutingEnabled ||
+    !isRoutingProviderConfigured()
+  ) {
+    return { dynamicEndpointRoutes, dynamicAttractionRoutes };
+  }
+
+  try {
+    const routingProvider = createRoutingProvider();
+    const selectedWithCoords = params.selectedAttractionIds
+      .map((id) => params.getAttractionById(id))
+      .filter((a): a is DynamicAttractionRow => {
+        if (!a) return false;
+        const lat = a.roadAccessLatitude ?? a.latitude;
+        const lon = a.roadAccessLongitude ?? a.longitude;
+        return lat != null && lon != null;
+      });
+
+    if (selectedWithCoords.length === 0) {
+      return { dynamicEndpointRoutes, dynamicAttractionRoutes };
+    }
+
+    const attrEndpoints = selectedWithCoords.map((a) => ({
+      attr: a,
+      point: {
+        label: a.roadAccessLabel ?? a.name,
+        latitude: Number(a.roadAccessLatitude ?? a.latitude),
+        longitude: Number(a.roadAccessLongitude ?? a.longitude),
+        stopGroupKey: a.sameStopGroupKey ?? null,
+      },
+    }));
+
+    const hasHotel =
+      params.hotel?.latitude != null && params.hotel?.longitude != null;
+
+    const matrixNodes: Array<{
+      kind: "pickup" | "drop" | "hotel" | "attraction";
+      attractionId?: number;
+      point: {
+        label: string;
+        latitude: number;
+        longitude: number;
+        stopGroupKey?: string | null;
+      };
+    }> = [];
+
+    if (hasConfirmedCoordinates(params.pickupResolvedLocation)) {
+      matrixNodes.push({
+        kind: "pickup",
+        point: {
+          label: params.pickupLocation,
+          latitude: params.pickupResolvedLocation.latitude,
+          longitude: params.pickupResolvedLocation.longitude,
+        },
+      });
+    }
+    if (hasConfirmedCoordinates(params.dropResolvedLocation)) {
+      matrixNodes.push({
+        kind: "drop",
+        point: {
+          label: params.dropLocation,
+          latitude: params.dropResolvedLocation.latitude,
+          longitude: params.dropResolvedLocation.longitude,
+        },
+      });
+    }
+    if (hasHotel && params.hotel) {
+      matrixNodes.push({
+        kind: "hotel",
+        point: {
+          label: params.hotel.name,
+          latitude: Number(params.hotel.latitude),
+          longitude: Number(params.hotel.longitude),
+        },
+      });
+    }
+    for (const item of attrEndpoints) {
+      matrixNodes.push({
+        kind: "attraction",
+        attractionId: item.attr.id,
+        point: item.point,
+      });
+    }
+
+    const attrPairKeyMap = new Map<
+      string,
+      {
+        fromId: number;
+        toId: number;
+        fromPt: (typeof attrEndpoints)[number]["point"];
+        toPt: (typeof attrEndpoints)[number]["point"];
+      }
+    >();
+    for (const fromItem of attrEndpoints) {
+      for (const toItem of attrEndpoints) {
+        if (fromItem.attr.id === toItem.attr.id) continue;
+        const coordVer = `${fromItem.attr.updatedAt.getTime()}_${toItem.attr.updatedAt.getTime()}`;
+        const ck = buildRouteCacheKey({
+          provider: "ors",
+          profile: "driving-car",
+          origin: fromItem.point,
+          destination: toItem.point,
+          coordinateVersion: coordVer,
+        });
+        attrPairKeyMap.set(ck, {
+          fromId: fromItem.attr.id,
+          toId: toItem.attr.id,
+          fromPt: fromItem.point,
+          toPt: toItem.point,
+        });
+      }
+    }
+
+    const sharedHits = await getSharedAttractionRouteCache(params.db, [
+      ...attrPairKeyMap.keys(),
+    ]);
+    const uncachedAttrIds = new Set<number>();
+    for (const [ck, pair] of attrPairKeyMap.entries()) {
+      const hit = sharedHits.get(ck);
+      if (hit && hit.status === "ok" && hit.durationSeconds != null) {
+        dynamicAttractionRoutes.push({
+          fromAttractionId: pair.fromId,
+          toAttractionId: pair.toId,
+          estimatedMinutes: Math.max(1, Math.round(hit.durationSeconds / 60)),
+          estimatedDistanceKm:
+            hit.distanceMetres != null
+              ? Math.round((hit.distanceMetres / 1000) * 10) / 10
+              : null,
+          estimateSource: "cached_route",
+          verificationStatus: "approximate",
+        });
+      } else {
+        uncachedAttrIds.add(pair.fromId);
+        uncachedAttrIds.add(pair.toId);
+      }
+    }
+
+    const needsCustomerEndpoints =
+      hasConfirmedCoordinates(params.pickupResolvedLocation) ||
+      hasConfirmedCoordinates(params.dropResolvedLocation) ||
+      hasHotel;
+
+    if (needsCustomerEndpoints || uncachedAttrIds.size > 0) {
+      const matrix = await routingProvider.getMatrix({
+        origins: matrixNodes.map((n) => n.point),
+        destinations: matrixNodes.map((n) => n.point),
+        profile: "driving-car",
+      });
+
+      const toMins = (durSec: number | null, status: string) =>
+        status === "same_location"
+          ? 0
+          : durSec != null
+            ? Math.max(1, Math.round(durSec / 60))
+            : null;
+      const toKm = (distM: number | null) =>
+        distM != null ? Math.round((distM / 1000) * 10) / 10 : null;
+
+      const newSharedEntries: Array<{
+        cacheKey: string;
+        provider: string;
+        profile: string;
+        distanceMetres: number | null;
+        durationSeconds: number | null;
+        status: string;
+      }> = [];
+
+      for (let r = 0; r < matrixNodes.length; r++) {
+        const fromNode = matrixNodes[r]!;
+        for (let c = 0; c < matrixNodes.length; c++) {
+          if (r === c) continue;
+          const toNode = matrixNodes[c]!;
+          const cell = matrix.entries[r]?.[c];
+          if (
+            !cell ||
+            cell.status === "unreachable" ||
+            cell.status === "unavailable"
+          ) {
+            continue;
+          }
+          const mins = toMins(cell.durationSeconds, cell.status);
+          const distKm = toKm(cell.distanceMetres);
+
+          if (
+            fromNode.kind === "pickup" &&
+            toNode.kind === "attraction" &&
+            toNode.attractionId
+          ) {
+            dynamicEndpointRoutes.push({
+              direction: "pickup_to_attraction",
+              attractionId: toNode.attractionId,
+              durationMinutes: mins,
+              distanceKm: distKm,
+              estimateSource: "provider_routing",
+              status: cell.status,
+              verificationRequired: cell.verificationRequired,
+              notes: cell.notes ?? null,
+            });
+          } else if (
+            fromNode.kind === "attraction" &&
+            fromNode.attractionId &&
+            toNode.kind === "drop"
+          ) {
+            dynamicEndpointRoutes.push({
+              direction: "attraction_to_drop",
+              attractionId: fromNode.attractionId,
+              durationMinutes: mins,
+              distanceKm: distKm,
+              estimateSource: "provider_routing",
+              status: cell.status,
+              verificationRequired: cell.verificationRequired,
+              notes: cell.notes ?? null,
+            });
+          } else if (
+            fromNode.kind === "hotel" &&
+            toNode.kind === "attraction" &&
+            toNode.attractionId
+          ) {
+            dynamicEndpointRoutes.push({
+              direction: "hotel_to_attraction",
+              attractionId: toNode.attractionId,
+              durationMinutes: mins,
+              distanceKm: distKm,
+              estimateSource: "provider_routing",
+              status: cell.status,
+              verificationRequired: cell.verificationRequired,
+              notes: cell.notes ?? null,
+            });
+          } else if (
+            fromNode.kind === "attraction" &&
+            fromNode.attractionId &&
+            toNode.kind === "hotel"
+          ) {
+            dynamicEndpointRoutes.push({
+              direction: "attraction_to_hotel",
+              attractionId: fromNode.attractionId,
+              durationMinutes: mins,
+              distanceKm: distKm,
+              estimateSource: "provider_routing",
+              status: cell.status,
+              verificationRequired: cell.verificationRequired,
+              notes: cell.notes ?? null,
+            });
+          } else if (
+            fromNode.kind === "attraction" &&
+            toNode.kind === "attraction" &&
+            fromNode.attractionId &&
+            toNode.attractionId &&
+            mins !== null &&
+            (uncachedAttrIds.has(fromNode.attractionId) ||
+              uncachedAttrIds.has(toNode.attractionId))
+          ) {
+            dynamicAttractionRoutes.push({
+              fromAttractionId: fromNode.attractionId,
+              toAttractionId: toNode.attractionId,
+              estimatedMinutes: mins,
+              estimatedDistanceKm: distKm,
+              estimateSource: "cached_route",
+              verificationStatus: "approximate",
+            });
+            const fromAttrObj = params.getAttractionById(fromNode.attractionId);
+            const toAttrObj = params.getAttractionById(toNode.attractionId);
+            if (fromAttrObj && toAttrObj) {
+              newSharedEntries.push({
+                cacheKey: buildRouteCacheKey({
+                  provider: "ors",
+                  profile: "driving-car",
+                  origin: fromNode.point,
+                  destination: toNode.point,
+                  coordinateVersion: `${fromAttrObj.updatedAt.getTime()}_${toAttrObj.updatedAt.getTime()}`,
+                }),
+                provider: "ors",
+                profile: "driving-car",
+                distanceMetres: cell.distanceMetres,
+                durationSeconds: cell.durationSeconds,
+                status: cell.status,
+              });
+            }
+          }
+        }
+      }
+
+      if (newSharedEntries.length > 0) {
+        await setSharedAttractionRouteCache(params.db, newSharedEntries);
+      }
+    }
+  } catch (err) {
+    console.warn(
+      "[LOCAL_TOUR_ROUTING_FALLBACK]",
+      err instanceof Error ? err.message : "Dynamic matrix lookup failed",
+    );
+  }
+
+  return { dynamicEndpointRoutes, dynamicAttractionRoutes };
 }
 
 export const localTourPublicProcedures = {
@@ -599,31 +932,31 @@ export const localTourPublicProcedures = {
           : addons,
         vehicles: hideCustomPricing
           ? vehicles.map((v) => ({
-              ...v,
-              basePricePaise: 0,
-              extraKmRatePaise: 0,
-              driverAllowancePaise: 0,
-              driverOvernightAllowancePaise: 0,
-              overnightVehicleChargePaise: 0,
-              additionalChargesPaise: 0,
-              minimumChargePaise: 0,
-              parkingChargesPaise: 0,
-              tollChargesPaise: 0,
-            }))
+            ...v,
+            basePricePaise: 0,
+            extraKmRatePaise: 0,
+            driverAllowancePaise: 0,
+            driverOvernightAllowancePaise: 0,
+            overnightVehicleChargePaise: 0,
+            additionalChargesPaise: 0,
+            minimumChargePaise: 0,
+            parkingChargesPaise: 0,
+            tollChargesPaise: 0,
+          }))
           : vehicles,
         customizableAttractions: hideCustomPricing
           ? customizableAttractions.map((a) => ({
-              ...a,
-              indicativeEntryFeePaise: null,
-            }))
+            ...a,
+            indicativeEntryFeePaise: null,
+          }))
           : customizableAttractions,
         customizableHotels: hideCustomPricing
           ? customizableHotels.map((h) => ({
-              ...h,
-              perRoomPerNightPaise: null,
-              extraBedChargePaise: null,
-              mealPlanChargePerPersonPaise: null,
-            }))
+            ...h,
+            perRoomPerNightPaise: null,
+            extraBedChargePaise: null,
+            mealPlanChargePerPersonPaise: null,
+          }))
           : customizableHotels,
       };
     }),
@@ -785,11 +1118,11 @@ export const localTourPublicProcedures = {
 
       let created:
         | {
-            enquiry: typeof schema.localTourEnquiries.$inferSelect;
-            packageTitle: string;
-            vehicleName: string;
-            returnDate: string;
-          }
+          enquiry: typeof schema.localTourEnquiries.$inferSelect;
+          packageTitle: string;
+          vehicleName: string;
+          returnDate: string;
+        }
         | undefined;
       let duplicateFromRace: typeof schema.localTourEnquiries.$inferSelect | null =
         null;
@@ -1087,6 +1420,17 @@ export const localTourPublicProcedures = {
           attraction.latitude != null ? Number(attraction.latitude) : null,
         longitude:
           attraction.longitude != null ? Number(attraction.longitude) : null,
+        roadAccessible: attraction.roadAccessible,
+        roadAccessLabel: attraction.roadAccessLabel ?? null,
+        roadAccessLatitude:
+          attraction.roadAccessLatitude != null
+            ? Number(attraction.roadAccessLatitude)
+            : null,
+        roadAccessLongitude:
+          attraction.roadAccessLongitude != null
+            ? Number(attraction.roadAccessLongitude)
+            : null,
+        sameStopGroupKey: attraction.sameStopGroupKey ?? null,
         estimatedVisitMinutes: attraction.estimatedVisitMinutes,
         visitDurationOverrideMinutes:
           mapping.visitDurationOverrideMinutes ?? null,
@@ -1123,6 +1467,20 @@ export const localTourPublicProcedures = {
       }));
 
       const resolvedPolicy = mergeWithDefaultPlanningPolicy(pkg.planningPolicy);
+
+      const { dynamicEndpointRoutes, dynamicAttractionRoutes } =
+        await resolveDynamicRoutingForEvaluation({
+          db,
+          resolvedPolicy,
+          selectedAttractionIds: input.selectedAttractionIds,
+          getAttractionById: (id) => mappingByAttractionId.get(id)?.attraction,
+          pickupLocation: input.pickupLocation,
+          pickupResolvedLocation: input.pickupResolvedLocation ?? null,
+          dropLocation: input.dropLocation,
+          dropResolvedLocation: input.dropResolvedLocation ?? null,
+          hotel: null,
+        });
+
       const zoneTravelTimes = zoneTravelRows.map((z) => ({
         fromZoneKey: z.fromZoneKey,
         toZoneKey: z.toZoneKey,
@@ -1172,8 +1530,12 @@ export const localTourPublicProcedures = {
         preferredPickupTime: input.preferredPickupTime,
         pickupCity: input.pickupCity,
         pickupLocation: input.pickupLocation,
+        pickupResolvedLocation: input.pickupResolvedLocation ?? null,
         dropCity: input.dropCity,
         dropLocation: input.dropLocation,
+        dropResolvedLocation: input.dropResolvedLocation ?? null,
+        resolvedEndpointRoutes: dynamicEndpointRoutes,
+        dynamicAttractionRoutes,
         adults: input.adults,
         children: input.children,
         childAges: input.childAges,
@@ -1187,10 +1549,10 @@ export const localTourPublicProcedures = {
         intercityTravelTimes,
         hotelLocation: preferredZone
           ? {
-              name: hotelRows[0]?.name ?? null,
-              zone: preferredZone,
-              zoneKey: normalizeZoneKey(preferredZone),
-            }
+            name: hotelRows[0]?.name ?? null,
+            zone: preferredZone,
+            zoneKey: normalizeZoneKey(preferredZone),
+          }
           : null,
       };
 
@@ -1249,7 +1611,7 @@ export const localTourPublicProcedures = {
                 !candidateEval.recommendMultiDayConversion &&
                 candidateEval.feasibilityStatus !== "infeasible" &&
                 candidateEval.feasibilityStatus !==
-                  "overloaded_requires_extension")
+                "overloaded_requires_extension")
             ) {
               if (candidateEval.recommendedDays === 1) {
                 canRetainOneDayByRemovingOptional = true;
@@ -1359,13 +1721,13 @@ export const localTourPublicProcedures = {
         accommodationPreview:
           fullEval.overnightNights > 0
             ? {
-                requiredNights: fullEval.overnightNights,
-                hotelZoneAssumption:
-                  preferredZone ?? "Provisional Central Zone (Hotel TBD)",
-                isProvisionalHotelZone: !preferredZone,
-                availabilityMessage:
-                  "Hotel availability and final room rates will be confirmed by Royal Pravas after enquiry review.",
-              }
+              requiredNights: fullEval.overnightNights,
+              hotelZoneAssumption:
+                preferredZone ?? "Provisional Central Zone (Hotel TBD)",
+              isProvisionalHotelZone: !preferredZone,
+              availabilityMessage:
+                "Hotel availability and final room rates will be confirmed by Royal Pravas after enquiry review.",
+            }
             : null,
         removalSuggestions,
         canRetainOneDayByRemovingOptional,
@@ -1450,17 +1812,17 @@ export const localTourPublicProcedures = {
             pickupLocation: input.pickupLocation.trim().toLowerCase(),
             pickupCoords: hasConfirmedCoordinates(input.pickupResolvedLocation)
               ? [
-                  Number(input.pickupResolvedLocation.latitude.toFixed(5)),
-                  Number(input.pickupResolvedLocation.longitude.toFixed(5)),
-                ]
+                Number(input.pickupResolvedLocation.latitude.toFixed(5)),
+                Number(input.pickupResolvedLocation.longitude.toFixed(5)),
+              ]
               : null,
             dropCity: input.dropCity.trim().toLowerCase(),
             dropLocation: input.dropLocation.trim().toLowerCase(),
             dropCoords: hasConfirmedCoordinates(input.dropResolvedLocation)
               ? [
-                  Number(input.dropResolvedLocation.latitude.toFixed(5)),
-                  Number(input.dropResolvedLocation.longitude.toFixed(5)),
-                ]
+                Number(input.dropResolvedLocation.latitude.toFixed(5)),
+                Number(input.dropResolvedLocation.longitude.toFixed(5)),
+              ]
               : null,
             adults: input.adults,
             children: input.children,
@@ -1548,7 +1910,7 @@ export const localTourPublicProcedures = {
             feasibility.recommendedDays !== 1 ||
             feasibility.overnightNights !== 0 ||
             feasibility.scheduledAttractionCount !==
-              input.selectedAttractionIds.length))
+            input.selectedAttractionIds.length))
       ) {
         throw new TRPCError({
           code: "BAD_REQUEST",
@@ -1624,7 +1986,7 @@ export const localTourPublicProcedures = {
                   : "not_required",
               preferredHotelId:
                 feasibility.overnightNights > 0 &&
-                input.accommodationArrangement === "agency_arranged"
+                  input.accommodationArrangement === "agency_arranged"
                   ? (input.preferredHotelId ?? null)
                   : null,
               preferredHotelCategory:
@@ -1633,12 +1995,12 @@ export const localTourPublicProcedures = {
                   : null,
               roomsRequested:
                 feasibility.overnightNights > 0 &&
-                input.accommodationArrangement === "agency_arranged"
+                  input.accommodationArrangement === "agency_arranged"
                   ? (input.roomsRequested ?? 1)
                   : null,
               extraBedsRequested:
                 feasibility.overnightNights > 0 &&
-                input.accommodationArrangement === "agency_arranged"
+                  input.accommodationArrangement === "agency_arranged"
                   ? (input.extraBedsRequested ?? 0)
                   : null,
               selectedAttractionIds: input.selectedAttractionIds,
@@ -2422,18 +2784,18 @@ async function evaluateAndPriceCustomPackage(
     })),
     hotelLocation: preferredZone
       ? {
-          name: selectedHotel?.hotel.name ?? hotelRows[0]?.hotel.name ?? null,
-          zone: preferredZone,
-          zoneKey: normalizeZoneKey(preferredZone),
-          latitude:
-            selectedHotel?.hotel.latitude != null
-              ? Number(selectedHotel.hotel.latitude)
-              : null,
-          longitude:
-            selectedHotel?.hotel.longitude != null
-              ? Number(selectedHotel.hotel.longitude)
-              : null,
-        }
+        name: selectedHotel?.hotel.name ?? hotelRows[0]?.hotel.name ?? null,
+        zone: preferredZone,
+        zoneKey: normalizeZoneKey(preferredZone),
+        latitude:
+          selectedHotel?.hotel.latitude != null
+            ? Number(selectedHotel.hotel.latitude)
+            : null,
+        longitude:
+          selectedHotel?.hotel.longitude != null
+            ? Number(selectedHotel.hotel.longitude)
+            : null,
+      }
       : null,
   });
 
@@ -2495,13 +2857,13 @@ async function evaluateAndPriceCustomPackage(
     accommodationPreview:
       fullEval.overnightNights > 0
         ? {
-            requiredNights: fullEval.overnightNights,
-            hotelZoneAssumption:
-              preferredZone ?? "Provisional Central Zone (Hotel TBD)",
-            isProvisionalHotelZone: !preferredZone,
-            availabilityMessage:
-              "Hotel availability and final room rates will be confirmed by Royal Pravas after enquiry review.",
-          }
+          requiredNights: fullEval.overnightNights,
+          hotelZoneAssumption:
+            preferredZone ?? "Provisional Central Zone (Hotel TBD)",
+          isProvisionalHotelZone: !preferredZone,
+          availabilityMessage:
+            "Hotel availability and final room rates will be confirmed by Royal Pravas after enquiry review.",
+        }
         : null,
     removalSuggestions: [],
     canRetainOneDayByRemovingOptional: false,
@@ -2515,7 +2877,7 @@ async function evaluateAndPriceCustomPackage(
 
   const staleItinerary = Boolean(
     input.confirmedItineraryFingerprint &&
-      input.confirmedItineraryFingerprint !== feasibility.itineraryFingerprint,
+    input.confirmedItineraryFingerprint !== feasibility.itineraryFingerprint,
   );
 
   // Sum known monument entry fees
@@ -2574,7 +2936,7 @@ async function evaluateAndPriceCustomPackage(
           seasonalPricingApplicable:
             selectedVehicle.seasonalPricingApplicable,
         }
-      : null,
+        : null,
     estimatedRoadDistanceKm,
     distanceIsApproximate: icMatch == null && pkg.totalDistanceKm == null,
     accommodationArrangement:
@@ -2583,24 +2945,24 @@ async function evaluateAndPriceCustomPackage(
         : "not_required",
     preferredHotel: selectedHotel
       ? {
-          hotelId: selectedHotel.hotel.id,
-          name: selectedHotel.hotel.name,
-          roomCategory: selectedHotel.packageHotel.roomCategory ?? null,
-          perRoomPerNightPaise:
-            selectedHotel.packageHotel.perRoomPerNightPaise ?? null,
-          maxOccupancyPerRoom:
-            selectedHotel.packageHotel.maxOccupancyPerRoom,
-          extraBedChargePaise:
-            selectedHotel.packageHotel.extraBedChargePaise ?? null,
-          mealPlan: selectedHotel.packageHotel.mealPlan ?? null,
-          mealPlanChargePerPersonPaise:
-            selectedHotel.packageHotel.mealPlanChargePerPersonPaise ?? null,
-          pricingAvailabilityStatus: selectedHotel.packageHotel
-            .pricingAvailabilityStatus as
-            | "configured"
-            | "pending_quotation"
-            | "unavailable",
-        }
+        hotelId: selectedHotel.hotel.id,
+        name: selectedHotel.hotel.name,
+        roomCategory: selectedHotel.packageHotel.roomCategory ?? null,
+        perRoomPerNightPaise:
+          selectedHotel.packageHotel.perRoomPerNightPaise ?? null,
+        maxOccupancyPerRoom:
+          selectedHotel.packageHotel.maxOccupancyPerRoom,
+        extraBedChargePaise:
+          selectedHotel.packageHotel.extraBedChargePaise ?? null,
+        mealPlan: selectedHotel.packageHotel.mealPlan ?? null,
+        mealPlanChargePerPersonPaise:
+          selectedHotel.packageHotel.mealPlanChargePerPersonPaise ?? null,
+        pricingAvailabilityStatus: selectedHotel.packageHotel
+          .pricingAvailabilityStatus as
+          | "configured"
+          | "pending_quotation"
+          | "unavailable",
+      }
       : null,
     preferredHotelCategory: input.preferredHotelCategory ?? null,
     roomsRequested: input.roomsRequested ?? null,

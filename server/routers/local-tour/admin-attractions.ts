@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { and, asc, eq, ilike, or } from "drizzle-orm";
+import { and, asc, eq, ilike, or, sql } from "drizzle-orm";
 import { TRPCError } from "@trpc/server";
 import * as schema from "../../../db/schema.js";
 import { localToursAdminQuery } from "../../middleware.js";
@@ -44,6 +44,7 @@ import {
   isLocalTourDynamicRoutingEnabled,
 } from "../../lib/env.js";
 import { checkPublicRateLimit } from "../../lib/public-rate-limit.js";
+import { consumeProviderQuota } from "../../lib/location-services/quota-manager.js";
 import { invalidateSharedRouteCache } from "../../lib/location-services/route-cache.js";
 
 function isUniqueConstraintError(err: unknown): boolean {
@@ -186,11 +187,11 @@ export const adminAttractionProcedures = {
 
       const orsPromise = isGeocodingProviderConfigured()
         ? gatherOrsCandidates({
-            name: attr.name,
-            zone: attr.zone,
-            destination: attr.destination,
-            geocoder: new OrsGeocodingProvider({ skipQuota: true }),
-          })
+          name: attr.name,
+          zone: attr.zone,
+          destination: attr.destination,
+          geocoder: new OrsGeocodingProvider({ skipQuota: true }),
+        })
         : Promise.resolve([]);
 
       const [orsCands, overpassCands, wikiCands] = await Promise.all([
@@ -766,9 +767,9 @@ export const adminAttractionProcedures = {
       const db = getDb();
       const whereClause = input?.destination
         ? eq(
-            schema.localTourZoneTravelTimes.destinationKey,
-            normalizeDestinationKey(input.destination),
-          )
+          schema.localTourZoneTravelTimes.destinationKey,
+          normalizeDestinationKey(input.destination),
+        )
         : undefined;
 
       return db
@@ -1140,10 +1141,10 @@ export const adminAttractionProcedures = {
         })),
         hotelLocation: hotelZone
           ? {
-              name: hotelRow?.name ?? null,
-              zone: hotelZone,
-              zoneKey: normalizeZoneKey(hotelZone),
-            }
+            name: hotelRow?.name ?? null,
+            zone: hotelZone,
+            zoneKey: normalizeZoneKey(hotelZone),
+          }
           : null,
       });
     }),
@@ -1159,7 +1160,7 @@ export const adminAttractionProcedures = {
       routingBaseUrl: getOrsRoutingBaseUrl(),
       rateLimitSecretConfigured: Boolean(
         process.env.RATE_LIMIT_HMAC_SECRET?.trim() ||
-          process.env.SUPABASE_SERVICE_ROLE_KEY?.trim(),
+        process.env.SUPABASE_SERVICE_ROLE_KEY?.trim(),
       ),
     };
   }),
@@ -1179,8 +1180,8 @@ export const adminAttractionProcedures = {
       });
     }
 
-    const geocoder = new OrsGeocodingProvider({ skipQuota: true });
-    const router = new OrsRoutingProvider({ skipQuota: true });
+    const geocoder = new OrsGeocodingProvider();
+    const router = new OrsRoutingProvider();
 
     const runCheck = async (
       check: string,
@@ -1230,6 +1231,20 @@ export const adminAttractionProcedures = {
     const p2 = { label: "Shaniwar Wada, Pune", latitude: 18.5196, longitude: 73.8553 };
 
     const checks = await Promise.all([
+      runCheck("database", async () => {
+        const db = getDb();
+        await db.execute(sql`SELECT 1`);
+        return "PostgreSQL connected";
+      }),
+      runCheck("rateLimit", async () => {
+        return rl.allowed
+          ? `Allowed (remaining=${rl.remaining})`
+          : `Blocked (${rl.reason ?? "limit_exceeded"})`;
+      }),
+      runCheck("providerQuota", async () => {
+        await consumeProviderQuota("ors");
+        return "Quota table atomic increment OK";
+      }),
       runCheck("autocomplete", async () => {
         const res = await geocoder.autocomplete({
           query: "Wakad",
