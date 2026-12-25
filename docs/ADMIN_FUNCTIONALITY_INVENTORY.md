@@ -18,9 +18,11 @@
 | 3. Trip Planning | Trip Plans | `/admin/trip-planning` | `manageLocalTours` | `TripPlansListView` (`tripPlan.list`) |
 | 3. Trip Planning | Workspace | `/admin/trip-planning/:tripPlanId` | `manageLocalTours` | `TripPlanningWorkspace` (`.rp-admin-workspace-light`) |
 | 4. Local Tours | Overview | `/admin/local-tours` | `manageLocalTours` | `LocalToursOverview` |
+| 4. Local Tours | Destinations | `/admin/local-tours/destinations` | `manageLocalTours` | `DestinationList` (`localTour.admin.listDestinationSummaries`) |
+| 4. Local Tours | Destination Workspace | `/admin/local-tours/destinations/:destinationIdentifier` | `manageLocalTours` | `DestinationWorkspace`, `DestinationOverview`, `LocalPackageEditorDrawer` |
 | 4. Local Tours | Tour Packages | `/admin/local-tours/packages` | `manageLocalTours` | `LocalTourPackagesManager` + Itinerary Builder |
 | 4. Local Tours | Itineraries | `/admin/local-tours/itineraries` | `manageLocalTours` | `LocalTourItineraryBuilder` |
-| 4. Local Tours | Attractions & Planning | `/admin/local-tours/attractions` | `manageLocalTours` | `LocalTourAttractionsManager` + Simulator |
+| 4. Local Tours | Attractions & Planning | `/admin/local-tours/attractions` | `manageLocalTours` | `AttractionsAndPlanningHub` (`AttractionCatalogue`, `AttractionAssignmentManager`, `PlanningRulesEditor`, `TravelTimeManager`, `TestTourPlanner`) |
 | 5. Holiday Packages | Holiday Packages | `/admin/holiday-packages` | `managePackages` | Legacy Packages Manager |
 | 6. Resources | Vehicles | `/admin/resources/vehicles` | `manageLocalTours` | `LocalTourVehiclesManager` |
 | 6. Resources | Hotels | `/admin/resources/hotels` | `manageLocalTours` | `LocalTourHotelsManager` |

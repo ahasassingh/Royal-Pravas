@@ -230,7 +230,7 @@ type DynamicAttractionRow = {
   updatedAt: Date;
 };
 
-async function resolveDynamicRoutingForEvaluation(params: {
+export async function resolveDynamicRoutingForEvaluation(params: {
   db: ReturnType<typeof getDb>;
   resolvedPolicy: ReturnType<typeof mergeWithDefaultPlanningPolicy>;
   selectedAttractionIds: number[];

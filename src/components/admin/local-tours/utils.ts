@@ -5,6 +5,8 @@ export type AdminTabId =
   | "bookings"
   | "packages"
   | "lt_overview"
+  | "lt_destinations"
+  | "lt_destination_workspace"
   | "lt_packages"
   | "lt_vehicles"
   | "lt_itineraries"
@@ -19,6 +21,8 @@ export type AdminTabId =
 
 export type LocalToursTabId =
   | "lt_overview"
+  | "lt_destinations"
+  | "lt_destination_workspace"
   | "lt_packages"
   | "lt_vehicles"
   | "lt_itineraries"

@@ -115,6 +115,15 @@ export const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
         icon: LayoutDashboard,
       },
       {
+        id: "lt-destinations",
+        label: "Destinations",
+        route: "/admin/local-tours/destinations",
+        legacyTab: "lt_destinations",
+        permission: "manageLocalTours",
+        icon: MapPinned,
+        keywords: ["mumbai", "pune", "mahabaleshwar", "shirdi", "variants"],
+      },
+      {
         id: "lt-packages",
         label: "Tour Packages",
         route: "/admin/local-tours/packages",
@@ -315,6 +324,15 @@ export function resolveAdminRouteMeta(pathname: string): {
   permission: AdminPermissionKey;
 } {
   const normalized = pathname.replace(/\/+$/, "") || "/admin";
+  if (normalized.startsWith("/admin/local-tours/destinations/")) {
+    return {
+      groupId: "local-tours",
+      groupLabel: "Local Tours",
+      itemLabel: "Destination Workspace",
+      legacyTab: "lt_destination_workspace",
+      permission: "manageLocalTours",
+    };
+  }
   for (const group of ADMIN_NAV_GROUPS) {
     if (group.route === normalized && group.legacyTab) {
       return {

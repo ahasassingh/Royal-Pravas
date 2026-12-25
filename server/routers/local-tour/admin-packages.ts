@@ -1,5 +1,5 @@
 import { TRPCError } from "@trpc/server";
-import { and, asc, desc, eq, ilike, inArray, ne, or } from "drizzle-orm";
+import { and, asc, desc, eq, ilike, inArray, ne, or, sql } from "drizzle-orm";
 import * as schema from "../../../db/schema.js";
 import { normalizeDestinationKey } from "../../../contracts/local-tour-customizer.js";
 import { localToursAdminQuery } from "../../middleware.js";
@@ -96,6 +96,134 @@ export const adminPackageProcedures = {
           desc(schema.localTourPackages.id),
         );
     }),
+
+  listDestinationSummaries: localToursAdminQuery.query(async () => {
+    const db = getDb();
+    const [
+      packages,
+      pkgAttrCounts,
+      destAttrStats,
+      vehicleRateCounts,
+      hotelCounts,
+      zoneTravelCounts,
+      intercityTravelCounts,
+    ] = await Promise.all([
+      db
+        .select()
+        .from(schema.localTourPackages)
+        .orderBy(
+          desc(schema.localTourPackages.createdAt),
+          desc(schema.localTourPackages.id),
+        ),
+      db
+        .select({
+          packageId: schema.localTourPackageAttractions.packageId,
+          totalCount: sql<number>`count(*)::int`,
+          activeCount: sql<number>`coalesce(sum(case when ${schema.localTourAttractions.isActive} = true then 1 else 0 end), 0)::int`,
+          verifiedCount: sql<number>`coalesce(sum(case when ${schema.localTourAttractions.coordinateVerificationStatus} = 'agency_verified' then 1 else 0 end), 0)::int`,
+          missingCoordsCount: sql<number>`coalesce(sum(case when ${schema.localTourAttractions.latitude} is null or ${schema.localTourAttractions.longitude} is null then 1 else 0 end), 0)::int`,
+          needsReviewCount: sql<number>`coalesce(sum(case when ${schema.localTourAttractions.latitude} is not null and ${schema.localTourAttractions.longitude} is not null and ${schema.localTourAttractions.coordinateVerificationStatus} <> 'agency_verified' then 1 else 0 end), 0)::int`,
+          roadAccessReviewCount: sql<number>`coalesce(sum(case when ${schema.localTourAttractions.roadAccessible} = false and (${schema.localTourAttractions.roadAccessLatitude} is null or ${schema.localTourAttractions.roadAccessLongitude} is null) then 1 else 0 end), 0)::int`,
+          missingPhotosCount: sql<number>`coalesce(sum(case when jsonb_array_length(coalesce(${schema.localTourAttractions.images}, '[]'::jsonb)) = 0 then 1 else 0 end), 0)::int`,
+        })
+        .from(schema.localTourPackageAttractions)
+        .innerJoin(
+          schema.localTourAttractions,
+          eq(
+            schema.localTourPackageAttractions.attractionId,
+            schema.localTourAttractions.id,
+          ),
+        )
+        .groupBy(schema.localTourPackageAttractions.packageId),
+      db
+        .select({
+          destinationKey: schema.localTourAttractions.destinationKey,
+          catalogueCount: sql<number>`count(*)::int`,
+        })
+        .from(schema.localTourAttractions)
+        .groupBy(schema.localTourAttractions.destinationKey),
+      db
+        .select({
+          packageId: schema.localTourVehiclePricing.packageId,
+          count: sql<number>`count(*)::int`,
+        })
+        .from(schema.localTourVehiclePricing)
+        .groupBy(schema.localTourVehiclePricing.packageId),
+      db
+        .select({
+          packageId: schema.localTourPackageHotels.packageId,
+          count: sql<number>`count(*)::int`,
+        })
+        .from(schema.localTourPackageHotels)
+        .groupBy(schema.localTourPackageHotels.packageId),
+      db
+        .select({
+          destinationKey: schema.localTourZoneTravelTimes.destinationKey,
+          count: sql<number>`count(*)::int`,
+        })
+        .from(schema.localTourZoneTravelTimes)
+        .groupBy(schema.localTourZoneTravelTimes.destinationKey),
+      db
+        .select({
+          destinationKey: schema.localTourIntercityTravelTimes.destinationKey,
+          count: sql<number>`count(*)::int`,
+        })
+        .from(schema.localTourIntercityTravelTimes)
+        .groupBy(schema.localTourIntercityTravelTimes.destinationKey),
+    ]);
+
+    const attrByPkg = new Map(pkgAttrCounts.map((r) => [r.packageId, r]));
+    const catalogueByDest = new Map(
+      destAttrStats.map((r) => [r.destinationKey, r.catalogueCount]),
+    );
+    const vehByPkg = new Map(vehicleRateCounts.map((r) => [r.packageId, r.count]));
+    const hotelByPkg = new Map(hotelCounts.map((r) => [r.packageId, r.count]));
+    const zoneByDest = new Map(
+      zoneTravelCounts.map((r) => [r.destinationKey, r.count]),
+    );
+    const intercityByDest = new Map(
+      intercityTravelCounts.map((r) => [r.destinationKey, r.count]),
+    );
+
+    return packages.map((pkg) => {
+      const destKey =
+        pkg.destinationKey ?? normalizeDestinationKey(pkg.destination);
+      const a = attrByPkg.get(pkg.id);
+      return {
+        id: pkg.id,
+        title: pkg.title,
+        slug: pkg.slug,
+        departureCity: pkg.departureCity,
+        destination: pkg.destination,
+        destinationKey: destKey,
+        shortDescription: pkg.shortDescription,
+        durationDays: pkg.durationDays,
+        nights: pkg.durationNights,
+        totalDistanceKm: pkg.totalDistanceKm,
+        heroImage: pkg.heroImage,
+        isActive: pkg.isActive,
+        isCustomizable: pkg.isCustomizable,
+        isFeatured: false,
+        oneDaySupported:
+          pkg.planningPolicy?.oneDaySupported ?? pkg.durationDays <= 1,
+        maxDurationDays: pkg.maxDurationDays,
+        dynamicRoutingEnabled:
+          pkg.planningPolicy?.dynamicRoutingEnabled ?? false,
+        attractionCount: a?.totalCount ?? 0,
+        activeAttractionCount: a?.activeCount ?? 0,
+        verifiedAttractionCount: a?.verifiedCount ?? 0,
+        missingCoordsCount: a?.missingCoordsCount ?? 0,
+        needsReviewCount: a?.needsReviewCount ?? 0,
+        roadAccessReviewCount: a?.roadAccessReviewCount ?? 0,
+        missingPhotosCount: a?.missingPhotosCount ?? 0,
+        catalogueAttractionCount: catalogueByDest.get(destKey) ?? 0,
+        vehicleRatesCount: vehByPkg.get(pkg.id) ?? 0,
+        hotelAssignmentsCount: hotelByPkg.get(pkg.id) ?? 0,
+        zoneTravelCount: zoneByDest.get(destKey) ?? 0,
+        intercityTravelCount: intercityByDest.get(destKey) ?? 0,
+      };
+    });
+  }),
 
   getPackage: localToursAdminQuery
     .input(idInput)

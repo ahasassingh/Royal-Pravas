@@ -22,11 +22,10 @@
   - **Batch 2 (Completed):**
     - **AD-3:** Unified Enquiry Inbox (`/admin/enquiries`, `/admin/enquiries/leads`, `/admin/enquiries/local-tours`) with `UNION ALL` global pagination, permission-scoped detail drawer, AI itinerary preview, and preserved local tour quotation/revision workflows.
     - **AD-4:** Trip Planning Workspace 6-tab light redesign (`/admin/trip-planning/:tripPlanId`) inside `AdminLayout` with mobile section selector, unsaved-change guard, AI draft review, and exact BigInt decimal cost breakdown.
-- **Batch 3+ (Future Phases — Not Implemented Here):**
-  - **AD-3:** Unified Enquiry Inbox & CRM experience.
-  - **AD-4:** Trip Planning Workspace 6-tab redesign (`/admin/trip-planning/:tripPlanId`).
-  - **AD-5:** Destination-centric Local Tours management.
-  - **AD-6:** Attractions, coordinates, routing, scheduling policies & feasibility simulator.
+  - **Batch 3 (Completed):**
+    - **AD-5:** Destination-Centric Local Tours Management (`/admin/local-tours/destinations`, `/admin/local-tours/destinations/:destinationIdentifier`) grouping fixed + customizable variants by `departureCity::destinationKey` via `contracts/admin-destinations.ts` and `localTour.admin.listDestinationSummaries`, with `DestinationList`, `DestinationWorkspace`, `DestinationOverview`, and `LocalPackageEditorDrawer`.
+    - **AD-6:** Attractions, Location Management, Routing, Planning Policies & Test Tour Planner (`/admin/local-tours/attractions` hub and Workspace sub-tabs) featuring `AttractionCatalogue`, `CoordinateEditorDrawer` (road-access coordinates, `sameStopGroupKey`, candidate search & map pin), `AttractionAssignmentManager`, `PlanningRulesEditor` (hours/minutes inputs, driver safety, effective routing diagnostics), `TravelTimeManager` (table, directional matrix, intercity), and `TestTourPlanner` (sharing `resolveDynamicRoutingForEvaluation`).
+- **Batch 4+ (Future Phases — Not Implemented Here):**
   - **AD-7:** Vehicles, hotels, add-ons & pricing management.
   - **AD-8:** Holiday packages, departures & bookings.
   - **AD-9:** Settings, permissions & service diagnostics.

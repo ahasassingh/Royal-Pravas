@@ -1015,6 +1015,34 @@ export const simulateFeasibilityInputSchema = z.object({
   travelPace: z.enum(TRAVEL_PACES).default("balanced"),
   preferOvernightStay: z.boolean().optional(),
   tourMode: z.enum(TOUR_MODES).optional(),
+  pickupResolvedLocation: z
+    .object({
+      formattedAddress: z.string().optional(),
+      city: z.string().nullable().optional(),
+      latitude: z.number(),
+      longitude: z.number(),
+      provider: z.string().optional(),
+      precision: z
+        .enum(["exact", "street", "locality", "city", "approximate", "unknown"])
+        .optional(),
+    })
+    .passthrough()
+    .nullable()
+    .optional(),
+  dropResolvedLocation: z
+    .object({
+      formattedAddress: z.string().optional(),
+      city: z.string().nullable().optional(),
+      latitude: z.number(),
+      longitude: z.number(),
+      provider: z.string().optional(),
+      precision: z
+        .enum(["exact", "street", "locality", "city", "approximate", "unknown"])
+        .optional(),
+    })
+    .passthrough()
+    .nullable()
+    .optional(),
 });
 export type SimulateFeasibilityInput = z.infer<
   typeof simulateFeasibilityInputSchema

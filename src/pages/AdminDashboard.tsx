@@ -27,6 +27,9 @@ import {
   uploadAdminImage,
 } from '@/lib/uploadImage';
 import LocalToursAdminSection from '@/components/admin/local-tours/LocalToursAdminSection';
+import DestinationList from '@/components/admin/local-tours/destinations/DestinationList';
+import DestinationWorkspace from '@/components/admin/local-tours/destinations/DestinationWorkspace';
+import AttractionsAndPlanningHub from '@/components/admin/local-tours/attractions/AttractionsAndPlanningHub';
 import { LeadEnquiryDetails } from '@/components/admin/LeadEnquiryDetails';
 import UnifiedEnquiryInbox from '@/components/admin/enquiries/UnifiedEnquiryInbox';
 import AdminLayout from '@/components/admin/layout/AdminLayout';
@@ -59,6 +62,8 @@ const TAB_TO_ROUTE: Record<TabType, string> = {
   packages: '/admin/holiday-packages',
   trip_plans_list: '/admin/trip-planning',
   lt_overview: '/admin/local-tours',
+  lt_destinations: '/admin/local-tours/destinations',
+  lt_destination_workspace: '/admin/local-tours/destinations',
   lt_packages: '/admin/local-tours/packages',
   lt_itineraries: '/admin/local-tours/itineraries',
   lt_attractions: '/admin/local-tours/attractions',
@@ -503,7 +508,12 @@ export default function AdminDashboard() {
     activeTab === 'bookings' ||
     activeTab === 'packages' ||
     activeTab === 'sub_admins' ||
-    (activeTab.startsWith('lt_') && activeTab !== 'lt_enquiries');
+    (activeTab.startsWith('lt_') &&
+      activeTab !== 'lt_enquiries' &&
+      activeTab !== 'lt_destinations' &&
+      activeTab !== 'lt_destination_workspace' &&
+      activeTab !== 'lt_packages' &&
+      activeTab !== 'lt_attractions');
 
   return (
     <AdminLayout
@@ -1342,8 +1352,23 @@ export default function AdminDashboard() {
             </div>
           )}
 
-          {/* Local Tours Management Section */}
-          {activeTab.startsWith('lt_') && hasLocalToursAccess && (
+          {/* AD-5 Destination-Centric Local Tours & AD-6 Attractions/Planning */}
+          {(activeTab === 'lt_destinations' || activeTab === 'lt_packages') &&
+            hasLocalToursAccess && <DestinationList />}
+          {activeTab === 'lt_destination_workspace' &&
+            hasLocalToursAccess && <DestinationWorkspace />}
+          {activeTab === 'lt_attractions' && hasLocalToursAccess && (
+            <AttractionsAndPlanningHub />
+          )}
+
+          {/* Remaining Local Tours Management Section (AD-7+ transitional) */}
+          {activeTab.startsWith('lt_') &&
+            activeTab !== 'lt_enquiries' &&
+            activeTab !== 'lt_destinations' &&
+            activeTab !== 'lt_destination_workspace' &&
+            activeTab !== 'lt_packages' &&
+            activeTab !== 'lt_attractions' &&
+            hasLocalToursAccess && (
             <LocalToursAdminSection
               activeTab={activeTab as LocalToursTabId}
               onSelectTab={(tab) => setActiveTab(tab)}

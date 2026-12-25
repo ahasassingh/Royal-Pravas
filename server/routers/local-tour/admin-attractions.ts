@@ -20,6 +20,8 @@ import {
   upsertZoneTravelTimeSchema,
 } from "../../../contracts/local-tour-customizer.js";
 import { evaluateLocalTourFeasibility } from "../../lib/local-tour-scheduler/index.js";
+import { resolveDynamicRoutingForEvaluation } from "./public.js";
+import type { NormalizedLocation } from "../../../contracts/location-services.js";
 import { auditAttractionCoordinates } from "../../lib/location-services/attraction-resolver.js";
 import {
   gatherOrsCandidates,
@@ -1025,6 +1027,8 @@ export const adminAttractionProcedures = {
         .select({
           name: schema.localTourHotels.name,
           location: schema.localTourHotels.location,
+          latitude: schema.localTourHotels.latitude,
+          longitude: schema.localTourHotels.longitude,
         })
         .from(schema.localTourPackageHotels)
         .innerJoin(
@@ -1035,6 +1039,72 @@ export const adminAttractionProcedures = {
         .limit(1);
 
       const hotelZone = hotelRow?.location?.trim() || null;
+      const resolvedPolicy = mergeWithDefaultPlanningPolicy(pkg.planningPolicy);
+      const attractionById = new Map(
+        mappings.map(({ attraction }) => [attraction.id, attraction]),
+      );
+
+      const { dynamicEndpointRoutes, dynamicAttractionRoutes } =
+        await resolveDynamicRoutingForEvaluation({
+          db,
+          resolvedPolicy,
+          selectedAttractionIds: input.selectedAttractionIds,
+          getAttractionById: (id) => attractionById.get(id),
+          pickupLocation: input.pickupLocation,
+          pickupResolvedLocation:
+            (input.pickupResolvedLocation as NormalizedLocation | null | undefined) ??
+            null,
+          dropLocation: input.dropLocation,
+          dropResolvedLocation:
+            (input.dropResolvedLocation as NormalizedLocation | null | undefined) ??
+            null,
+          hotel: hotelRow
+            ? {
+                name: hotelRow.name,
+                latitude: hotelRow.latitude,
+                longitude: hotelRow.longitude,
+              }
+            : null,
+        });
+
+      const pickupLoc: NormalizedLocation | null = input.pickupResolvedLocation
+        ? {
+            enteredAddress:
+              input.pickupResolvedLocation.formattedAddress ||
+              input.pickupLocation,
+            formattedAddress:
+              input.pickupResolvedLocation.formattedAddress ||
+              input.pickupLocation,
+            latitude: input.pickupResolvedLocation.latitude,
+            longitude: input.pickupResolvedLocation.longitude,
+            providerName: input.pickupResolvedLocation.provider ?? "ors",
+            providerLocationId: null,
+            source: "agency_confirmed",
+            precision: input.pickupResolvedLocation.precision ?? "locality",
+            confidence: "high",
+            customerConfirmed: true,
+            resolvedAt: new Date().toISOString(),
+            city: input.pickupResolvedLocation.city ?? input.pickupCity,
+          }
+        : null;
+      const dropLoc: NormalizedLocation | null = input.dropResolvedLocation
+        ? {
+            enteredAddress:
+              input.dropResolvedLocation.formattedAddress || input.dropLocation,
+            formattedAddress:
+              input.dropResolvedLocation.formattedAddress || input.dropLocation,
+            latitude: input.dropResolvedLocation.latitude,
+            longitude: input.dropResolvedLocation.longitude,
+            providerName: input.dropResolvedLocation.provider ?? "ors",
+            providerLocationId: null,
+            source: "agency_confirmed",
+            precision: input.dropResolvedLocation.precision ?? "locality",
+            confidence: "high",
+            customerConfirmed: true,
+            resolvedAt: new Date().toISOString(),
+            city: input.dropResolvedLocation.city ?? input.dropCity,
+          }
+        : null;
 
       return evaluateLocalTourFeasibility({
         packageId: pkg.id,
@@ -1055,6 +1125,17 @@ export const adminAttractionProcedures = {
             attraction.latitude != null ? Number(attraction.latitude) : null,
           longitude:
             attraction.longitude != null ? Number(attraction.longitude) : null,
+          roadAccessible: attraction.roadAccessible,
+          roadAccessLabel: attraction.roadAccessLabel ?? null,
+          roadAccessLatitude:
+            attraction.roadAccessLatitude != null
+              ? Number(attraction.roadAccessLatitude)
+              : null,
+          roadAccessLongitude:
+            attraction.roadAccessLongitude != null
+              ? Number(attraction.roadAccessLongitude)
+              : null,
+          sameStopGroupKey: attraction.sameStopGroupKey ?? null,
           estimatedVisitMinutes: attraction.estimatedVisitMinutes,
           visitDurationOverrideMinutes:
             mapping.visitDurationOverrideMinutes ?? null,
@@ -1094,13 +1175,19 @@ export const adminAttractionProcedures = {
         preferredPickupTime: input.preferredPickupTime,
         pickupCity: input.pickupCity,
         pickupLocation: input.pickupLocation,
+        pickupResolvedLocation: pickupLoc,
         dropCity: input.dropCity,
         dropLocation: input.dropLocation,
+        dropResolvedLocation: dropLoc,
+        resolvedEndpointRoutes: dynamicEndpointRoutes,
+        dynamicAttractionRoutes,
         adults: input.adults,
         children: input.children,
+        childAges: input.childAges,
         seniorCitizens: input.seniorCitizens,
         travelPace: input.travelPace,
-        planningPolicy: mergeWithDefaultPlanningPolicy(pkg.planningPolicy),
+        tourMode: input.tourMode,
+        planningPolicy: resolvedPolicy,
         zoneTravelTimes: zoneTravelRows.map((z) => ({
           fromZoneKey: z.fromZoneKey,
           toZoneKey: z.toZoneKey,
@@ -1144,6 +1231,10 @@ export const adminAttractionProcedures = {
             name: hotelRow?.name ?? null,
             zone: hotelZone,
             zoneKey: normalizeZoneKey(hotelZone),
+            latitude:
+              hotelRow?.latitude != null ? Number(hotelRow.latitude) : null,
+            longitude:
+              hotelRow?.longitude != null ? Number(hotelRow.longitude) : null,
           }
           : null,
       });
