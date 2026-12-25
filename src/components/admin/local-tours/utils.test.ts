@@ -37,6 +37,8 @@ const mockAuthState: {
   logout: () => undefined,
 };
 
+let mockPathname = "/admin";
+
 vi.mock("react-router", () => ({
   Link: ({
     to,
@@ -47,6 +49,8 @@ vi.mock("react-router", () => ({
     children: React.ReactNode;
     className?: string;
   }) => React.createElement("a", { href: to, className }, children),
+  useLocation: () => ({ pathname: mockPathname }),
+  useNavigate: () => () => undefined,
 }));
 
 vi.mock("@/hooks/useAuth", () => ({
@@ -66,6 +70,17 @@ vi.mock("@/providers/trpc", () => ({
     }),
     admin: {
       getMetrics: { useQuery: () => ({ data: undefined, isLoading: false }) },
+      getDashboardSummary: {
+        useQuery: () => ({
+          data: undefined,
+          isLoading: false,
+          isError: false,
+          refetch: vi.fn(),
+        }),
+      },
+      getSettingsSummary: {
+        useQuery: () => ({ data: undefined, isLoading: false }),
+      },
       listSubAdmins: {
         useQuery: () => ({ data: [], isLoading: false, refetch: vi.fn() }),
       },
@@ -106,6 +121,9 @@ vi.mock("@/providers/trpc", () => ({
         listPackages: { useQuery: () => ({ data: [], isLoading: false }) },
         listVehicles: { useQuery: () => ({ data: [], isLoading: false }) },
       },
+    },
+    tripPlan: {
+      listByLeadIds: { useQuery: () => ({ data: [], isLoading: false }) },
     },
   },
 }));
@@ -248,6 +266,7 @@ async function renderDashboardHtml(): Promise<string> {
 
 describe("AdminDashboard Local Tours permission rendering", () => {
   it("renders Local Tours nav links for Master Admin", async () => {
+    mockPathname = "/admin/local-tours";
     mockAuthState.user = {
       id: 1,
       email: "master@royalpravas.in",
@@ -257,14 +276,17 @@ describe("AdminDashboard Local Tours permission rendering", () => {
       permissions: {},
     };
     const html = await renderDashboardHtml();
-    expect(html).toContain("Local Tours Overview");
-    expect(html).toContain("Seasonal Pricing");
+    expect(html).toContain("Local Tours");
+    expect(html).toContain("Tour Packages");
+    expect(html).toContain("Attractions &amp; Planning");
     expect(html).toContain("Enquiries");
-    expect(html).toContain("Booking Requests");
-    expect(html).toContain("Sub-Admins");
+    expect(html).toContain("Bookings");
+    expect(html).toContain("Pricing");
+    expect(html).toContain("Administration");
   });
 
   it("renders Local Tours nav links for sub-admin with manageLocalTours", async () => {
+    mockPathname = "/admin/local-tours";
     mockAuthState.user = {
       id: 2,
       email: "local@royalpravas.in",
@@ -274,16 +296,17 @@ describe("AdminDashboard Local Tours permission rendering", () => {
       permissions: { manageLocalTours: true },
     };
     const html = await renderDashboardHtml();
-    expect(html).toContain("Local Tours Overview");
+    expect(html).toContain("Local Tours");
     expect(html).toContain("Tour Packages");
     expect(html).toContain("Enquiries");
-    expect(html).toContain("Booking Requests");
+    expect(html).toContain("Bookings");
     expect(html).toContain("Published Packages");
     expect(html).toContain("Total Vehicles");
-    expect(html).not.toContain("Sub-Admins");
+    expect(html).not.toContain("Administration");
   });
 
   it("hides Local Tours nav links for sub-admin without manageLocalTours", async () => {
+    mockPathname = "/admin";
     mockAuthState.user = {
       id: 3,
       email: "fixed@royalpravas.in",
@@ -298,9 +321,9 @@ describe("AdminDashboard Local Tours permission rendering", () => {
       },
     };
     const html = await renderDashboardHtml();
-    expect(html).toContain("Packages");
-    expect(html).not.toContain("Local Tours Overview");
-    expect(html).not.toContain("Seasonal Pricing");
-    expect(html).not.toContain("Booking Requests");
+    expect(html).toContain("Holiday Packages");
+    expect(html).not.toContain("Local Tours");
+    expect(html).not.toContain("Resources");
+    expect(html).not.toContain("Pricing");
   });
 });

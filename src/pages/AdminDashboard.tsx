@@ -1,14 +1,12 @@
-import { useRef, useState } from 'react';
-import { Link } from 'react-router';
+import { useMemo, useRef, useState } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router';
 import { useAuth } from '@/hooks/useAuth';
 import { trpc } from '@/providers/trpc';
 import { toast } from 'sonner';
 import {
-  LayoutDashboard,
   Users,
   Package,
   CreditCard,
-  TrendingUp,
   Loader2,
   ChevronDown,
   ChevronUp,
@@ -17,20 +15,11 @@ import {
   MapPin,
   Calendar,
   ArrowLeft,
-  LogOut,
-  DollarSign,
   AlertCircle,
-  Clock,
-  Settings as SettingsIcon,
   Plus,
   Trash2,
   Map,
-  Car,
-  Hotel,
   Sparkles,
-  Percent,
-  MessageSquare,
-  ClipboardCheck,
   Upload,
 } from 'lucide-react';
 import {
@@ -39,19 +28,47 @@ import {
 } from '@/lib/uploadImage';
 import LocalToursAdminSection from '@/components/admin/local-tours/LocalToursAdminSection';
 import { LeadEnquiryDetails } from '@/components/admin/LeadEnquiryDetails';
+import AdminLayout from '@/components/admin/layout/AdminLayout';
+import {
+  getPermittedAdminNavGroups,
+  hasAdminPermission,
+  resolveAdminRouteMeta,
+} from '@/components/admin/layout/AdminNavigationConfig';
+import DashboardOverview from '@/components/admin/dashboard/DashboardOverview';
+import TripPlansListView from '@/components/admin/dashboard/TripPlansListView';
+import AdminSettingsSummaryView from '@/components/admin/dashboard/AdminSettingsSummaryView';
 import type { Lead } from '../../db/schema';
 import {
   LEAD_STATUSES,
 } from '../../contracts/trip-enquiry';
+import { getEnquirySourceMeta } from '../../contracts/enquiry-source';
 import {
   type AdminTabId,
   type LocalToursTabId,
   canAccessLocalTours,
-  getDefaultAdminTab,
-  getVisibleAdminTabIds,
 } from '@/components/admin/local-tours/utils';
 
-type TabType = AdminTabId;
+type TabType = AdminTabId | 'trip_plans_list';
+
+const TAB_TO_ROUTE: Record<TabType, string> = {
+  overview: '/admin',
+  leads: '/admin/enquiries/leads',
+  bookings: '/admin/bookings/holidays',
+  packages: '/admin/holiday-packages',
+  trip_plans_list: '/admin/trip-planning',
+  lt_overview: '/admin/local-tours',
+  lt_packages: '/admin/local-tours/packages',
+  lt_itineraries: '/admin/local-tours/itineraries',
+  lt_attractions: '/admin/local-tours/attractions',
+  lt_vehicles: '/admin/resources/vehicles',
+  lt_hotels: '/admin/resources/hotels',
+  lt_addons: '/admin/resources/addons',
+  lt_pricing: '/admin/pricing/seasonal',
+  lt_enquiries: '/admin/enquiries/local-tours',
+  lt_bookings: '/admin/bookings/local-tours',
+  sub_admins: '/admin/administration/team',
+  settings: '/admin/administration/settings',
+};
 
 interface SubAdminPerms {
   managePackages: boolean;
@@ -68,8 +85,13 @@ interface SubAdminRow {
 
 export default function AdminDashboard() {
   const { user, isLoading: authLoading, logout } = useAuth();
-  const [selectedTab, setSelectedTab] = useState<TabType | null>(null);
-  const setActiveTab = (tab: TabType) => setSelectedTab(tab);
+  const location = useLocation();
+  const navigate = useNavigate();
+  const routeMeta = resolveAdminRouteMeta(location.pathname);
+  const activeTab: TabType = routeMeta.legacyTab;
+  const setActiveTab = (tab: TabType) => {
+    navigate(TAB_TO_ROUTE[tab] || '/admin');
+  };
   const [expandedLead, setExpandedLead] = useState<number | null>(null);
   const [startingLeadId, setStartingLeadId] = useState<number | null>(null);
   const [leadSearch, setLeadSearch] = useState('');
@@ -174,33 +196,52 @@ export default function AdminDashboard() {
     setIsPackageModalOpen(true);
   };
 
-  const { data: metrics, isLoading: metricsLoading, refetch: refetchMetrics } = trpc.admin.getMetrics.useQuery(undefined, {
-    enabled: !!user && user.role === 'admin' && (user.isMasterAdmin || !!user.permissions?.manageBookings || !!user.permissions?.managePackages || !!user.permissions?.manageLeads),
+  const isLeadsTab = activeTab === 'leads';
+  const isBookingsTab = activeTab === 'bookings';
+  const isPackagesTab = activeTab === 'packages';
+  const isSubAdminsTab = activeTab === 'sub_admins';
+  const isOverviewTab = activeTab === 'overview';
+
+  const { refetch: refetchMetrics } = trpc.admin.getMetrics.useQuery(undefined, {
+    enabled: false,
+  });
+  const dashboardSummaryQuery = trpc.admin.getDashboardSummary.useQuery(undefined, {
+    enabled: !!user && user.role === 'admin' && isOverviewTab,
   });
   const { data: leads, isLoading: leadsLoading, refetch: refetchLeads } = trpc.lead.list.useQuery(undefined, {
-    enabled: !!user && user.role === 'admin' && (user.isMasterAdmin || !!user.permissions?.manageLeads),
+    enabled: !!user && user.role === 'admin' && isLeadsTab && (user.isMasterAdmin || !!user.permissions?.manageLeads),
   });
   const { data: bookings, isLoading: bookingsLoading, refetch: refetchBookings } = trpc.booking.list.useQuery(undefined, {
-    enabled: !!user && user.role === 'admin' && (user.isMasterAdmin || !!user.permissions?.manageBookings),
+    enabled: !!user && user.role === 'admin' && isBookingsTab && (user.isMasterAdmin || !!user.permissions?.manageBookings),
   });
   const { data: packagesList, refetch: refetchPackages } = trpc.package.list.useQuery(undefined, {
-    enabled: !!user && user.role === 'admin' && (user.isMasterAdmin || !!user.permissions?.managePackages),
+    enabled: !!user && user.role === 'admin' && isPackagesTab && (user.isMasterAdmin || !!user.permissions?.managePackages),
   });
   const { data: subAdmins, isLoading: subAdminsLoading, refetch: refetchSubAdmins } = trpc.admin.listSubAdmins.useQuery(undefined, {
-    enabled: !!user && !!user.isMasterAdmin,
+    enabled: !!user && !!user.isMasterAdmin && isSubAdminsTab,
   });
   const hasTripPlanningAccess = !!user && user.role === 'admin' && canAccessLocalTours(user);
-  const tripPlanListQuery = trpc.tripPlan?.list?.useQuery(
-    { page: 1, pageSize: 100 },
-    { enabled: hasTripPlanningAccess },
+  const visibleLeadIds = useMemo(
+    () => ((leads ?? []) as Lead[]).map((l) => l.id).slice(0, 500),
+    [leads],
   );
-  const tripPlansList = tripPlanListQuery?.data;
-  const tripPlanByLeadId = new globalThis.Map<number, { id: number; status: string }>(
-    (tripPlansList?.items ?? []).map((item) => [
-      item.tripPlan.leadId,
-      { id: item.tripPlan.id, status: item.tripPlan.status },
-    ]),
+  const tripPlanByLeadQuery = trpc.tripPlan?.listByLeadIds?.useQuery(
+    { leadIds: visibleLeadIds },
+    {
+      enabled:
+        hasTripPlanningAccess &&
+        isLeadsTab &&
+        visibleLeadIds.length > 0,
+    },
   );
+  const tripPlanByLeadId = useMemo(() => {
+    const map = new globalThis.Map<number, { id: number; status: string }>();
+    const raw = tripPlanByLeadQuery?.data ?? {};
+    for (const [k, v] of Object.entries(raw)) {
+      if (v) map.set(Number(k), { id: v.id, status: v.status });
+    }
+    return map;
+  }, [tripPlanByLeadQuery?.data]);
   const createTripPlanMutation = trpc.tripPlan?.createFromLead?.useMutation({
     onSuccess: (res) => {
       setStartingLeadId(null);
@@ -440,42 +481,9 @@ export default function AdminDashboard() {
   }
 
   const hasLocalToursAccess = canAccessLocalTours(user);
-  const visibleTabIds = getVisibleAdminTabIds(user);
-  const activeTab: TabType =
-    selectedTab && visibleTabIds.includes(selectedTab)
-      ? selectedTab
-      : getDefaultAdminTab(user);
-
-  const primaryTabs = [
-    ...(user.isMasterAdmin || user.permissions?.manageBookings || user.permissions?.managePackages || user.permissions?.manageLeads
-      ? [{ id: 'overview' as TabType, label: 'Overview', icon: LayoutDashboard }]
-      : []),
-    ...(user.isMasterAdmin || user.permissions?.manageLeads ? [{ id: 'leads' as TabType, label: 'Leads', icon: Users }] : []),
-    ...(user.isMasterAdmin || user.permissions?.manageBookings ? [{ id: 'bookings' as TabType, label: 'Bookings', icon: CreditCard }] : []),
-    ...(user.isMasterAdmin || user.permissions?.managePackages ? [{ id: 'packages' as TabType, label: 'Packages', icon: Package }] : []),
-  ];
-
-  const localToursTabs: Array<{ id: LocalToursTabId; label: string; icon: typeof LayoutDashboard }> = hasLocalToursAccess
-    ? [
-        { id: 'lt_overview', label: 'Local Tours Overview', icon: LayoutDashboard },
-        { id: 'lt_packages', label: 'Tour Packages', icon: Map },
-        { id: 'lt_vehicles', label: 'Vehicles', icon: Car },
-        { id: 'lt_itineraries', label: 'Itineraries', icon: Calendar },
-        { id: 'lt_attractions', label: 'Attractions & Feasibility', icon: MapPin },
-        { id: 'lt_hotels', label: 'Hotels', icon: Hotel },
-        { id: 'lt_addons', label: 'Add-ons', icon: Sparkles },
-        { id: 'lt_pricing', label: 'Seasonal Pricing', icon: Percent },
-        { id: 'lt_enquiries', label: 'Enquiries', icon: MessageSquare },
-        { id: 'lt_bookings', label: 'Booking Requests', icon: ClipboardCheck },
-      ]
-    : [];
-
-  const systemTabs = [
-    ...(user.isMasterAdmin ? [{ id: 'sub_admins' as TabType, label: 'Sub-Admins', icon: Users }] : []),
-    ...(user.isMasterAdmin ? [{ id: 'settings' as TabType, label: 'Settings', icon: SettingsIcon }] : []),
-  ];
-
-  const tabs = [...primaryTabs, ...localToursTabs, ...systemTabs];
+  const navGroups = getPermittedAdminNavGroups(user);
+  const hasCurrentRouteAccess = hasAdminPermission(user, routeMeta.permission);
+  const attentionCount = dashboardSummaryQuery.data?.attentionItems?.length ?? 0;
 
   const statusColors: Record<string, string> = {
     new: 'bg-blue-500/20 text-blue-400',
@@ -489,198 +497,56 @@ export default function AdminDashboard() {
     paid: 'bg-green-500/20 text-green-400',
   };
 
+  const isLegacyTab =
+    activeTab === 'leads' ||
+    activeTab === 'bookings' ||
+    activeTab === 'packages' ||
+    activeTab === 'sub_admins' ||
+    activeTab.startsWith('lt_');
+
   return (
-    <div className="min-h-screen flex" style={{ backgroundColor: '#001233' }}>
-      {/* Sidebar */}
-      <aside className="w-64 shrink-0 border-r border-[#F7FFF7]/10 hidden md:flex flex-col">
-        <div className="p-6 border-b border-[#F7FFF7]/10">
-          <Link to="/" className="flex items-center gap-2">
-            <span className="font-mono-display text-[#FFD60A] text-sm tracking-[0.15em] uppercase">
-              Royal Tours
-            </span>
-          </Link>
-          <p className="text-[#CED0CE]/60 text-xs mt-1">Admin Dashboard</p>
-        </div>
-
-        <nav className="flex-1 p-4 space-y-1 overflow-y-auto">
-          {primaryTabs.map((tab) => (
-            <button
-              key={tab.id}
-              onClick={() => setActiveTab(tab.id)}
-              className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-body transition-colors ${
-                activeTab === tab.id
-                  ? 'bg-[#FFD60A]/10 text-[#FFD60A]'
-                  : 'text-[#CED0CE] hover:bg-[#F7FFF7]/5 hover:text-[#F7FFF7]'
-              }`}
-            >
-              <tab.icon className="w-4 h-4" />
-              {tab.label}
-            </button>
-          ))}
-
-          {localToursTabs.length > 0 && (
-            <div className="pt-4 mt-4 border-t border-[#F7FFF7]/10 space-y-1">
-              <p className="px-4 pb-1 text-[11px] font-semibold uppercase tracking-wider text-[#CED0CE]/60">
-                Local Tours
-              </p>
-              {localToursTabs.map((tab) => (
-                <button
-                  key={tab.id}
-                  onClick={() => setActiveTab(tab.id)}
-                  className={`w-full flex items-center gap-3 px-4 py-2.5 rounded-xl text-sm font-body transition-colors ${
-                    activeTab === tab.id
-                      ? 'bg-[#FFD60A]/10 text-[#FFD60A]'
-                      : 'text-[#CED0CE] hover:bg-[#F7FFF7]/5 hover:text-[#F7FFF7]'
-                  }`}
-                >
-                  <tab.icon className="w-4 h-4" />
-                  {tab.label}
-                </button>
-              ))}
-            </div>
-          )}
-
-          {systemTabs.length > 0 && (
-            <div className="pt-4 mt-4 border-t border-[#F7FFF7]/10 space-y-1">
-              {systemTabs.map((tab) => (
-                <button
-                  key={tab.id}
-                  onClick={() => setActiveTab(tab.id)}
-                  className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-body transition-colors ${
-                    activeTab === tab.id
-                      ? 'bg-[#FFD60A]/10 text-[#FFD60A]'
-                      : 'text-[#CED0CE] hover:bg-[#F7FFF7]/5 hover:text-[#F7FFF7]'
-                  }`}
-                >
-                  <tab.icon className="w-4 h-4" />
-                  {tab.label}
-                </button>
-              ))}
-            </div>
-          )}
-        </nav>
-
-        <div className="p-4 border-t border-[#F7FFF7]/10">
-          <div className="flex items-center gap-3 mb-3">
-            <div className="w-8 h-8 bg-[#FFD60A]/10 rounded-full flex items-center justify-center">
-              <span className="text-[#FFD60A] text-xs font-bold">{user.name?.[0] || 'A'}</span>
-            </div>
-            <div className="flex-1 min-w-0">
-              <p className="text-[#F7FFF7] text-sm font-medium truncate">{user.name || 'Admin'}</p>
-              <p className="text-[#CED0CE]/60 text-xs truncate">{user.email}</p>
-            </div>
-          </div>
-          <button
-            onClick={() => logout()}
-            className="w-full flex items-center gap-2 px-4 py-2 text-[#CED0CE] hover:text-red-400 text-sm transition-colors"
+    <AdminLayout
+      groups={navGroups}
+      activeGroupId={routeMeta.groupId}
+      groupLabel={routeMeta.groupLabel}
+      itemLabel={routeMeta.itemLabel}
+      userName={user.name || 'Admin'}
+      userRoleLabel={user.isMasterAdmin ? 'Master Admin' : 'Team Member'}
+      isMasterAdmin={Boolean(user.isMasterAdmin)}
+      attentionCount={attentionCount}
+      onLogout={() => logout()}
+    >
+      {!hasCurrentRouteAccess ? (
+        <div className="bg-white border border-[#E2E8F0] rounded-2xl p-8 text-center max-w-lg mx-auto space-y-4">
+          <AlertCircle className="w-10 h-10 text-[#B45309] mx-auto" />
+          <h1 className="rp-admin-heading font-bold text-xl text-[#102A43]">
+            Access Restricted
+          </h1>
+          <p className="text-sm text-[#475569]">
+            You do not have permission to view {routeMeta.itemLabel}.
+          </p>
+          <Link
+            to="/admin"
+            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#FFC928] hover:bg-[#F5B800] text-[#102A43] text-xs font-bold"
           >
-            <LogOut className="w-4 h-4" />
-            Logout
-          </button>
+            Return to Dashboard
+          </Link>
         </div>
-      </aside>
-
-      {/* Mobile Header */}
-      <div className="md:hidden fixed top-0 left-0 right-0 z-50 bg-[#001233]/95 backdrop-blur-md border-b border-[#F7FFF7]/10 px-4 py-3 flex items-center justify-between">
-        <span className="font-mono-display text-[#FFD60A] text-xs tracking-[0.15em] uppercase">Admin</span>
-        <div className="flex gap-2 overflow-x-auto">
-          {tabs.map((tab) => (
-            <button
-              key={tab.id}
-              onClick={() => setActiveTab(tab.id)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-body whitespace-nowrap ${
-                activeTab === tab.id ? 'bg-[#FFD60A]/10 text-[#FFD60A]' : 'text-[#CED0CE]'
-              }`}
-            >
-              {tab.label}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {/* Main Content */}
-      <main className="flex-1 overflow-auto pt-16 md:pt-0">
-        <div className="p-6 md:p-10 max-w-6xl mx-auto">
-          {/* Overview Tab */}
+      ) : (
+        <div className={isLegacyTab ? 'rp-admin-legacy-surface' : ''}>
+          {/* AD-2 Operational Dashboard Overview */}
           {activeTab === 'overview' && (
-            <div className="space-y-8">
-              <div className="flex items-center justify-between">
-                <h1 className="font-display font-bold text-[#F7FFF7] text-2xl">Dashboard Overview</h1>
-                <Link to="/" className="text-[#CED0CE] hover:text-[#FFD60A] text-sm flex items-center gap-1">
-                  <ArrowLeft className="w-4 h-4" />
-                  Back to Site
-                </Link>
-              </div>
+            <DashboardOverview userName={user.name || 'Admin'} />
+          )}
 
-              {metricsLoading ? (
-                <div className="flex items-center justify-center py-12">
-                  <Loader2 className="w-6 h-6 text-[#FFD60A] animate-spin" />
-                </div>
-              ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                  {[
-                    { label: 'Total Leads', value: metrics?.totalLeads || 0, icon: Users, color: 'text-blue-400' },
-                    { label: 'Total Bookings', value: metrics?.totalBookings || 0, icon: CreditCard, color: 'text-green-400' },
-                    { label: 'Pending Requests', value: metrics?.pendingRequests || 0, icon: Clock, color: 'text-yellow-400' },
-                    { label: 'Revenue (INR)', value: `₹${(metrics?.revenueCollected || 0).toLocaleString('en-IN')}`, icon: DollarSign, color: 'text-[#FFD60A]' },
-                  ].map((card, index) => (
-                    <div key={index} className="bg-[#2B2D42]/30 border border-[#F7FFF7]/10 rounded-xl p-5">
-                      <div className="flex items-center justify-between mb-3">
-                        <card.icon className={`w-5 h-5 ${card.color}`} />
-                        <TrendingUp className="w-4 h-4 text-[#CED0CE]/40" />
-                      </div>
-                      <p className="font-mono-display text-[#F7FFF7] text-2xl font-bold">{card.value}</p>
-                      <p className="text-[#CED0CE]/60 text-sm mt-1">{card.label}</p>
-                    </div>
-                  ))}
-                </div>
-              )}
+          {/* Trip Planning Workspaces Listing */}
+          {activeTab === 'trip_plans_list' && hasLocalToursAccess && (
+            <TripPlansListView />
+          )}
 
-              {/* Recent Activity */}
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                <div className="bg-[#2B2D42]/30 border border-[#F7FFF7]/10 rounded-xl p-6">
-                  <h3 className="font-display font-bold text-[#F7FFF7] mb-4">Recent Leads</h3>
-                  {leads && leads.length > 0 ? (
-                    <div className="space-y-3">
-                      {leads.slice(0, 5).map((lead: any) => (
-                        <div key={lead.id} className="flex items-center justify-between py-2 border-b border-[#F7FFF7]/5 last:border-0">
-                          <div>
-                            <p className="text-[#F7FFF7] text-sm font-medium">{lead.name}</p>
-                            <p className="text-[#CED0CE]/60 text-xs">{lead.destination}</p>
-                          </div>
-                          <span className={`text-xs px-2 py-1 rounded-full ${statusColors[lead.status] || ''}`}>
-                            {lead.status}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  ) : (
-                    <p className="text-[#CED0CE]/60 text-sm">No leads yet</p>
-                  )}
-                </div>
-
-                <div className="bg-[#2B2D42]/30 border border-[#F7FFF7]/10 rounded-xl p-6">
-                  <h3 className="font-display font-bold text-[#F7FFF7] mb-4">Recent Bookings</h3>
-                  {bookings && bookings.length > 0 ? (
-                    <div className="space-y-3">
-                      {bookings.slice(0, 5).map((booking: any) => (
-                        <div key={booking.id} className="flex items-center justify-between py-2 border-b border-[#F7FFF7]/5 last:border-0">
-                          <div>
-                            <p className="text-[#F7FFF7] text-sm font-medium">{booking.name}</p>
-                            <p className="text-[#CED0CE]/60 text-xs">{booking.packageTitle || `Package #${booking.packageId}`}</p>
-                          </div>
-                          <span className={`text-xs px-2 py-1 rounded-full ${statusColors[booking.paymentStatus] || ''}`}>
-                            {booking.paymentStatus}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  ) : (
-                    <p className="text-[#CED0CE]/60 text-sm">No bookings yet</p>
-                  )}
-                </div>
-              </div>
-            </div>
+          {/* Read-Only Settings Summary (AD-0 / AD-1) */}
+          {activeTab === 'settings' && user.isMasterAdmin && (
+            <AdminSettingsSummaryView />
           )}
 
           {/* Leads Tab */}
@@ -738,6 +604,7 @@ export default function AdminDashboard() {
                       <option value="all">All Sources</option>
                       <option value="trip_planner">Trip Planning Form</option>
                       <option value="ai_planner">AI Trip Planner</option>
+                      <option value="quick_enquiry">Quick Enquiry</option>
                     </select>
                     <select
                       aria-label="Filter by status"
@@ -774,7 +641,7 @@ export default function AdminDashboard() {
                                 {lead.status}
                               </span>
                               <span className="text-[11px] px-2 py-0.5 rounded-full bg-white/10 text-[#CED0CE]">
-                                {lead.enquirySource === 'trip_planner' ? 'Trip Form' : 'AI Lead'}
+                                {getEnquirySourceMeta(lead.enquirySource).label}
                               </span>
                             </div>
                             <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[#CED0CE]/75 text-xs sm:text-sm">
@@ -1463,58 +1330,6 @@ export default function AdminDashboard() {
             </div>
           )}
 
-          {/* Settings Tab */}
-          {activeTab === 'settings' && (
-            <div className="space-y-6">
-              <h1 className="font-display font-bold text-[#F7FFF7] text-2xl">Admin Settings</h1>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                
-                {/* General Settings */}
-                <div className="bg-[#2B2D42]/30 border border-[#F7FFF7]/10 rounded-xl p-6">
-                  <h3 className="font-display font-bold text-[#F7FFF7] text-lg mb-4">Notification Configurations</h3>
-                  <div className="space-y-4">
-                    <div>
-                      <label className="block text-sm text-[#CED0CE] mb-1">Admin Notification Email</label>
-                      <input
-                        type="email"
-                        defaultValue="admin@royaltours.com"
-                        className="w-full bg-[#001233]/50 border border-[#F7FFF7]/10 rounded-xl px-4 py-2 text-[#F7FFF7] focus:outline-none"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-sm text-[#CED0CE] mb-1">Customer Support Hotline</label>
-                      <input
-                        type="text"
-                        defaultValue="+91 98765 43210"
-                        className="w-full bg-[#001233]/50 border border-[#F7FFF7]/10 rounded-xl px-4 py-2 text-[#F7FFF7] focus:outline-none"
-                      />
-                    </div>
-                  </div>
-                </div>
-
-                {/* System & Mode Settings */}
-                <div className="bg-[#2B2D42]/30 border border-[#F7FFF7]/10 rounded-xl p-6">
-                  <h3 className="font-display font-bold text-[#F7FFF7] text-lg mb-4">Payment & API Modes</h3>
-                  <div className="space-y-4 text-sm text-[#CED0CE]">
-                    <div className="flex items-center justify-between py-2 border-b border-[#F7FFF7]/5">
-                      <span>Mock Razorpay Sandbox</span>
-                      <span className="text-green-400 font-bold">ACTIVE (Test Mode)</span>
-                    </div>
-                    <div className="flex items-center justify-between py-2 border-b border-[#F7FFF7]/5">
-                      <span>Supabase Auth</span>
-                      <span className="text-green-400 font-bold">ACTIVE</span>
-                    </div>
-                    <div className="flex items-center justify-between py-2">
-                      <span>Gemini API Model</span>
-                      <span className="text-[#FFD60A] font-bold">Gemini 2.5 Flash</span>
-                    </div>
-                  </div>
-                </div>
-
-              </div>
-            </div>
-          )}
-
           {/* Local Tours Management Section */}
           {activeTab.startsWith('lt_') && hasLocalToursAccess && (
             <LocalToursAdminSection
@@ -1755,7 +1570,7 @@ export default function AdminDashboard() {
             </div>
           )}
         </div>
-      </main>
-    </div>
+      )}
+    </AdminLayout>
   );
 }

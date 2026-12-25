@@ -102,9 +102,9 @@ export default function LocalTourBookingsManager() {
           Local Tour Booking Requests
         </h1>
         <p className="text-sm text-[#CED0CE] mt-1">
-          Booking requests converted from agency-approved enquiries with
-          immutable itinerary and quotation snapshots. Online payment settlement
-          is deferred to Phase 6.
+          Booking requests converted from agency-approved enquiries preserving
+          the original customer itinerary and quotation. Online payment
+          collection is currently disabled (enquiry-only mode).
         </p>
       </div>
 

@@ -287,12 +287,12 @@ export default function LocalTourSeasonalPricingManager({
         <Info className="w-5 h-5 text-blue-300 shrink-0 mt-0.5" />
         <div className="text-xs text-[#CED0CE] space-y-1">
           <p className="font-semibold text-[#F7FFF7]">
-            Phase 5 Deterministic Pricing Policy
+            How Pricing Rules Work
           </p>
           <p>
-            Customer quote computation runs exclusively on the backend in
-            Phase 5: vehicle-specific rules take precedence over package-wide
-            rules, only one seasonal override applies per date/scope, and
+            Customer quote computation runs exclusively on the server:
+            vehicle-specific rules take precedence over package-wide rules,
+            only one seasonal override applies per date/scope, and
             surcharges/discounts follow priority and explicit stacking order.
           </p>
         </div>

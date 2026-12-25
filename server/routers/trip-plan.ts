@@ -1389,4 +1389,36 @@ export const tripPlanRouter = createRouter({
         return loadTripPlanWorkspace(tx, tripPlan.id);
       });
     }),
+
+  listByLeadIds: localToursAdminQuery
+    .input(
+      z.object({
+        leadIds: z.array(z.number().int().positive()).max(500),
+      }),
+    )
+    .query(async ({ input }) => {
+      if (input.leadIds.length === 0) {
+        return {} as Record<number, { id: number; status: string; title: string }>;
+      }
+      const db = getDb();
+      const rows = await db
+        .select({
+          id: schema.tripPlans.id,
+          leadId: schema.tripPlans.leadId,
+          status: schema.tripPlans.status,
+          title: schema.tripPlans.title,
+        })
+        .from(schema.tripPlans)
+        .where(inArray(schema.tripPlans.leadId, input.leadIds));
+
+      const map: Record<number, { id: number; status: string; title: string }> = {};
+      for (const row of rows) {
+        map[row.leadId] = {
+          id: row.id,
+          status: row.status,
+          title: row.title,
+        };
+      }
+      return map;
+    }),
 });

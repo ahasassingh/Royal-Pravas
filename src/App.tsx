@@ -49,6 +49,7 @@ export default function App() {
           path="/admin/trip-planning/:tripPlanId"
           element={<TripPlanningWorkspace />}
         />
+        <Route path="/admin/*" element={<AdminDashboard />} />
         <Route path="/login" element={<Login />} />
         <Route path="/about" element={<About />} />
         <Route path="/contact" element={<Contact />} />

@@ -434,8 +434,8 @@ export default function LocalTourAttractionsManager({
             Attractions, Policies &amp; Travel Matrix
           </h1>
           <p className="text-xs text-[#CED0CE]/75 mt-1">
-            Phase LT-C2: Manage reusable destination attractions, package
-            policies, travel-time matrices, and run feasibility simulations.
+            Manage reusable destination attractions, tour planning rules,
+            travel times, and test the tour planner.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">

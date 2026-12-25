@@ -206,3 +206,53 @@
 ::-webkit-scrollbar-thumb:hover {
   background: #e6c109;
 }
+
+/* =====================================================================
+   Royal Pravas Admin Design System (.rp-admin)
+   ===================================================================== */
+.rp-admin {
+  --rp-admin-sidebar: #071D33;
+  --rp-admin-sidebar-hover: #102D49;
+  --rp-admin-sidebar-active: #173B59;
+  --rp-admin-accent: #FFC928;
+  --rp-admin-accent-hover: #F5B800;
+  --rp-admin-bg: #F5F7FA;
+  --rp-admin-surface: #FFFFFF;
+  --rp-admin-text: #102A43;
+  --rp-admin-body: #334155;
+  --rp-admin-muted: #64748B;
+  --rp-admin-border: #E2E8F0;
+  --rp-admin-success: #047857;
+  --rp-admin-success-bg: #ECFDF5;
+  --rp-admin-warning: #B45309;
+  --rp-admin-warning-bg: #FFFBEB;
+  --rp-admin-error: #DC2626;
+  --rp-admin-error-bg: #FEF2F2;
+  --rp-admin-info: #1D4ED8;
+  --rp-admin-info-bg: #EFF6FF;
+  background-color: var(--rp-admin-bg);
+  color: var(--rp-admin-body);
+  font-family: 'Inter', system-ui, -apple-system, sans-serif;
+}
+
+.rp-admin h1,
+.rp-admin h2,
+.rp-admin h3,
+.rp-admin .rp-admin-heading {
+  font-family: 'Plus Jakarta Sans', 'Inter', system-ui, sans-serif;
+}
+
+/* Contained dark surface for legacy AD-3..AD-9 managers awaiting dedicated redesign */
+.rp-admin-legacy-surface {
+  background-color: #071D33;
+  color: #F7FFF7;
+  border-radius: 16px;
+  padding: 20px;
+  border: 1px solid #173B59;
+}
+
+@media (min-width: 768px) {
+  .rp-admin-legacy-surface {
+    padding: 24px;
+  }
+}

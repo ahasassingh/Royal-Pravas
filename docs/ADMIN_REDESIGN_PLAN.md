@@ -1,0 +1,32 @@
+# Royal Pravas — Admin Panel UI/UX Redesign Plan (`ADMIN_REDESIGN_PLAN.md`)
+
+**Date:** 2026-12-25  
+**Scope:** Complete redesign of the Royal Pravas administrative workspace across AD-0 through AD-10.
+
+## 1. Existing Architecture Findings
+- `src/pages/AdminDashboard.tsx` (1,761 lines) previously combined authentication guards, sidebar navigation, overview metrics, leads, bookings, holiday packages, settings, sub-admin management, and `LocalToursAdminSection` in a single file using local `selectedTab` state.
+- `md` breakpoint sidebar (`256px`) compressed content severely on `803×1021` tablets, and mobile rendered a horizontal scroll row of 16 tab buttons instead of an accessible drawer.
+- `AdminDashboard.tsx` eagerly fired `admin.getMetrics`, `lead.list`, `booking.list`, `package.list`, `admin.listSubAdmins`, and `tripPlan.list({ page: 1, pageSize: 100 })` on initial mount regardless of active tab.
+- **AD-0 Issues Confirmed:**
+  1. `lead.enquirySource === 'trip_planner' ? 'Trip Form' : 'AI Lead'` misclassified `quick_enquiry` leads as `AI Lead` and lacked a `Quick Enquiry` filter.
+  2. Settings tab displayed hardcoded fake inputs (`admin@royaltours.com`, `+91 98765 43210`) with no save handler, plus hardcoded `Mock Razorpay Sandbox` and `Gemini 2.5 Flash` labels.
+  3. `tripPlan.list({ pageSize: 100 })` could miss trip plans for leads beyond the first 100 trip plans.
+  4. Development terminology (`Phase LT-C2`, `Phase 5`, etc.) appeared in operational UI descriptions.
+
+## 2. Planned Phases (AD-0 through AD-10)
+- **Batch 1 (Current):**
+  - **AD-0:** Architecture audit & existing corrections (enquiry source mapping, read-only env-backed settings summary, bounded `tripPlan.listByLeadIds`, metric definitions, dev terminology cleanup).
+  - **AD-1:** `.rp-admin` light-first design system, 9-group responsive sidebar, mobile drawer, white topbar, `Ctrl/Cmd+K` command palette, React Router `/admin/*` deep-link routes, transitional compatibility wrappers.
+  - **AD-2:** Operational command centre (`admin.getDashboardSummary`, `Asia/Kolkata` greeting, 4 permission-scoped metric cards, Needs Your Attention queue, Recent Enquiries, Upcoming Trips, Quick Actions).
+- **Batch 2+ (Future Phases — Not Implemented Here):**
+  - **AD-3:** Unified Enquiry Inbox & CRM experience.
+  - **AD-4:** Trip Planning Workspace 6-tab redesign (`/admin/trip-planning/:tripPlanId`).
+  - **AD-5:** Destination-centric Local Tours management.
+  - **AD-6:** Attractions, coordinates, routing, scheduling policies & feasibility simulator.
+  - **AD-7:** Vehicles, hotels, add-ons & pricing management.
+  - **AD-8:** Holiday packages, departures & bookings.
+  - **AD-9:** Settings, permissions & service diagnostics.
+  - **AD-10:** Final accessibility, performance, responsive & functional regression audit.
+
+## 3. Rollback Strategy
+- All AD-0..AD-2 changes are additive and backward-compatible. `/admin` and `/admin/trip-planning/:tripPlanId` remain intact, no database migrations are altered, and existing managers remain functional inside scoped transitional compatibility containers. Rollback is a single `git revert` or Vercel Instant Rollback.
