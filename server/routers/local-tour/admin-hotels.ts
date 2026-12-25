@@ -1,5 +1,6 @@
 import { TRPCError } from "@trpc/server";
 import { and, asc, eq, ilike } from "drizzle-orm";
+import { z } from "zod";
 import * as schema from "../../../db/schema.js";
 import { localToursAdminQuery } from "../../middleware.js";
 import { getDb } from "../../queries/connection.js";
@@ -20,6 +21,41 @@ import {
 } from "./schemas.js";
 
 export const adminHotelProcedures = {
+  listAllPackageHotels: localToursAdminQuery
+    .input(z.object({ packageId: z.number().int().positive().optional() }).optional())
+    .query(async ({ input }) => {
+      const db = getDb();
+      return db
+        .select({
+          assignment: schema.localTourPackageHotels,
+          hotel: schema.localTourHotels,
+          packageTitle: schema.localTourPackages.title,
+          packageDestination: schema.localTourPackages.destination,
+        })
+        .from(schema.localTourPackageHotels)
+        .innerJoin(
+          schema.localTourHotels,
+          eq(schema.localTourPackageHotels.hotelId, schema.localTourHotels.id),
+        )
+        .innerJoin(
+          schema.localTourPackages,
+          eq(
+            schema.localTourPackageHotels.packageId,
+            schema.localTourPackages.id,
+          ),
+        )
+        .where(
+          input?.packageId
+            ? eq(schema.localTourPackageHotels.packageId, input.packageId)
+            : undefined,
+        )
+        .orderBy(
+          asc(schema.localTourPackageHotels.packageId),
+          asc(schema.localTourPackageHotels.displayOrder),
+          asc(schema.localTourPackageHotels.id),
+        );
+    }),
+
   listHotels: localToursAdminQuery
     .input(listHotelsInput)
     .query(async ({ input }) => {

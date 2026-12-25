@@ -22,6 +22,7 @@ import type { AdminTabId, AdminUserLike } from "../local-tours/utils";
 export type AdminPermissionKey =
   | "any_admin"
   | "any_enquiry"
+  | "any_booking"
   | "manageLeads"
   | "manageBookings"
   | "managePackages"
@@ -200,7 +201,7 @@ export const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
         id: "pricing-vehicles",
         label: "Vehicle Pricing",
         route: "/admin/pricing/vehicles",
-        legacyTab: "lt_vehicles",
+        legacyTab: "lt_vehicle_pricing",
         permission: "manageLocalTours",
         icon: Car,
       },
@@ -208,7 +209,7 @@ export const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
         id: "pricing-hotels",
         label: "Hotel Rates",
         route: "/admin/pricing/hotels",
-        legacyTab: "lt_hotels",
+        legacyTab: "lt_hotel_rates",
         permission: "manageLocalTours",
         icon: Hotel,
       },
@@ -226,8 +227,16 @@ export const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
     id: "bookings",
     label: "Bookings",
     icon: CalendarCheck,
-    permission: "any_admin",
+    permission: "any_booking",
     children: [
+      {
+        id: "bookings-all",
+        label: "All Bookings",
+        route: "/admin/bookings",
+        legacyTab: "bookings_unified",
+        permission: "any_booking",
+        icon: CalendarCheck,
+      },
       {
         id: "bookings-holidays",
         label: "Holiday Bookings",
@@ -292,6 +301,11 @@ export function hasAdminPermission(
   if (permission === "any_enquiry") {
     return Boolean(
       user.permissions?.manageLeads || user.permissions?.manageLocalTours,
+    );
+  }
+  if (permission === "any_booking") {
+    return Boolean(
+      user.permissions?.manageBookings || user.permissions?.manageLocalTours,
     );
   }
   return Boolean(user.permissions?.[permission]);

@@ -8,6 +8,23 @@ import { isDepartureExpiredIndia } from "../../contracts/package-trust.js";
 import { isEnquiryOnlyModeEnabled } from "../lib/env.js";
 
 export const packageRouter = createRouter({
+  listAdmin: adminQuery.query(async ({ ctx }) => {
+    if (!ctx.user?.isMasterAdmin && !ctx.user?.permissions?.managePackages) {
+      throw new TRPCError({
+        code: "FORBIDDEN",
+        message: "Access Denied: You do not have permission to view packages.",
+      });
+    }
+    const db = getDb();
+    const rows = await db.select().from(schema.packages);
+    const enquiryOnlyMode = isEnquiryOnlyModeEnabled();
+    return rows.map((row) => ({
+      ...row,
+      isDepartureExpired: isDepartureExpiredIndia(row.departureDate),
+      enquiryOnlyMode,
+    }));
+  }),
+
   list: publicQuery.query(async () => {
     const db = getDb();
     const rows = await db
@@ -74,6 +91,7 @@ export const packageRouter = createRouter({
         inclusions: z.array(z.string()).optional(),
         exclusions: z.array(z.string()).optional(),
         description: z.string().optional(),
+        isActive: z.boolean().default(true),
       })
     )
     .mutation(async ({ ctx, input }) => {
@@ -84,7 +102,7 @@ export const packageRouter = createRouter({
         });
       }
       const db = getDb();
-      const insertData = { ...input, isActive: true };
+      const insertData = { ...input, isActive: input.isActive ?? true };
       const result = await db
         .insert(schema.packages)
         .values(insertData as schema.InsertPackage)

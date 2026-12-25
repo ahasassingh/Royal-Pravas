@@ -26,6 +26,11 @@ import {
   listUnifiedEnquiriesInput,
   queryUnifiedEnquiries,
 } from "../lib/unified-enquiries.js";
+import {
+  getUnifiedBookingDetail,
+  queryUnifiedBookings,
+} from "../lib/unified-bookings.js";
+import { listUnifiedBookingsInputSchema } from "../../contracts/unified-booking.js";
 
 export const adminRouter = createRouter({
   getMetrics: adminQuery.query(async ({ ctx }) => {
@@ -253,5 +258,31 @@ export const adminRouter = createRouter({
         recordType: input.recordType,
         recordId: input.recordId,
       });
+    }),
+
+  listUnifiedBookings: adminQuery
+    .input(listUnifiedBookingsInputSchema)
+    .query(async ({ ctx, input }) => {
+      const user = ctx.user;
+      if (!user || user.role !== "admin") {
+        throw new TRPCError({
+          code: "FORBIDDEN",
+          message: "Administrator access required.",
+        });
+      }
+      return queryUnifiedBookings(getDb(), user, input);
+    }),
+
+  getUnifiedBookingDetail: adminQuery
+    .input(z.object({ unifiedId: z.string().min(1) }))
+    .query(async ({ ctx, input }) => {
+      const user = ctx.user;
+      if (!user || user.role !== "admin") {
+        throw new TRPCError({
+          code: "FORBIDDEN",
+          message: "Administrator access required.",
+        });
+      }
+      return getUnifiedBookingDetail(getDb(), user, input.unifiedId);
     }),
 });

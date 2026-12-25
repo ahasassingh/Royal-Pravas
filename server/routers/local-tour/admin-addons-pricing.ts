@@ -21,6 +21,70 @@ import {
 } from "./schemas.js";
 
 export const adminAddonAndPricingProcedures = {
+  listAllAddons: localToursAdminQuery
+    .input(z.object({ packageId: z.number().int().positive().optional() }).optional())
+    .query(async ({ input }) => {
+      const db = getDb();
+      return db
+        .select({
+          addon: schema.localTourAddons,
+          packageTitle: schema.localTourPackages.title,
+          packageDestination: schema.localTourPackages.destination,
+        })
+        .from(schema.localTourAddons)
+        .innerJoin(
+          schema.localTourPackages,
+          eq(schema.localTourAddons.packageId, schema.localTourPackages.id),
+        )
+        .where(
+          input?.packageId
+            ? eq(schema.localTourAddons.packageId, input.packageId)
+            : undefined,
+        )
+        .orderBy(
+          asc(schema.localTourAddons.packageId),
+          asc(schema.localTourAddons.id),
+        );
+    }),
+
+  listAllPricingRules: localToursAdminQuery
+    .input(z.object({ packageId: z.number().int().positive().optional() }).optional())
+    .query(async ({ input }) => {
+      const db = getDb();
+      return db
+        .select({
+          rule: schema.localTourSeasonalPricing,
+          packageTitle: schema.localTourPackages.title,
+          packageDestination: schema.localTourPackages.destination,
+          vehicleName: schema.localTourVehicles.name,
+        })
+        .from(schema.localTourSeasonalPricing)
+        .innerJoin(
+          schema.localTourPackages,
+          eq(
+            schema.localTourSeasonalPricing.packageId,
+            schema.localTourPackages.id,
+          ),
+        )
+        .leftJoin(
+          schema.localTourVehicles,
+          eq(
+            schema.localTourSeasonalPricing.vehicleId,
+            schema.localTourVehicles.id,
+          ),
+        )
+        .where(
+          input?.packageId
+            ? eq(schema.localTourSeasonalPricing.packageId, input.packageId)
+            : undefined,
+        )
+        .orderBy(
+          desc(schema.localTourSeasonalPricing.priority),
+          asc(schema.localTourSeasonalPricing.startDate),
+          asc(schema.localTourSeasonalPricing.id),
+        );
+    }),
+
   listAddons: localToursAdminQuery
     .input(packageIdInput)
     .query(async ({ input }) => {

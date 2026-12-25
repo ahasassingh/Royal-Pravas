@@ -37,10 +37,10 @@ import AttractionAssignmentManager from "../attractions/AttractionAssignmentMana
 import PlanningRulesEditor from "../planning/PlanningRulesEditor";
 import TravelTimeManager from "../planning/TravelTimeManager";
 import TestTourPlanner from "../planning/TestTourPlanner";
+import VehiclePricingManager from "../resources/VehiclePricingManager";
+import HotelsCatalogueManager from "../resources/HotelsCatalogueManager";
+import AddonsManager from "../resources/AddonsManager";
 import LocalTourItineraryBuilder from "../LocalTourItineraryBuilder";
-import LocalTourVehiclesManager from "../LocalTourVehiclesManager";
-import LocalTourHotelsManager from "../LocalTourHotelsManager";
-import LocalTourAddonsManager from "../LocalTourAddonsManager";
 
 const VALID_SECTIONS: DestinationWorkspaceSection[] = [
   "overview",
@@ -509,30 +509,26 @@ export default function DestinationWorkspace() {
           )}
 
           {activeSection === "vehicles" && selectedPackage && (
-            <div className="rp-admin-legacy-surface">
-              <LocalTourVehiclesManager
-                selectedPackageId={selectedPackage.id}
-                onSelectPackageId={setSelectedPkg}
-              />
-            </div>
+            <VehiclePricingManager
+              selectedPackageId={selectedPackage.id}
+              onSelectPackageId={setSelectedPkg}
+              scopedDestinationKey={group.destinationKey}
+            />
           )}
 
           {activeSection === "accommodation" && selectedPackage && (
-            <div className="rp-admin-legacy-surface">
-              <LocalTourHotelsManager
-                selectedPackageId={selectedPackage.id}
-                onSelectPackageId={setSelectedPkg}
-              />
-            </div>
+            <HotelsCatalogueManager
+              initialSection="assignments"
+              selectedPackageId={selectedPackage.id}
+              scopedDestinationKey={group.destinationKey}
+            />
           )}
 
           {activeSection === "addons" && selectedPackage && (
-            <div className="rp-admin-legacy-surface">
-              <LocalTourAddonsManager
-                selectedPackageId={selectedPackage.id}
-                onSelectPackageId={setSelectedPkg}
-              />
-            </div>
+            <AddonsManager
+              selectedPackageId={selectedPackage.id}
+              scopedDestinationKey={group.destinationKey}
+            />
           )}
 
           {activeSection === "planning_rules" && selectedPackage && (

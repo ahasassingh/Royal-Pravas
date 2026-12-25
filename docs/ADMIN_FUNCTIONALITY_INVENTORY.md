@@ -23,15 +23,16 @@
 | 4. Local Tours | Tour Packages | `/admin/local-tours/packages` | `manageLocalTours` | `LocalTourPackagesManager` + Itinerary Builder |
 | 4. Local Tours | Itineraries | `/admin/local-tours/itineraries` | `manageLocalTours` | `LocalTourItineraryBuilder` |
 | 4. Local Tours | Attractions & Planning | `/admin/local-tours/attractions` | `manageLocalTours` | `AttractionsAndPlanningHub` (`AttractionCatalogue`, `AttractionAssignmentManager`, `PlanningRulesEditor`, `TravelTimeManager`, `TestTourPlanner`) |
-| 5. Holiday Packages | Holiday Packages | `/admin/holiday-packages` | `managePackages` | Legacy Packages Manager |
-| 6. Resources | Vehicles | `/admin/resources/vehicles` | `manageLocalTours` | `LocalTourVehiclesManager` |
-| 6. Resources | Hotels | `/admin/resources/hotels` | `manageLocalTours` | `LocalTourHotelsManager` |
-| 6. Resources | Add-ons | `/admin/resources/addons` | `manageLocalTours` | `LocalTourAddonsManager` |
-| 7. Pricing | Vehicle Pricing | `/admin/pricing/vehicles` | `manageLocalTours` | `LocalTourVehiclesManager` (rate view) |
-| 7. Pricing | Hotel Rates | `/admin/pricing/hotels` | `manageLocalTours` | `LocalTourHotelsManager` (rate view) |
-| 7. Pricing | Seasonal Pricing | `/admin/pricing/seasonal` | `manageLocalTours` | `LocalTourSeasonalPricingManager` |
-| 8. Bookings | Holiday Bookings | `/admin/bookings/holidays` | `manageBookings` | Legacy Bookings Manager |
-| 8. Bookings | Local Tour Booking Requests | `/admin/bookings/local-tours` | `manageLocalTours` | `LocalTourBookingsManager` |
+| 5. Holiday Packages | Holiday Packages | `/admin/holiday-packages` | `managePackages` | `HolidayPackagesManager` + `GuidedPackageEditor` (`package.listAdmin`) |
+| 6. Resources | Vehicles | `/admin/resources/vehicles` | `manageLocalTours` | `VehicleFleetManager` + `VehicleEditorDrawer` |
+| 6. Resources | Hotels | `/admin/resources/hotels` | `manageLocalTours` | `HotelsCatalogueManager` (`catalogue`) + `HotelEditorDrawer` |
+| 6. Resources | Add-ons | `/admin/resources/addons` | `manageLocalTours` | `AddonsManager` |
+| 7. Pricing | Vehicle Pricing | `/admin/pricing/vehicles` | `manageLocalTours` | `VehiclePricingManager` (Package Rates, Matrix, Editor, Preview) |
+| 7. Pricing | Hotel Rates | `/admin/pricing/hotels` | `manageLocalTours` | `HotelsCatalogueManager` (`assignments`) + `HotelAssignmentDrawer` |
+| 7. Pricing | Seasonal Pricing | `/admin/pricing/seasonal` | `manageLocalTours` | `SeasonalPricingManager` + `SeasonalRuleEditorDrawer` |
+| 8. Bookings | All Bookings | `/admin/bookings` | `manageBookings` or `manageLocalTours` | `UnifiedBookingsInbox` (`admin.listUnifiedBookings`) + `BookingDetailsDrawer` |
+| 8. Bookings | Holiday Bookings | `/admin/bookings/holidays` | `manageBookings` | `UnifiedBookingsInbox` (`initialScope="holiday_bookings"`) |
+| 8. Bookings | Local Tour Booking Requests | `/admin/bookings/local-tours` | `manageLocalTours` | `UnifiedBookingsInbox` (`initialScope="local_tour_bookings"`) |
 | 9. Administration | Team & Permissions | `/admin/administration/team` | `isMasterAdmin` | Legacy Sub-Admin Manager |
 | 9. Administration | Settings | `/admin/administration/settings` | `isMasterAdmin` | Read-only `admin.getSettingsSummary` |
 

@@ -25,9 +25,10 @@
   - **Batch 3 (Completed):**
     - **AD-5:** Destination-Centric Local Tours Management (`/admin/local-tours/destinations`, `/admin/local-tours/destinations/:destinationIdentifier`) grouping fixed + customizable variants by `departureCity::destinationKey` via `contracts/admin-destinations.ts` and `localTour.admin.listDestinationSummaries`, with `DestinationList`, `DestinationWorkspace`, `DestinationOverview`, and `LocalPackageEditorDrawer`.
     - **AD-6:** Attractions, Location Management, Routing, Planning Policies & Test Tour Planner (`/admin/local-tours/attractions` hub and Workspace sub-tabs) featuring `AttractionCatalogue`, `CoordinateEditorDrawer` (road-access coordinates, `sameStopGroupKey`, candidate search & map pin), `AttractionAssignmentManager`, `PlanningRulesEditor` (hours/minutes inputs, driver safety, effective routing diagnostics), `TravelTimeManager` (table, directional matrix, intercity), and `TestTourPlanner` (sharing `resolveDynamicRoutingForEvaluation`).
-- **Batch 4+ (Future Phases — Not Implemented Here):**
-  - **AD-7:** Vehicles, hotels, add-ons & pricing management.
-  - **AD-8:** Holiday packages, departures & bookings.
+  - **Batch 4 (Completed):**
+    - **AD-7:** Resources & Pricing Management (`/admin/resources/vehicles`, `/admin/pricing/vehicles`, `/admin/resources/hotels`, `/admin/pricing/hotels`, `/admin/resources/addons`, `/admin/pricing/seasonal`) and Destination Workspace (`vehicles`, `accommodation`, `addons` sections) using integer paise inputs, Pricing Matrix, non-persisting server `previewVehiclePricing`, hotel assignments (`configured` vs `pending_quotation`), add-ons, and seasonal rule precedence.
+    - **AD-8:** Holiday Packages (`/admin/holiday-packages` + 7-step `GuidedPackageEditor` preserving expired departure rules and enquiry-only mode) and Unified Booking Management (`/admin/bookings`, `/admin/bookings/holidays`, `/admin/bookings/local-tours`) via `admin.listUnifiedBookings` / `admin.getUnifiedBookingDetail` with source-specific authorization and immutable snapshots.
+- **Batch 5 (Future Phases — Not Implemented Here):**
   - **AD-9:** Settings, permissions & service diagnostics.
   - **AD-10:** Final accessibility, performance, responsive & functional regression audit.
 

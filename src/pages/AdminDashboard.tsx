@@ -30,6 +30,13 @@ import LocalToursAdminSection from '@/components/admin/local-tours/LocalToursAdm
 import DestinationList from '@/components/admin/local-tours/destinations/DestinationList';
 import DestinationWorkspace from '@/components/admin/local-tours/destinations/DestinationWorkspace';
 import AttractionsAndPlanningHub from '@/components/admin/local-tours/attractions/AttractionsAndPlanningHub';
+import VehicleFleetManager from '@/components/admin/local-tours/resources/VehicleFleetManager';
+import VehiclePricingManager from '@/components/admin/local-tours/resources/VehiclePricingManager';
+import HotelsCatalogueManager from '@/components/admin/local-tours/resources/HotelsCatalogueManager';
+import AddonsManager from '@/components/admin/local-tours/resources/AddonsManager';
+import SeasonalPricingManager from '@/components/admin/local-tours/resources/SeasonalPricingManager';
+import HolidayPackagesManager from '@/components/admin/holiday-packages/HolidayPackagesManager';
+import UnifiedBookingsInbox from '@/components/admin/bookings/UnifiedBookingsInbox';
 import { LeadEnquiryDetails } from '@/components/admin/LeadEnquiryDetails';
 import UnifiedEnquiryInbox from '@/components/admin/enquiries/UnifiedEnquiryInbox';
 import AdminLayout from '@/components/admin/layout/AdminLayout';
@@ -58,6 +65,7 @@ const TAB_TO_ROUTE: Record<TabType, string> = {
   overview: '/admin',
   enquiries_unified: '/admin/enquiries',
   leads: '/admin/enquiries/leads',
+  bookings_unified: '/admin/bookings',
   bookings: '/admin/bookings/holidays',
   packages: '/admin/holiday-packages',
   trip_plans_list: '/admin/trip-planning',
@@ -68,7 +76,9 @@ const TAB_TO_ROUTE: Record<TabType, string> = {
   lt_itineraries: '/admin/local-tours/itineraries',
   lt_attractions: '/admin/local-tours/attractions',
   lt_vehicles: '/admin/resources/vehicles',
+  lt_vehicle_pricing: '/admin/pricing/vehicles',
   lt_hotels: '/admin/resources/hotels',
+  lt_hotel_rates: '/admin/pricing/hotels',
   lt_addons: '/admin/resources/addons',
   lt_pricing: '/admin/pricing/seasonal',
   lt_enquiries: '/admin/enquiries/local-tours',
@@ -504,16 +514,7 @@ export default function AdminDashboard() {
     paid: 'bg-green-500/20 text-green-400',
   };
 
-  const isLegacyTab =
-    activeTab === 'bookings' ||
-    activeTab === 'packages' ||
-    activeTab === 'sub_admins' ||
-    (activeTab.startsWith('lt_') &&
-      activeTab !== 'lt_enquiries' &&
-      activeTab !== 'lt_destinations' &&
-      activeTab !== 'lt_destination_workspace' &&
-      activeTab !== 'lt_packages' &&
-      activeTab !== 'lt_attractions');
+  const isLegacyTab = activeTab === 'sub_admins' || activeTab === 'lt_overview' || activeTab === 'lt_itineraries';
 
   return (
     <AdminLayout
@@ -563,6 +564,42 @@ export default function AdminDashboard() {
           {/* AD-3 Unified Enquiry Inbox */}
           {activeTab === 'enquiries_unified' && (
             <UnifiedEnquiryInbox key="all" initialScope="all" />
+          )}
+
+          {/* AD-7 Resources & Pricing Modules */}
+          {activeTab === 'lt_vehicles' && hasLocalToursAccess && (
+            <VehicleFleetManager
+              onOpenVehiclePricing={() => navigate('/admin/pricing/vehicles')}
+            />
+          )}
+          {activeTab === 'lt_vehicle_pricing' && hasLocalToursAccess && (
+            <VehiclePricingManager />
+          )}
+          {activeTab === 'lt_hotels' && hasLocalToursAccess && (
+            <HotelsCatalogueManager key="catalogue" initialSection="catalogue" />
+          )}
+          {activeTab === 'lt_hotel_rates' && hasLocalToursAccess && (
+            <HotelsCatalogueManager key="assignments" initialSection="assignments" />
+          )}
+          {activeTab === 'lt_addons' && hasLocalToursAccess && (
+            <AddonsManager />
+          )}
+          {activeTab === 'lt_pricing' && hasLocalToursAccess && (
+            <SeasonalPricingManager />
+          )}
+
+          {/* AD-8 Holiday Packages & Unified Bookings */}
+          {activeTab === 'packages' && (user.isMasterAdmin || user.permissions?.managePackages) && (
+            <HolidayPackagesManager />
+          )}
+          {activeTab === 'bookings_unified' && (
+            <UnifiedBookingsInbox key="bookings-all" initialScope="all" />
+          )}
+          {activeTab === 'bookings' && (user.isMasterAdmin || user.permissions?.manageBookings) && (
+            <UnifiedBookingsInbox key="bookings-holidays" initialScope="holiday_bookings" />
+          )}
+          {activeTab === 'lt_bookings' && hasLocalToursAccess && (
+            <UnifiedBookingsInbox key="bookings-local-tours" initialScope="local_tour_bookings" />
           )}
           {activeTab === 'leads' && (
             <UnifiedEnquiryInbox key="leads" initialScope="leads" />
@@ -763,8 +800,8 @@ export default function AdminDashboard() {
             );
           })()}
 
-          {/* Bookings Tab */}
-          {activeTab === 'bookings' && (
+          {/* Legacy Bookings Tab (replaced by UnifiedBookingsInbox) */}
+          {false && activeTab === 'bookings' && (
             <div className="space-y-6">
               <h1 className="font-display font-bold text-[#F7FFF7] text-2xl">Package Bookings</h1>
 
@@ -772,9 +809,9 @@ export default function AdminDashboard() {
                 <div className="flex items-center justify-center py-12">
                   <Loader2 className="w-6 h-6 text-[#FFD60A] animate-spin" />
                 </div>
-              ) : bookings && bookings.length > 0 ? (
+              ) : (bookings ?? []).length > 0 ? (
                 <div className="space-y-3">
-                  {bookings.map((booking: any) => (
+                  {(bookings ?? []).map((booking: any) => (
                     <div key={booking.id} className="bg-[#2B2D42]/30 border border-[#F7FFF7]/10 rounded-xl overflow-hidden">
                       <div
                         className="p-5 flex items-center justify-between cursor-pointer hover:bg-[#2B2D42]/50 transition-colors"
@@ -857,8 +894,8 @@ export default function AdminDashboard() {
             </div>
           )}
 
-          {/* Packages Tab */}
-          {activeTab === 'packages' && (
+          {/* Legacy Packages Tab (replaced by HolidayPackagesManager) */}
+          {false && activeTab === 'packages' && (
             <div className="space-y-6">
               <div className="flex justify-between items-center">
                 <h1 className="font-display font-bold text-[#F7FFF7] text-2xl">Active Packages</h1>
@@ -870,9 +907,9 @@ export default function AdminDashboard() {
                 </button>
               </div>
 
-              {packagesList && packagesList.length > 0 ? (
+              {(packagesList ?? []).length > 0 ? (
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  {packagesList.map((pkg: any) => (
+                  {(packagesList ?? []).map((pkg: any) => (
                     <div key={pkg.id} className="bg-[#2B2D42]/30 border border-[#F7FFF7]/10 rounded-xl p-5 flex flex-col justify-between">
                       <div>
                         <div className="flex items-start justify-between mb-3">
@@ -1361,13 +1398,8 @@ export default function AdminDashboard() {
             <AttractionsAndPlanningHub />
           )}
 
-          {/* Remaining Local Tours Management Section (AD-7+ transitional) */}
-          {activeTab.startsWith('lt_') &&
-            activeTab !== 'lt_enquiries' &&
-            activeTab !== 'lt_destinations' &&
-            activeTab !== 'lt_destination_workspace' &&
-            activeTab !== 'lt_packages' &&
-            activeTab !== 'lt_attractions' &&
+          {/* Remaining Local Tours Management Section (Overview & Itineraries) */}
+          {(activeTab === 'lt_overview' || activeTab === 'lt_itineraries') &&
             hasLocalToursAccess && (
             <LocalToursAdminSection
               activeTab={activeTab as LocalToursTabId}
