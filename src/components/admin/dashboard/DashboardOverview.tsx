@@ -72,10 +72,28 @@ function getSourceDisplay(source: string): { label: string; tone: AdminBadgeTone
 function getStatusTone(status: string): AdminBadgeTone {
   const s = status.toLowerCase();
   if (s === "new") return "info";
-  if (s === "contacted" || s === "under_review" || s === "quoted") return "warning";
-  if (s === "confirmed" || s === "converted") return "success";
+  if (s === "contacted" || s === "quote_sent" || s === "quoted") return "warning";
+  if (s === "confirmed" || s === "converted" || s === "booked") return "success";
   if (s === "cancelled" || s === "rejected") return "error";
   return "neutral";
+}
+
+function getSafeDashboardErrorMessage(err: unknown): string {
+  const code =
+    err && typeof err === "object" && "data" in err
+      ? (err as { data?: { code?: string } }).data?.code
+      : undefined;
+  if (code === "UNAUTHORIZED" || code === "FORBIDDEN") {
+    const raw = err instanceof Error ? err.message : "";
+    if (
+      raw === "Administrator access required." ||
+      raw === "No administrative modules are assigned to this account."
+    ) {
+      return raw;
+    }
+    return "You do not have permission to view this dashboard.";
+  }
+  return "Please try again. If the problem continues, contact the administrator.";
 }
 
 export default function DashboardOverview({
@@ -93,6 +111,7 @@ export default function DashboardOverview({
 
   const { greeting, dateLabel } = getIndiaGreetingAndDate();
   const perms = data?.permissions;
+  const sectionErrors = data?.sectionErrors ?? {};
 
   const quickActions = [
     perms?.canPackages
@@ -187,7 +206,8 @@ export default function DashboardOverview({
 
       {isError && (
         <AdminErrorState
-          message={error?.message || "Could not load dashboard summary."}
+          title="Unable to load dashboard information"
+          message={getSafeDashboardErrorMessage(error)}
           onRetry={() => refetch()}
         />
       )}
@@ -210,12 +230,13 @@ export default function DashboardOverview({
                 value={data.metrics.newEnquiriesTotal}
                 sublabel={
                   perms?.canLeads && perms?.canLocalTours
-                    ? `${data.metrics.newGeneralLeads} trip • ${data.metrics.newLocalEnquiries} local`
+                    ? `${data.metrics.newGeneralLeads ?? "—"} trip • ${data.metrics.newLocalEnquiries ?? "—"} local`
                     : perms?.canLocalTours
                       ? "Local tour enquiries"
                       : "Trip & AI enquiries"
                 }
                 icon={<Inbox className="w-5 h-5" />}
+                onRetry={() => refetch()}
                 onViewDetails={() =>
                   navigate(
                     perms?.canLeads
@@ -226,14 +247,15 @@ export default function DashboardOverview({
               />
 
               <AdminMetricCard
-                label="Contacted & In Review"
+                label="Contacted & Quoted"
                 value={data.metrics.contactedOrInProgressTotal}
                 sublabel={
                   perms?.canLeads && perms?.canLocalTours
-                    ? `${data.metrics.contactedGeneralLeads} trip • ${data.metrics.inProgressLocalEnquiries} local`
+                    ? `${data.metrics.contactedGeneralLeads ?? "—"} trip • ${data.metrics.inProgressLocalEnquiries ?? "—"} local`
                     : "Active follow-ups"
                 }
                 icon={<Clock className="w-5 h-5" />}
+                onRetry={() => refetch()}
                 onViewDetails={() =>
                   navigate(
                     perms?.canLocalTours
@@ -248,10 +270,11 @@ export default function DashboardOverview({
                 value={data.metrics.upcomingTripsTotal}
                 sublabel={
                   perms?.canBookings && perms?.canLocalTours
-                    ? `${data.metrics.upcomingHolidayBookings} holiday • ${data.metrics.upcomingLocalBookings} local`
+                    ? `${data.metrics.upcomingHolidayBookings ?? "—"} holiday • ${data.metrics.upcomingLocalBookings ?? "—"} local`
                     : "Confirmed departures"
                 }
                 icon={<MapPin className="w-5 h-5" />}
+                onRetry={() => refetch()}
                 onViewDetails={() =>
                   navigate(
                     perms?.canLocalTours
@@ -266,10 +289,11 @@ export default function DashboardOverview({
                 value={data.metrics.confirmedBookingsTotal}
                 sublabel={
                   perms?.canBookings && perms?.canLocalTours
-                    ? `${data.metrics.confirmedHolidayBookings} holiday • ${data.metrics.confirmedLocalBookings} local`
+                    ? `${data.metrics.confirmedHolidayBookings ?? "—"} holiday • ${data.metrics.confirmedLocalBookings ?? "—"} local`
                     : "Confirmed reservations"
                 }
                 icon={<CalendarCheck className="w-5 h-5" />}
+                onRetry={() => refetch()}
                 onViewDetails={() =>
                   navigate(
                     perms?.canLocalTours
@@ -292,7 +316,16 @@ export default function DashboardOverview({
                   </span>
                 </div>
 
-                {data.attentionItems.length === 0 ? (
+                {sectionErrors.attentionItems && (
+                  <AdminErrorState
+                    title="Some attention alerts could not be loaded"
+                    message="Please retry to refresh all operational alerts."
+                    referenceId={sectionErrors.attentionItems.referenceId}
+                    onRetry={() => refetch()}
+                  />
+                )}
+
+                {!sectionErrors.attentionItems && data.attentionItems.length === 0 ? (
                   <div className="bg-[#ECFDF5] border border-emerald-200 rounded-xl p-4 flex items-center gap-3 text-sm text-[#047857]">
                     <CheckCircle2 className="w-5 h-5 shrink-0" />
                     <span className="font-semibold">
@@ -361,8 +394,7 @@ export default function DashboardOverview({
                   </div>
                 </AdminCard>
 
-                {(data.financials.collectedHolidayRevenueInr !== null ||
-                  data.financials.confirmedLocalQuotedPaise !== null) && (
+                {(perms?.canBookings || perms?.canLocalTours) && (
                   <AdminCard className="p-5 sm:p-6 space-y-3">
                     <div className="flex items-center justify-between">
                       <h2 className="rp-admin-heading font-bold text-base text-[#102A43]">
@@ -377,30 +409,40 @@ export default function DashboardOverview({
                         tone={data.financials.enquiryOnlyMode ? "gold" : "success"}
                       />
                     </div>
+                    {sectionErrors.financials && (
+                      <AdminErrorState
+                        title="Financial summary partially unavailable"
+                        message="Unable to load all financial totals."
+                        referenceId={sectionErrors.financials.referenceId}
+                        onRetry={() => refetch()}
+                      />
+                    )}
                     <div className="space-y-2 text-xs">
-                      {data.financials.collectedHolidayRevenueInr !== null && (
+                      {perms?.canBookings && (
                         <div className="flex items-center justify-between py-1.5 border-b border-[#E2E8F0]">
                           <span className="text-[#64748B]">
                             Collected Holiday Payments
                           </span>
                           <strong className="text-[#102A43] tabular-nums">
-                            ₹
-                            {Math.round(
-                              data.financials.collectedHolidayRevenueInr,
-                            ).toLocaleString("en-IN")}
+                            {data.financials.collectedHolidayRevenueInr !== null
+                              ? `₹${Math.round(
+                                  data.financials.collectedHolidayRevenueInr,
+                                ).toLocaleString("en-IN")}`
+                              : "Unavailable"}
                           </strong>
                         </div>
                       )}
-                      {data.financials.confirmedLocalQuotedPaise !== null && (
+                      {perms?.canLocalTours && (
                         <div className="flex items-center justify-between py-1.5">
                           <span className="text-[#64748B]">
                             Confirmed Local Tour Quoted Value
                           </span>
                           <strong className="text-[#102A43] tabular-nums">
-                            ₹
-                            {Math.round(
-                              data.financials.confirmedLocalQuotedPaise / 100,
-                            ).toLocaleString("en-IN")}
+                            {data.financials.confirmedLocalQuotedPaise !== null
+                              ? `₹${Math.round(
+                                  data.financials.confirmedLocalQuotedPaise / 100,
+                                ).toLocaleString("en-IN")}`
+                              : "Unavailable"}
                           </strong>
                         </div>
                       )}
@@ -436,7 +478,16 @@ export default function DashboardOverview({
                 </div>
               </div>
 
-              {data.recentEnquiries.length === 0 ? (
+              {sectionErrors.recentEnquiries && (
+                <AdminErrorState
+                  title="Recent enquiries partially unavailable"
+                  message="Some enquiry records could not be loaded."
+                  referenceId={sectionErrors.recentEnquiries.referenceId}
+                  onRetry={() => refetch()}
+                />
+              )}
+
+              {!sectionErrors.recentEnquiries && data.recentEnquiries.length === 0 ? (
                 <AdminEmptyState
                   icon={<Inbox className="w-5 h-5" />}
                   title="No enquiries yet"
@@ -552,7 +603,16 @@ export default function DashboardOverview({
                 </h2>
               </div>
 
-              {data.upcomingTrips.length === 0 ? (
+              {sectionErrors.upcomingTrips && (
+                <AdminErrorState
+                  title="Upcoming trips partially unavailable"
+                  message="Some upcoming trip records could not be loaded."
+                  referenceId={sectionErrors.upcomingTrips.referenceId}
+                  onRetry={() => refetch()}
+                />
+              )}
+
+              {!sectionErrors.upcomingTrips && data.upcomingTrips.length === 0 ? (
                 <AdminEmptyState
                   icon={<CalendarCheck className="w-5 h-5" />}
                   title="No confirmed trips scheduled for the next 30 days."

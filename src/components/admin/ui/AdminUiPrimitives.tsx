@@ -23,23 +23,32 @@ export function AdminMetricCard({
   sublabel,
   icon,
   onViewDetails,
+  onRetry,
   actionLabel = "View Details",
 }: {
   label: string;
-  value: string | number;
+  value: string | number | null;
   sublabel?: string;
   icon: ReactNode;
   onViewDetails?: () => void;
+  onRetry?: () => void;
   actionLabel?: string;
 }) {
+  const isUnavailable = value === null;
   return (
     <AdminCard className="p-5 flex flex-col justify-between gap-4 hover:border-[#CBD5E1] transition-colors">
       <div className="flex items-start justify-between gap-3">
         <div>
           <p className="text-xs font-semibold text-[#64748B]">{label}</p>
-          <p className="rp-admin-heading text-[28px] sm:text-[32px] font-bold text-[#102A43] tabular-nums leading-tight mt-1">
-            {value}
-          </p>
+          {isUnavailable ? (
+            <p className="rp-admin-heading text-lg sm:text-xl font-bold text-[#B91C1C] leading-tight mt-2">
+              Unavailable
+            </p>
+          ) : (
+            <p className="rp-admin-heading text-[28px] sm:text-[32px] font-bold text-[#102A43] tabular-nums leading-tight mt-1">
+              {value}
+            </p>
+          )}
         </div>
         <div className="w-10 h-10 rounded-xl bg-[#F5F7FA] border border-[#E2E8F0] flex items-center justify-center text-[#102A43] shrink-0">
           {icon}
@@ -48,16 +57,26 @@ export function AdminMetricCard({
 
       <div className="flex items-center justify-between gap-2 pt-2 border-t border-[#E2E8F0]">
         <span className="text-xs text-[#64748B] truncate">
-          {sublabel ?? "Current status"}
+          {isUnavailable ? "Unable to load metric" : (sublabel ?? "Current status")}
         </span>
-        {onViewDetails && (
+        {isUnavailable && onRetry ? (
           <button
             type="button"
-            onClick={onViewDetails}
-            className="text-xs font-semibold text-[#102A43] hover:underline shrink-0"
+            onClick={onRetry}
+            className="text-xs font-semibold text-[#991B1B] hover:underline shrink-0"
           >
-            {actionLabel} →
+            Retry
           </button>
+        ) : (
+          onViewDetails && (
+            <button
+              type="button"
+              onClick={onViewDetails}
+              className="text-xs font-semibold text-[#102A43] hover:underline shrink-0"
+            >
+              {actionLabel} →
+            </button>
+          )
         )}
       </div>
     </AdminCard>
@@ -123,12 +142,14 @@ export function AdminEmptyState({
 }
 
 export function AdminErrorState({
-  title = "Unable to load data",
+  title = "Unable to load dashboard information",
   message,
+  referenceId,
   onRetry,
 }: {
   title?: string;
   message: string;
+  referenceId?: string;
   onRetry?: () => void;
 }) {
   return (
@@ -141,6 +162,11 @@ export function AdminErrorState({
         <div>
           <p className="text-sm font-bold text-[#991B1B]">{title}</p>
           <p className="text-xs text-[#B91C1C] mt-0.5">{message}</p>
+          {referenceId && (
+            <p className="text-[11px] text-[#991B1B]/80 mt-1 font-mono">
+              Reference: {referenceId}
+            </p>
+          )}
         </div>
       </div>
       {onRetry && (

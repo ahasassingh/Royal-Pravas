@@ -52,62 +52,65 @@ export default function AdminTopbar({
 
         <nav
           aria-label="Admin breadcrumbs"
-          className="flex items-center gap-1.5 text-xs sm:text-sm min-w-0"
+          className="flex items-center gap-1.5 text-sm min-w-0"
         >
           <Link
             to="/admin"
-            className="text-[#64748B] hover:text-[#102A43] font-medium hidden sm:inline"
+            className="text-[#64748B] hover:text-[#102A43] font-medium hidden lg:inline shrink-0"
           >
             Admin
           </Link>
           {groupLabel !== itemLabel && (
             <>
-              <ChevronRight className="w-3.5 h-3.5 text-[#94A3B8] hidden sm:inline shrink-0" />
-              <span className="text-[#64748B] font-medium truncate hidden md:inline">
+              <ChevronRight className="w-3.5 h-3.5 text-[#94A3B8] hidden lg:inline shrink-0" />
+              <span className="text-[#64748B] font-medium truncate hidden lg:inline">
                 {groupLabel}
               </span>
             </>
           )}
-          <ChevronRight className="w-3.5 h-3.5 text-[#94A3B8] hidden sm:inline shrink-0" />
+          <ChevronRight className="w-3.5 h-3.5 text-[#94A3B8] hidden lg:inline shrink-0" />
           <span className="font-semibold text-[#102A43] truncate">
             {itemLabel}
           </span>
         </nav>
       </div>
 
-      {/* Centre: Command Palette Launcher */}
+      {/* Centre: Command Palette Launcher (Desktop >= 1024px) */}
       <button
         type="button"
         onClick={onOpenCommandPalette}
         data-testid="admin-command-trigger"
-        className="hidden md:flex items-center justify-between gap-4 w-64 lg:w-80 px-3.5 py-2 rounded-xl bg-[#F5F7FA] border border-[#E2E8F0] hover:border-[#CBD5E1] text-xs text-[#64748B] transition-colors"
+        className="hidden lg:flex items-center justify-between gap-4 w-72 xl:w-80 px-3.5 py-2 rounded-xl bg-[#F5F7FA] border border-[#E2E8F0] hover:border-[#CBD5E1] text-xs text-[#64748B] transition-colors shrink-0"
       >
-        <span className="flex items-center gap-2">
-          <Search className="w-3.5 h-3.5 text-[#64748B]" />
+        <span className="flex items-center gap-2 whitespace-nowrap">
+          <Search className="w-3.5 h-3.5 text-[#64748B] shrink-0" />
           Search modules or actions...
         </span>
-        <kbd className="px-1.5 py-0.5 rounded bg-white border border-[#E2E8F0] text-[10px] font-semibold text-[#475569]">
+        <kbd className="px-1.5 py-0.5 rounded bg-white border border-[#E2E8F0] text-[10px] font-semibold text-[#475569] whitespace-nowrap shrink-0">
           Ctrl K
         </kbd>
       </button>
 
-      {/* Right: Mobile search + View Website + Attention + Profile Menu */}
+      {/* Right: Compact search (< 1024px) + View Website + Attention + Profile Menu */}
       <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
         <button
           type="button"
           onClick={onOpenCommandPalette}
           aria-label="Open quick search"
-          className="md:hidden p-2 rounded-xl text-[#102A43] hover:bg-[#F5F7FA]"
+          title="Search modules or actions (Ctrl+K)"
+          className="lg:hidden p-2 rounded-xl border border-[#E2E8F0] bg-white text-[#102A43] hover:bg-[#F5F7FA]"
         >
           <Search className="w-4 h-4" />
         </button>
 
         <Link
           to="/"
-          className="hidden sm:inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[#E2E8F0] bg-white hover:bg-[#F5F7FA] text-xs font-semibold text-[#102A43] transition-colors"
+          aria-label="View Website"
+          title="View Website"
+          className="hidden sm:inline-flex items-center gap-1.5 px-2.5 lg:px-3 py-2 rounded-xl border border-[#E2E8F0] bg-white hover:bg-[#F5F7FA] text-xs font-semibold text-[#102A43] transition-colors whitespace-nowrap"
         >
-          View Website
-          <ExternalLink className="w-3.5 h-3.5 text-[#64748B]" />
+          <span className="hidden lg:inline">View Website</span>
+          <ExternalLink className="w-3.5 h-3.5 text-[#64748B] shrink-0" />
         </Link>
 
         {attentionCount > 0 && (
@@ -134,13 +137,13 @@ export default function AdminTopbar({
             <div className="w-7 h-7 rounded-lg bg-[#102A43] text-white flex items-center justify-center text-xs font-bold shrink-0">
               {userName.slice(0, 1).toUpperCase()}
             </div>
-            <div className="hidden sm:block leading-tight">
+            <div className="hidden lg:block leading-tight">
               <p className="text-xs font-semibold text-[#102A43] max-w-[110px] truncate">
                 {userName}
               </p>
               <p className="text-[10px] text-[#64748B]">{userRoleLabel}</p>
             </div>
-            <ChevronDown className="w-3.5 h-3.5 text-[#64748B] hidden sm:block" />
+            <ChevronDown className="w-3.5 h-3.5 text-[#64748B] hidden lg:block" />
           </button>
 
           {profileOpen && (

@@ -90,7 +90,7 @@ const SYNTHETIC_DASHBOARD_SUMMARY = {
       destination: "Pune to Mahabaleshwar",
       source: "local_tour_custom",
       travelDate: "2027-01-10",
-      status: "under_review",
+      status: "contacted",
       createdAt: "2026-12-25T04:15:00.000Z",
     },
   ],
