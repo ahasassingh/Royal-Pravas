@@ -30,7 +30,10 @@ import {
 } from "../ui/AdminUiPrimitives";
 import { getEnquirySourceMeta } from "../../../../contracts/enquiry-source";
 
-function getIndiaGreetingAndDate(): { greeting: string; dateLabel: string } {
+function getIndiaGreetingAndDate(userName?: string): {
+  greetingTitle: string;
+  dateLabel: string;
+} {
   const now = new Date();
   const hourStr = new Intl.DateTimeFormat("en-IN", {
     timeZone: "Asia/Kolkata",
@@ -41,6 +44,14 @@ function getIndiaGreetingAndDate(): { greeting: string; dateLabel: string } {
   const greeting =
     hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
 
+  const trimmed = (userName ?? "").trim();
+  const hasReliableName =
+    trimmed.length > 0 &&
+    !trimmed.includes("@") &&
+    trimmed.toLowerCase() !== "admin" &&
+    trimmed.toLowerCase() !== "administrator";
+  const greetingTitle = hasReliableName ? `${greeting}, ${trimmed}` : greeting;
+
   const dateLabel = new Intl.DateTimeFormat("en-IN", {
     timeZone: "Asia/Kolkata",
     weekday: "long",
@@ -49,7 +60,58 @@ function getIndiaGreetingAndDate(): { greeting: string; dateLabel: string } {
     year: "numeric",
   }).format(now);
 
-  return { greeting, dateLabel };
+  return { greetingTitle, dateLabel };
+}
+
+const MONTHS_SHORT = [
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "May",
+  "Jun",
+  "Jul",
+  "Aug",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dec",
+] as const;
+
+function parseIsoDateOnly(
+  value: string | null | undefined,
+): { year: number; month: number; day: number } | null {
+  if (!value) return null;
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(value.trim());
+  if (!match) return null;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  if (month < 1 || month > 12 || day < 1 || day > 31) return null;
+  return { year, month, day };
+}
+
+function formatDisplayDate(value: string | null | undefined): string {
+  const parsed = parseIsoDateOnly(value);
+  if (!parsed) return value?.trim() || "Flexible";
+  return `${parsed.day} ${MONTHS_SHORT[parsed.month - 1]} ${parsed.year}`;
+}
+
+function formatStatusLabel(status: string): string {
+  const map: Record<string, string> = {
+    new: "New",
+    contacted: "Contacted",
+    quote_sent: "Quotation Sent",
+    quoted: "Quoted",
+    converted: "Converted",
+    booked: "Booked",
+    closed: "Closed",
+    confirmed: "Confirmed",
+    pending: "Pending",
+    cancelled: "Cancelled",
+    completed: "Completed",
+  };
+  return map[status.toLowerCase()] ?? status.replace(/_/g, " ");
 }
 
 function getSourceDisplay(source: string): { label: string; tone: AdminBadgeTone } {
@@ -109,7 +171,7 @@ export default function DashboardOverview({
       staleTime: 30_000,
     });
 
-  const { greeting, dateLabel } = getIndiaGreetingAndDate();
+  const { greetingTitle, dateLabel } = getIndiaGreetingAndDate(userName);
   const perms = data?.permissions;
   const sectionErrors = data?.sectionErrors ?? {};
 
@@ -142,7 +204,7 @@ export default function DashboardOverview({
         <div>
           <p className="text-xs font-medium text-[#64748B]">{dateLabel}</p>
           <h1 className="rp-admin-heading font-bold text-2xl sm:text-[28px] text-[#102A43] mt-0.5">
-            {greeting}, {userName}
+            {greetingTitle}
           </h1>
           <p className="text-sm text-[#475569] mt-0.5">
             Here&apos;s what needs your attention today.
@@ -312,7 +374,8 @@ export default function DashboardOverview({
                     Needs Your Attention
                   </h2>
                   <span className="text-xs text-[#64748B]">
-                    {data.attentionItems.length} item(s)
+                    {data.attentionItems.length}{" "}
+                    {data.attentionItems.length === 1 ? "item" : "items"}
                   </span>
                 </div>
 
@@ -529,12 +592,12 @@ export default function DashboardOverview({
                                   tone={src.tone}
                                 />
                               </td>
-                              <td className="py-3 pr-4 text-[#475569] text-xs">
-                                {enq.travelDate || "Flexible"}
+                              <td className="py-3 pr-4 text-[#475569] text-xs whitespace-nowrap">
+                                {formatDisplayDate(enq.travelDate)}
                               </td>
-                              <td className="py-3 pr-4">
+                              <td className="py-3 pr-4 whitespace-nowrap">
                                 <AdminStatusBadge
-                                  label={enq.status.replace(/_/g, " ")}
+                                  label={formatStatusLabel(enq.status)}
                                   tone={getStatusTone(enq.status)}
                                 />
                               </td>
@@ -571,12 +634,12 @@ export default function DashboardOverview({
                               {enq.customerName}
                             </p>
                             <AdminStatusBadge
-                              label={enq.status.replace(/_/g, " ")}
+                              label={formatStatusLabel(enq.status)}
                               tone={getStatusTone(enq.status)}
                             />
                           </div>
                           <p className="text-xs text-[#475569]">
-                            {enq.destination} • {enq.travelDate || "Flexible"}
+                            {enq.destination} • {formatDisplayDate(enq.travelDate)}
                           </p>
                           <div className="flex items-center justify-between pt-1">
                             <AdminStatusBadge label={src.label} tone={src.tone} />
@@ -635,7 +698,9 @@ export default function DashboardOverview({
                             {trip.destination}
                           </p>
                           <p className="text-xs text-[#475569] flex flex-wrap items-center gap-2">
-                            <span>{trip.travelDate}</span>
+                            <span className="whitespace-nowrap">
+                              {formatDisplayDate(trip.travelDate)}
+                            </span>
                             <span>•</span>
                             <span>{trip.customerName}</span>
                             <span>•</span>

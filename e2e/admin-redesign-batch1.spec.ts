@@ -140,6 +140,51 @@ async function installAdminMocks(page: Page) {
         return SYNTHETIC_DASHBOARD_SUMMARY;
       if (proc === "admin.getSettingsSummary")
         return SYNTHETIC_SETTINGS_SUMMARY;
+      if (proc === "admin.listUnifiedEnquiries") {
+        return {
+          items: [
+            {
+              recordType: "lead",
+              recordId: 501,
+              uniqueKey: "lead:501",
+              enquiryReference: "TR-501",
+              customerName: "Rohan Deshmukh",
+              destinationSummary: "Kerala",
+              source: "quick_enquiry",
+              sourceLabel: "Quick Enquiry",
+              createdAt: "2026-12-25T05:30:00.000Z",
+              travelStartDate: "2027-01-20",
+              travelEndDate: null,
+              travellerCount: 2,
+              budgetSummary: null,
+              originalStatus: "new",
+              normalizedDisplayStatus: "new",
+              quoteAcceptanceStatus: null,
+              tripPlanId: null,
+              notificationStatus: null,
+              availableActions: ["update_lead_status", "start_planning"],
+            },
+          ],
+          totalCount: 1,
+          page: 1,
+          pageSize: 20,
+          totalPages: 1,
+          permissions: {
+            canLeads: true,
+            canLocalTours: true,
+            canTripPlanning: true,
+            isMasterAdmin: true,
+          },
+          counts: {
+            all: 1,
+            new: 1,
+            contacted: 0,
+            quoted: 0,
+            booked_converted: 0,
+            closed: 0,
+          },
+        };
+      }
       if (proc === "lead.list") {
         return [
           {

@@ -245,6 +245,9 @@ export function TripOverviewTab({
             <span className="text-xs text-amber-300">Unsaved changes</span>
           )}
         </div>
+        <p className="text-xs font-medium text-[#64748B]">
+          Internal notes — visible to authorized staff only.
+        </p>
         <textarea
           rows={4}
           value={notesDraft}

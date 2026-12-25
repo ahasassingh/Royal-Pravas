@@ -28,6 +28,7 @@ import {
 } from '@/lib/uploadImage';
 import LocalToursAdminSection from '@/components/admin/local-tours/LocalToursAdminSection';
 import { LeadEnquiryDetails } from '@/components/admin/LeadEnquiryDetails';
+import UnifiedEnquiryInbox from '@/components/admin/enquiries/UnifiedEnquiryInbox';
 import AdminLayout from '@/components/admin/layout/AdminLayout';
 import {
   getPermittedAdminNavGroups,
@@ -52,6 +53,7 @@ type TabType = AdminTabId | 'trip_plans_list';
 
 const TAB_TO_ROUTE: Record<TabType, string> = {
   overview: '/admin',
+  enquiries_unified: '/admin/enquiries',
   leads: '/admin/enquiries/leads',
   bookings: '/admin/bookings/holidays',
   packages: '/admin/holiday-packages',
@@ -498,11 +500,10 @@ export default function AdminDashboard() {
   };
 
   const isLegacyTab =
-    activeTab === 'leads' ||
     activeTab === 'bookings' ||
     activeTab === 'packages' ||
     activeTab === 'sub_admins' ||
-    activeTab.startsWith('lt_');
+    (activeTab.startsWith('lt_') && activeTab !== 'lt_enquiries');
 
   return (
     <AdminLayout
@@ -549,8 +550,19 @@ export default function AdminDashboard() {
             <AdminSettingsSummaryView />
           )}
 
-          {/* Leads Tab */}
-          {activeTab === 'leads' && (() => {
+          {/* AD-3 Unified Enquiry Inbox */}
+          {activeTab === 'enquiries_unified' && (
+            <UnifiedEnquiryInbox key="all" initialScope="all" />
+          )}
+          {activeTab === 'leads' && (
+            <UnifiedEnquiryInbox key="leads" initialScope="leads" />
+          )}
+          {activeTab === 'lt_enquiries' && hasLocalToursAccess && (
+            <UnifiedEnquiryInbox key="local_tours" initialScope="local_tours" />
+          )}
+
+          {/* Legacy Leads Tab (preserved fallback, unreachable when UnifiedEnquiryInbox handles leads) */}
+          {false && activeTab === 'leads' && (() => {
             const allLeads = (leads ?? []) as Lead[];
             const searchQuery = leadSearch.trim().toLowerCase();
             const filteredLeads = allLeads.filter((lead) => {

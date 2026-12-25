@@ -40,6 +40,7 @@ describe("Admin Batch 1 (AD-0, AD-1, AD-2)", () => {
     });
     expect(leadsOnly.map((g) => g.id)).toEqual(["dashboard", "enquiries"]);
     expect(leadsOnly[1]?.children?.map((c) => c.id)).toEqual([
+      "enquiries-all",
       "enquiries-leads",
     ]);
 

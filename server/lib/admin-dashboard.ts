@@ -383,6 +383,19 @@ export async function buildAdminDashboardSummary({
           route: "/admin/enquiries/local-tours",
           actionLabel: "Review Local Enquiries",
         });
+      } else if (newLocalEnquiries > 0) {
+        attentionItems.push({
+          id: "lt-new-enquiries",
+          severity: "amber",
+          title: `${newLocalEnquiries} new local tour ${
+            newLocalEnquiries === 1 ? "enquiry" : "enquiries"
+          } waiting for review`,
+          description:
+            "New local tour requests ready for quotation preparation and customer follow-up.",
+          count: newLocalEnquiries,
+          route: "/admin/enquiries/local-tours",
+          actionLabel: "Review Local Enquiries",
+        });
       }
 
       if (localQuotationsAwaitingCustomer > 0) {

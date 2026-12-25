@@ -256,3 +256,74 @@
     padding: 24px;
   }
 }
+
+/* AD-4 Light Workspace Theme Adapter for Trip Planning tabs */
+.rp-admin-workspace-light {
+  color: #102a43;
+}
+.rp-admin-workspace-light .bg-\[\#041537\],
+.rp-admin-workspace-light .bg-\[\#041537\]\/70,
+.rp-admin-workspace-light .bg-\[\#041537\]\/80,
+.rp-admin-workspace-light .bg-\[\#041537\]\/90 {
+  background-color: #ffffff !important;
+}
+.rp-admin-workspace-light .bg-\[\#001233\],
+.rp-admin-workspace-light .bg-\[\#001233\]\/40,
+.rp-admin-workspace-light .bg-\[\#001233\]\/50,
+.rp-admin-workspace-light .bg-\[\#001233\]\/60,
+.rp-admin-workspace-light .bg-\[\#001233\]\/70,
+.rp-admin-workspace-light .bg-\[\#001233\]\/80 {
+  background-color: #f8fafc !important;
+}
+.rp-admin-workspace-light .bg-white\/5,
+.rp-admin-workspace-light .bg-white\/10 {
+  background-color: #f1f5f9 !important;
+}
+.rp-admin-workspace-light .border-white\/10,
+.rp-admin-workspace-light .border-white\/15,
+.rp-admin-workspace-light .border-white\/20 {
+  border-color: #e2e8f0 !important;
+}
+.rp-admin-workspace-light .text-white {
+  color: #102a43 !important;
+}
+.rp-admin-workspace-light .text-gray-200,
+.rp-admin-workspace-light .text-gray-300 {
+  color: #334155 !important;
+}
+.rp-admin-workspace-light .text-gray-400,
+.rp-admin-workspace-light .text-gray-500 {
+  color: #64748b !important;
+}
+.rp-admin-workspace-light .text-\[\#FFD60A\] {
+  color: #92400e !important;
+}
+.rp-admin-workspace-light .bg-\[\#FFD60A\] {
+  background-color: #ffc928 !important;
+  color: #102a43 !important;
+}
+.rp-admin-workspace-light .bg-\[\#FFD60A\]\/10 {
+  background-color: #fff8dd !important;
+}
+.rp-admin-workspace-light .border-\[\#FFD60A\]\/30,
+.rp-admin-workspace-light .border-\[\#FFD60A\]\/40 {
+  border-color: rgba(255, 201, 40, 0.55) !important;
+}
+.rp-admin-workspace-light .text-emerald-300,
+.rp-admin-workspace-light .text-emerald-400 {
+  color: #047857 !important;
+}
+.rp-admin-workspace-light .text-amber-300 {
+  color: #b45309 !important;
+}
+.rp-admin-workspace-light .text-red-300,
+.rp-admin-workspace-light .text-red-400 {
+  color: #b91c1c !important;
+}
+.rp-admin-workspace-light input,
+.rp-admin-workspace-light textarea,
+.rp-admin-workspace-light select {
+  background-color: #ffffff !important;
+  color: #102a43 !important;
+  border-color: #cbd5e1 !important;
+}

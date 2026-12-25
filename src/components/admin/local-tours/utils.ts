@@ -1,5 +1,6 @@
 export type AdminTabId =
   | "overview"
+  | "enquiries_unified"
   | "leads"
   | "bookings"
   | "packages"

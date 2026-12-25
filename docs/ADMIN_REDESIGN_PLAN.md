@@ -18,7 +18,11 @@
   - **AD-0:** Architecture audit & existing corrections (enquiry source mapping, read-only env-backed settings summary, bounded `tripPlan.listByLeadIds`, metric definitions, dev terminology cleanup).
   - **AD-1:** `.rp-admin` light-first design system, 9-group responsive sidebar, mobile drawer, white topbar, `Ctrl/Cmd+K` command palette, React Router `/admin/*` deep-link routes, transitional compatibility wrappers.
   - **AD-2:** Operational command centre (`admin.getDashboardSummary`, `Asia/Kolkata` greeting, 4 permission-scoped metric cards, Needs Your Attention queue, Recent Enquiries, Upcoming Trips, Quick Actions).
-- **Batch 2+ (Future Phases — Not Implemented Here):**
+  - **Batch 1 & 1.1 (Completed):** AD-0, AD-1, AD-2, and Batch 1.1 PostgreSQL Enum & Dashboard Hotfix.
+  - **Batch 2 (Completed):**
+    - **AD-3:** Unified Enquiry Inbox (`/admin/enquiries`, `/admin/enquiries/leads`, `/admin/enquiries/local-tours`) with `UNION ALL` global pagination, permission-scoped detail drawer, AI itinerary preview, and preserved local tour quotation/revision workflows.
+    - **AD-4:** Trip Planning Workspace 6-tab light redesign (`/admin/trip-planning/:tripPlanId`) inside `AdminLayout` with mobile section selector, unsaved-change guard, AI draft review, and exact BigInt decimal cost breakdown.
+- **Batch 3+ (Future Phases — Not Implemented Here):**
   - **AD-3:** Unified Enquiry Inbox & CRM experience.
   - **AD-4:** Trip Planning Workspace 6-tab redesign (`/admin/trip-planning/:tripPlanId`).
   - **AD-5:** Destination-centric Local Tours management.

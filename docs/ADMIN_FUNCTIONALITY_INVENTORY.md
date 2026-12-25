@@ -12,10 +12,11 @@
 | Group | Item | Route | Permission | Underlying Module |
 |---|---|---|---|---|
 | 1. Dashboard | Overview | `/admin` | Any admin permission | `DashboardOverview` |
-| 2. Enquiries | Trip & AI Enquiries | `/admin/enquiries/leads` | `manageLeads` | Legacy Leads Manager |
-| 2. Enquiries | Local Tour Enquiries | `/admin/enquiries/local-tours` | `manageLocalTours` | `LocalTourEnquiriesManager` |
+| 2. Enquiries | All Enquiries | `/admin/enquiries` | `manageLeads` or `manageLocalTours` | `UnifiedEnquiryInbox` (`admin.listUnifiedEnquiries`) |
+| 2. Enquiries | Trip & AI Enquiries | `/admin/enquiries/leads` | `manageLeads` | `UnifiedEnquiryInbox` (`initialScope="leads"`) |
+| 2. Enquiries | Local Tour Enquiries | `/admin/enquiries/local-tours` | `manageLocalTours` | `UnifiedEnquiryInbox` (`initialScope="local_tours"`) |
 | 3. Trip Planning | Trip Plans | `/admin/trip-planning` | `manageLocalTours` | `TripPlansListView` (`tripPlan.list`) |
-| 3. Trip Planning | Workspace | `/admin/trip-planning/:tripPlanId` | `manageLocalTours` | `TripPlanningWorkspace` (preserved) |
+| 3. Trip Planning | Workspace | `/admin/trip-planning/:tripPlanId` | `manageLocalTours` | `TripPlanningWorkspace` (`.rp-admin-workspace-light`) |
 | 4. Local Tours | Overview | `/admin/local-tours` | `manageLocalTours` | `LocalToursOverview` |
 | 4. Local Tours | Tour Packages | `/admin/local-tours/packages` | `manageLocalTours` | `LocalTourPackagesManager` + Itinerary Builder |
 | 4. Local Tours | Itineraries | `/admin/local-tours/itineraries` | `manageLocalTours` | `LocalTourItineraryBuilder` |
@@ -34,7 +35,7 @@
 
 ## 3. Dashboard Metric Definitions (`admin.getDashboardSummary`)
 - **New Enquiries:** General `leads` with `status = 'new'` (`manageLeads`) + `local_tour_enquiries` with `status = 'new'` (`manageLocalTours`), returned both combined and broken down by source (never double-counted).
-- **Contacted / In-Progress Enquiries:** General `leads` with `status = 'contacted'` + `local_tour_enquiries` with `status in ('under_review', 'quoted')`.
+- **Contacted / Quoted Enquiries:** General `leads` with `status in ('contacted', 'quote_sent')` + `local_tour_enquiries` with `status in ('contacted', 'quoted')`.
 - **Upcoming Trips (Next 30 Days):** `bookings` with `bookingStatus = 'confirmed'` and linked package `departureDate` in `[today, +30d]` (Asia/Kolkata) (`manageBookings`) + `local_tour_bookings` with `bookingStatus = 'confirmed'` and `travelDate` in `[today, +30d]` (`manageLocalTours`).
 - **Confirmed Bookings:** Total confirmed `bookings` (`manageBookings`) + confirmed `local_tour_bookings` (`manageLocalTours`).
 - **Financial Summary (Secondary):** Collected general booking payments (`paymentStatus = 'paid'`, `amountPaid` in INR) and confirmed local tour quoted totals (`totalEstimatedPaise` in integer paise) — kept strictly separate, never combining quotations with collected payments.

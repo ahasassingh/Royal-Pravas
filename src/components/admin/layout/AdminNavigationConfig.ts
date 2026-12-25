@@ -21,6 +21,7 @@ import type { AdminTabId, AdminUserLike } from "../local-tours/utils";
 
 export type AdminPermissionKey =
   | "any_admin"
+  | "any_enquiry"
   | "manageLeads"
   | "manageBookings"
   | "managePackages"
@@ -60,8 +61,17 @@ export const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
     id: "enquiries",
     label: "Enquiries",
     icon: Inbox,
-    permission: "any_admin",
+    permission: "any_enquiry",
     children: [
+      {
+        id: "enquiries-all",
+        label: "All Enquiries",
+        route: "/admin/enquiries",
+        legacyTab: "enquiries_unified",
+        permission: "any_enquiry",
+        icon: Inbox,
+        keywords: ["unified", "inbox", "crm", "quick enquiry", "ai planner"],
+      },
       {
         id: "enquiries-leads",
         label: "Trip & AI Enquiries",
@@ -268,6 +278,11 @@ export function hasAdminPermission(
         user.permissions?.manageBookings ||
         user.permissions?.managePackages ||
         user.permissions?.manageLocalTours,
+    );
+  }
+  if (permission === "any_enquiry") {
+    return Boolean(
+      user.permissions?.manageLeads || user.permissions?.manageLocalTours,
     );
   }
   return Boolean(user.permissions?.[permission]);

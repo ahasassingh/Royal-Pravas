@@ -334,9 +334,8 @@ export function AiItineraryGeneratorPanel({
           <div className="flex items-center gap-3 p-3.5 rounded-xl bg-[#FFD60A]/10 border border-[#FFD60A]/30 text-xs text-[#FFD60A]">
             <Loader2 className="w-4 h-4 animate-spin shrink-0" />
             <span>
-              Generating your structured itinerary draft with AI — this usually
-              takes 30–60 seconds. Your existing itinerary and notes remain
-              safely preserved.
+              Preparing your itinerary... Your existing itinerary and notes
+              remain safely preserved.
             </span>
           </div>
         )}
@@ -365,10 +364,10 @@ export function AiItineraryGeneratorPanel({
               <Sparkles className="w-4 h-4" />
             )}
             {isGenerating
-              ? "Generating Itinerary Draft..."
+              ? "Preparing your itinerary..."
               : payload
                 ? "Regenerate Entire Draft"
-                : "Generate Draft with AI"}
+                : "Generate with AI"}
           </button>
         </div>
       </div>

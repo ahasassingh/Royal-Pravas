@@ -21,6 +21,11 @@ import {
   isLocalTourDynamicRoutingEnabled,
 } from "../lib/env.js";
 import { buildAdminDashboardSummary } from "../lib/admin-dashboard.js";
+import {
+  getUnifiedEnquiryDetail,
+  listUnifiedEnquiriesInput,
+  queryUnifiedEnquiries,
+} from "../lib/unified-enquiries.js";
 
 export const adminRouter = createRouter({
   getMetrics: adminQuery.query(async ({ ctx }) => {
@@ -209,4 +214,44 @@ export const adminRouter = createRouter({
       user,
     });
   }),
+
+  listUnifiedEnquiries: adminQuery
+    .input(listUnifiedEnquiriesInput)
+    .query(async ({ ctx, input }) => {
+      const user = ctx.user;
+      if (!user || user.role !== "admin") {
+        throw new TRPCError({
+          code: "FORBIDDEN",
+          message: "Administrator access required.",
+        });
+      }
+      return queryUnifiedEnquiries({
+        db: getDb(),
+        user,
+        input,
+      });
+    }),
+
+  getUnifiedEnquiryDetail: adminQuery
+    .input(
+      z.object({
+        recordType: z.enum(["lead", "local_tour_enquiry"]),
+        recordId: z.number().int().positive(),
+      }),
+    )
+    .query(async ({ ctx, input }) => {
+      const user = ctx.user;
+      if (!user || user.role !== "admin") {
+        throw new TRPCError({
+          code: "FORBIDDEN",
+          message: "Administrator access required.",
+        });
+      }
+      return getUnifiedEnquiryDetail({
+        db: getDb(),
+        user,
+        recordType: input.recordType,
+        recordId: input.recordId,
+      });
+    }),
 });

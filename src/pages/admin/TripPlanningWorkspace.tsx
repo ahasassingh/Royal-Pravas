@@ -1,9 +1,12 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router";
 import { toast } from "sonner";
 import { useAuth } from "@/hooks/useAuth";
 import { trpc } from "@/providers/trpc";
 import { canAccessLocalTours } from "@/components/admin/local-tours/utils";
+import AdminLayout from "@/components/admin/layout/AdminLayout";
+import { getPermittedAdminNavGroups } from "@/components/admin/layout/AdminNavigationConfig";
+import { formatEnquiryDateRange } from "../../../contracts/unified-enquiry";
 import {
   TRIP_PLAN_STATUSES,
   type TripPlanStatus,
@@ -67,12 +70,23 @@ export default function TripPlanningWorkspace() {
   const parsedId = Number(tripPlanId);
   const isValidPlanId = Number.isInteger(parsedId) && parsedId > 0;
 
-  const { user, isLoading: authLoading } = useAuth();
+  const { user, isLoading: authLoading, logout } = useAuth();
   const hasAccess = !!user && user.role === "admin" && canAccessLocalTours(user);
+  const navGroups = getPermittedAdminNavGroups(user);
 
   const [activeTab, setActiveTab] = useState<WorkspaceTab>("overview");
   const [editingTitle, setEditingTitle] = useState(false);
   const [titleDraft, setTitleDraft] = useState("");
+
+  useEffect(() => {
+    if (!editingTitle) return;
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", handleBeforeUnload);
+    return () => window.removeEventListener("beforeunload", handleBeforeUnload);
+  }, [editingTitle]);
 
   const utils = trpc.useUtils();
 
@@ -253,24 +267,26 @@ export default function TripPlanningWorkspace() {
 
   if (authLoading) {
     return (
-      <div className="min-h-screen bg-[#001233] flex items-center justify-center">
-        <Loader2 className="w-8 h-8 text-[#FFD60A] animate-spin" />
+      <div className="rp-admin min-h-screen bg-[#F5F7FA] flex items-center justify-center">
+        <Loader2 className="w-8 h-8 text-[#102A43] animate-spin" />
       </div>
     );
   }
 
   if (!hasAccess) {
     return (
-      <div className="min-h-screen bg-[#001233] flex items-center justify-center p-6">
-        <div className="max-w-md w-full bg-[#041537] border border-white/10 rounded-3xl p-8 text-center space-y-4">
-          <AlertCircle className="w-10 h-10 text-red-400 mx-auto" />
-          <h1 className="text-xl font-bold text-white">Access Denied</h1>
-          <p className="text-sm text-gray-300">
+      <div className="rp-admin min-h-screen bg-[#F5F7FA] flex items-center justify-center p-6">
+        <div className="max-w-md w-full bg-white border border-[#E2E8F0] rounded-2xl p-8 text-center space-y-4 shadow-sm">
+          <AlertCircle className="w-10 h-10 text-[#DC2626] mx-auto" />
+          <h1 className="rp-admin-heading text-xl font-bold text-[#102A43]">
+            Access Denied
+          </h1>
+          <p className="text-sm text-[#475569]">
             You do not have permission to access the Trip Planning Workspace.
           </p>
           <Link
             to="/admin"
-            className="inline-flex items-center gap-2 bg-[#FFD60A] text-[#001233] font-bold text-sm px-5 py-2.5 rounded-xl"
+            className="inline-flex items-center gap-2 bg-[#FFC928] hover:bg-[#F5B800] text-[#102A43] font-bold text-sm px-5 py-2.5 rounded-xl"
           >
             <ArrowLeft className="w-4 h-4" /> Back to Admin
           </Link>
@@ -281,13 +297,15 @@ export default function TripPlanningWorkspace() {
 
   if (!isValidPlanId) {
     return (
-      <div className="min-h-screen bg-[#001233] flex items-center justify-center p-6">
-        <div className="max-w-md w-full bg-[#041537] border border-white/10 rounded-3xl p-8 text-center space-y-4">
-          <AlertCircle className="w-10 h-10 text-[#FFD60A] mx-auto" />
-          <h1 className="text-xl font-bold text-white">Invalid Trip Plan ID</h1>
+      <div className="rp-admin min-h-screen bg-[#F5F7FA] flex items-center justify-center p-6">
+        <div className="max-w-md w-full bg-white border border-[#E2E8F0] rounded-2xl p-8 text-center space-y-4 shadow-sm">
+          <AlertCircle className="w-10 h-10 text-[#B45309] mx-auto" />
+          <h1 className="rp-admin-heading text-xl font-bold text-[#102A43]">
+            Invalid Trip Plan ID
+          </h1>
           <Link
-            to="/admin"
-            className="inline-flex items-center gap-2 bg-[#FFD60A] text-[#001233] font-bold text-sm px-5 py-2.5 rounded-xl"
+            to="/admin/enquiries"
+            className="inline-flex items-center gap-2 bg-[#FFC928] hover:bg-[#F5B800] text-[#102A43] font-bold text-sm px-5 py-2.5 rounded-xl"
           >
             <ArrowLeft className="w-4 h-4" /> Back to Enquiries
           </Link>
@@ -298,27 +316,26 @@ export default function TripPlanningWorkspace() {
 
   if (workspaceQuery.isLoading) {
     return (
-      <div className="min-h-screen bg-[#001233] flex items-center justify-center">
-        <Loader2 className="w-8 h-8 text-[#FFD60A] animate-spin" />
+      <div className="rp-admin min-h-screen bg-[#F5F7FA] flex items-center justify-center">
+        <Loader2 className="w-8 h-8 text-[#102A43] animate-spin" />
       </div>
     );
   }
 
   if (workspaceQuery.isError || !workspaceQuery.data) {
     return (
-      <div className="min-h-screen bg-[#001233] flex items-center justify-center p-6">
-        <div className="max-w-md w-full bg-[#041537] border border-white/10 rounded-3xl p-8 text-center space-y-4">
-          <AlertCircle className="w-10 h-10 text-red-400 mx-auto" />
-          <h1 className="text-xl font-bold text-white">
+      <div className="rp-admin min-h-screen bg-[#F5F7FA] flex items-center justify-center p-6">
+        <div className="max-w-md w-full bg-white border border-[#E2E8F0] rounded-2xl p-8 text-center space-y-4 shadow-sm">
+          <AlertCircle className="w-10 h-10 text-[#DC2626] mx-auto" />
+          <h1 className="rp-admin-heading text-xl font-bold text-[#102A43]">
             Trip Plan Not Found
           </h1>
-          <p className="text-sm text-gray-300">
-            {workspaceQuery.error?.message ||
-              "We could not load this trip planning workspace."}
+          <p className="text-sm text-[#475569]">
+            We could not load this trip planning workspace.
           </p>
           <Link
-            to="/admin"
-            className="inline-flex items-center gap-2 bg-[#FFD60A] text-[#001233] font-bold text-sm px-5 py-2.5 rounded-xl"
+            to="/admin/enquiries"
+            className="inline-flex items-center gap-2 bg-[#FFC928] hover:bg-[#F5B800] text-[#102A43] font-bold text-sm px-5 py-2.5 rounded-xl"
           >
             <ArrowLeft className="w-4 h-4" /> Back to Enquiries
           </Link>
@@ -340,29 +357,66 @@ export default function TripPlanningWorkspace() {
     return createdDay.id;
   }
 
+  const totalTravellers =
+    (lead.adults ?? 0) + (lead.children ?? 0) + (lead.seniorCitizens ?? 0);
+  const travelDatesDisplay =
+    lead.departureDate || lead.returnDate
+      ? formatEnquiryDateRange(lead.departureDate, lead.returnDate)
+      : lead.flexibleDates
+        ? "Flexible Dates"
+        : lead.travelDates || "Dates Flexible";
+
   return (
-    <div className="min-h-screen bg-[#001233] text-white">
-      {/* Workspace Header */}
-      <header className="bg-[#041537] border-b border-white/10 sticky top-0 z-30">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 space-y-4">
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-            <div className="space-y-1.5">
-              <div className="flex flex-wrap items-center gap-3">
+    <AdminLayout
+      groups={navGroups}
+      activeGroupId="trip-planning"
+      groupLabel="Trip Planning"
+      itemLabel={tripPlan.title}
+      userName={user?.name || "Admin"}
+      userRoleLabel={user?.isMasterAdmin ? "Master Admin" : "Team Member"}
+      isMasterAdmin={Boolean(user?.isMasterAdmin)}
+      attentionCount={0}
+      onLogout={() => logout?.()}
+    >
+      <div className="space-y-6">
+        {/* Workspace Header Card */}
+        <section className="bg-white border border-[#E2E8F0] rounded-2xl p-4 sm:p-6 shadow-xs space-y-4">
+          <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-4">
+            <div className="space-y-2 min-w-0">
+              <div className="flex flex-wrap items-center gap-2.5 text-xs">
                 <Link
-                  to="/admin"
-                  className="inline-flex items-center gap-1.5 text-xs text-[#FFD60A] hover:underline font-medium"
+                  to="/admin/enquiries"
+                  onClick={(e) => {
+                    if (
+                      editingTitle &&
+                      !window.confirm(
+                        "You have unsaved title edits. Discard and leave?",
+                      )
+                    ) {
+                      e.preventDefault();
+                    }
+                  }}
+                  className="inline-flex items-center gap-1 text-[#102A43] hover:underline font-semibold"
                 >
                   <ArrowLeft className="w-3.5 h-3.5" /> Back to Enquiries
                 </Link>
-                <span className="text-xs text-gray-500">•</span>
-                <span className="inline-flex items-center gap-1 text-xs text-gray-300">
-                  <User className="w-3.5 h-3.5 text-[#FFD60A]" />
-                  {lead.name}
-                </span>
-                <span className="inline-flex items-center gap-1 text-xs text-gray-300">
-                  <MapPin className="w-3.5 h-3.5 text-[#FFD60A]" />
-                  {lead.destination}
-                </span>
+                <span className="text-[#CBD5E1]">•</span>
+                <Link
+                  to="/admin/trip-planning"
+                  onClick={(e) => {
+                    if (
+                      editingTitle &&
+                      !window.confirm(
+                        "You have unsaved title edits. Discard and leave?",
+                      )
+                    ) {
+                      e.preventDefault();
+                    }
+                  }}
+                  className="text-[#475569] hover:text-[#102A43] font-medium"
+                >
+                  Back to Trip Plans
+                </Link>
               </div>
 
               {editingTitle ? (
@@ -371,7 +425,7 @@ export default function TripPlanningWorkspace() {
                     type="text"
                     value={titleDraft}
                     onChange={(e) => setTitleDraft(e.target.value)}
-                    className="bg-[#001233] border border-[#FFD60A] rounded-xl px-3 py-1.5 text-base font-bold text-white focus:outline-none w-full sm:w-96"
+                    className="bg-white border border-[#FFC928] rounded-xl px-3 py-1.5 text-base font-bold text-[#102A43] focus:outline-none w-full sm:w-96"
                   />
                   <button
                     type="button"
@@ -383,21 +437,21 @@ export default function TripPlanningWorkspace() {
                       });
                       setEditingTitle(false);
                     }}
-                    className="p-2 rounded-lg bg-[#FFD60A] text-[#001233] hover:bg-[#e5c009]"
+                    className="p-2 rounded-lg bg-[#FFC928] text-[#102A43] hover:bg-[#F5B800]"
                   >
                     <Check className="w-4 h-4" />
                   </button>
                   <button
                     type="button"
                     onClick={() => setEditingTitle(false)}
-                    className="p-2 rounded-lg bg-white/10 text-white hover:bg-white/20"
+                    className="p-2 rounded-lg bg-[#F1F5F9] text-[#334155] hover:bg-[#E2E8F0]"
                   >
                     <X className="w-4 h-4" />
                   </button>
                 </div>
               ) : (
                 <div className="flex items-center gap-2">
-                  <h1 className="text-xl sm:text-2xl font-bold text-white">
+                  <h1 className="rp-admin-heading text-xl sm:text-2xl font-bold text-[#102A43] truncate">
                     {tripPlan.title}
                   </h1>
                   <button
@@ -407,26 +461,48 @@ export default function TripPlanningWorkspace() {
                       setTitleDraft(tripPlan.title);
                       setEditingTitle(true);
                     }}
-                    className="p-1.5 rounded-lg bg-white/5 text-gray-300 hover:text-[#FFD60A]"
+                    className="p-1.5 rounded-lg bg-[#F8FAFC] border border-[#E2E8F0] text-[#475569] hover:text-[#102A43]"
                   >
                     <Pencil className="w-3.5 h-3.5" />
                   </button>
                 </div>
               )}
+
+              <div className="flex flex-wrap items-center gap-3 text-xs text-[#475569]">
+                <span className="inline-flex items-center gap-1 font-medium text-[#102A43]">
+                  <User className="w-3.5 h-3.5 text-[#64748B]" />
+                  {lead.name}
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <MapPin className="w-3.5 h-3.5 text-[#64748B]" />
+                  {lead.destination}
+                </span>
+                <span className="inline-flex items-center gap-1 whitespace-nowrap">
+                  <Calendar className="w-3.5 h-3.5 text-[#64748B]" />
+                  {travelDatesDisplay}
+                </span>
+                <span className="whitespace-nowrap">
+                  {totalTravellers} {totalTravellers === 1 ? "Traveller" : "Travellers"}
+                </span>
+              </div>
             </div>
 
             {/* Status, Save Indicator, Last Updated */}
-            <div className="flex flex-wrap items-center gap-3">
-              <div className="inline-flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-full bg-[#001233] border border-white/10">
+            <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+              <div className="inline-flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-full bg-[#F8FAFC] border border-[#E2E8F0]">
                 {isAnyMutating ? (
                   <>
-                    <Loader2 className="w-3.5 h-3.5 text-[#FFD60A] animate-spin" />
-                    <span className="text-[#FFD60A]">Saving...</span>
+                    <Loader2 className="w-3.5 h-3.5 text-[#B45309] animate-spin" />
+                    <span className="text-[#B45309] font-semibold">Saving...</span>
                   </>
+                ) : editingTitle ? (
+                  <span className="text-[#B45309] font-semibold">
+                    Unsaved title edit
+                  </span>
                 ) : (
                   <>
-                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
-                    <span className="text-emerald-300">Saved</span>
+                    <CheckCircle2 className="w-3.5 h-3.5 text-[#047857]" />
+                    <span className="text-[#047857] font-semibold">Saved</span>
                   </>
                 )}
               </div>
@@ -441,7 +517,7 @@ export default function TripPlanningWorkspace() {
                     status: e.target.value as TripPlanStatus,
                   })
                 }
-                className="bg-[#001233] border border-white/15 rounded-xl px-3 py-2 text-xs font-semibold text-[#FFD60A] focus:outline-none focus:border-[#FFD60A]"
+                className="bg-white border border-[#E2E8F0] rounded-xl px-3 py-2 text-xs font-semibold text-[#102A43] focus:outline-none focus:border-[#FFC928]"
               >
                 {TRIP_PLAN_STATUSES.map((s) => (
                   <option key={s} value={s}>
@@ -450,7 +526,7 @@ export default function TripPlanningWorkspace() {
                 ))}
               </select>
 
-              <span className="text-[11px] text-gray-400">
+              <span className="text-[11px] text-[#64748B] whitespace-nowrap">
                 Updated{" "}
                 {new Date(tripPlan.updatedAt).toLocaleString("en-IN", {
                   dateStyle: "medium",
@@ -460,10 +536,29 @@ export default function TripPlanningWorkspace() {
             </div>
           </div>
 
-          {/* Workspace Navigation Tabs */}
+          {/* Mobile Section Dropdown */}
+          <div className="sm:hidden pt-1">
+            <label className="sr-only" htmlFor="workspace-mobile-tab">
+              Workspace section
+            </label>
+            <select
+              id="workspace-mobile-tab"
+              value={activeTab}
+              onChange={(e) => setActiveTab(e.target.value as WorkspaceTab)}
+              className="w-full h-10 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 text-sm font-semibold text-[#102A43]"
+            >
+              {WORKSPACE_TABS.map((tab) => (
+                <option key={tab.id} value={tab.id}>
+                  {tab.label}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {/* Desktop/Tablet Workspace Navigation Tabs */}
           <nav
             aria-label="Workspace sections"
-            className="flex gap-2 overflow-x-auto pb-1"
+            className="hidden sm:flex gap-2 overflow-x-auto pt-1"
           >
             {WORKSPACE_TABS.map((tab) => {
               const Icon = tab.icon;
@@ -473,10 +568,10 @@ export default function TripPlanningWorkspace() {
                   key={tab.id}
                   type="button"
                   onClick={() => setActiveTab(tab.id)}
-                  className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-medium whitespace-nowrap transition-all border ${
+                  className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold whitespace-nowrap transition-colors border ${
                     isActive
-                      ? "bg-[#FFD60A] text-[#001233] border-[#FFD60A] font-bold"
-                      : "bg-[#001233]/70 text-gray-300 border-white/10 hover:border-[#FFD60A]/50 hover:text-white"
+                      ? "bg-[#102A43] text-white border-[#102A43]"
+                      : "bg-[#F8FAFC] text-[#334155] border-[#E2E8F0] hover:bg-[#FFF8DD] hover:border-[#FFC928] hover:text-[#102A43]"
                   }`}
                 >
                   <Icon className="w-4 h-4" />
@@ -485,11 +580,10 @@ export default function TripPlanningWorkspace() {
               );
             })}
           </nav>
-        </div>
-      </header>
+        </section>
 
-      {/* Main Content */}
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+        {/* Main Content (Light Workspace Adapter) */}
+        <div className="rp-admin-workspace-light">
         {activeTab === "overview" && (
           <TripOverviewTab
             lead={lead}
@@ -756,7 +850,8 @@ export default function TripPlanningWorkspace() {
             }}
           />
         )}
-      </main>
-    </div>
+        </div>
+      </div>
+    </AdminLayout>
   );
 }
