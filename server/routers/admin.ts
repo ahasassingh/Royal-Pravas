@@ -31,6 +31,12 @@ import {
   queryUnifiedBookings,
 } from "../lib/unified-bookings.js";
 import { listUnifiedBookingsInputSchema } from "../../contracts/unified-booking.js";
+import {
+  DIAGNOSTIC_SERVICE_IDS,
+  getLocalTourHealthSummary,
+  getServiceDiagnosticsSnapshot,
+  runSingleServiceDiagnostic,
+} from "../lib/admin-diagnostics.js";
 
 export const adminRouter = createRouter({
   getMetrics: adminQuery.query(async ({ ctx }) => {
@@ -111,6 +117,15 @@ export const adminRouter = createRouter({
           message: "Only the Master Admin can manage sub-admins.",
         });
       }
+      if (
+        ctx.user.email &&
+        input.email.toLowerCase().trim() === ctx.user.email.toLowerCase().trim()
+      ) {
+        throw new TRPCError({
+          code: "BAD_REQUEST",
+          message: "Master Admin account cannot be added or downgraded as a sub-admin.",
+        });
+      }
       await addSubAdmin(input.email, input.permissions);
       return { success: true };
     }),
@@ -158,6 +173,15 @@ export const adminRouter = createRouter({
         throw new TRPCError({
           code: "FORBIDDEN",
           message: "Only the Master Admin can manage sub-admins.",
+        });
+      }
+      if (
+        ctx.user.email &&
+        input.email.toLowerCase().trim() === ctx.user.email.toLowerCase().trim()
+      ) {
+        throw new TRPCError({
+          code: "BAD_REQUEST",
+          message: "Cannot remove the active Master Admin account.",
         });
       }
       await removeSubAdmin(input.email);
@@ -285,4 +309,40 @@ export const adminRouter = createRouter({
       }
       return getUnifiedBookingDetail(getDb(), user, input.unifiedId);
     }),
+
+  getServiceDiagnosticsSnapshot: adminQuery.query(async ({ ctx }) => {
+    if (!ctx.user?.isMasterAdmin) {
+      throw new TRPCError({
+        code: "FORBIDDEN",
+        message: "Only the Master Admin can view service diagnostics.",
+      });
+    }
+    return getServiceDiagnosticsSnapshot();
+  }),
+
+  testServiceDiagnostic: adminQuery
+    .input(z.object({ serviceId: z.enum(DIAGNOSTIC_SERVICE_IDS) }))
+    .mutation(async ({ ctx, input }) => {
+      if (!ctx.user?.isMasterAdmin) {
+        throw new TRPCError({
+          code: "FORBIDDEN",
+          message: "Only the Master Admin can run service diagnostics.",
+        });
+      }
+      return runSingleServiceDiagnostic(
+        getDb(),
+        ctx.user.id,
+        input.serviceId,
+      );
+    }),
+
+  getLocalTourHealthSummary: adminQuery.query(async ({ ctx }) => {
+    if (!ctx.user?.isMasterAdmin && !ctx.user?.permissions?.manageLocalTours) {
+      throw new TRPCError({
+        code: "FORBIDDEN",
+        message: "You do not have permission to view Local Tours health.",
+      });
+    }
+    return getLocalTourHealthSummary(getDb());
+  }),
 });

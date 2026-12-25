@@ -242,21 +242,6 @@
   font-family: 'Plus Jakarta Sans', 'Inter', system-ui, sans-serif;
 }
 
-/* Contained dark surface for legacy AD-3..AD-9 managers awaiting dedicated redesign */
-.rp-admin-legacy-surface {
-  background-color: #071D33;
-  color: #F7FFF7;
-  border-radius: 16px;
-  padding: 20px;
-  border: 1px solid #173B59;
-}
-
-@media (min-width: 768px) {
-  .rp-admin-legacy-surface {
-    padding: 24px;
-  }
-}
-
 /* AD-4 Light Workspace Theme Adapter for Trip Planning tabs */
 .rp-admin-workspace-light {
   color: #102a43;

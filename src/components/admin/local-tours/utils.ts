@@ -20,7 +20,8 @@ export type AdminTabId =
   | "lt_enquiries"
   | "lt_bookings"
   | "sub_admins"
-  | "settings";
+  | "settings"
+  | "admin_diagnostics";
 
 export type LocalToursTabId =
   | "lt_overview"

@@ -1,5 +1,6 @@
 import type { ComponentType } from "react";
 import {
+  Activity,
   Boxes,
   CalendarCheck,
   Car,
@@ -17,7 +18,7 @@ import {
   Sparkles,
   Tag,
 } from "lucide-react";
-import type { AdminTabId, AdminUserLike } from "../local-tours/utils";
+import type { AdminTabId, AdminUserLike } from "../local-tours/utils.js";
 
 export type AdminPermissionKey =
   | "any_admin"
@@ -277,7 +278,16 @@ export const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
         legacyTab: "settings",
         permission: "isMasterAdmin",
         icon: Settings,
-        keywords: ["diagnostics", "environment", "enquiry-only"],
+        keywords: ["environment", "enquiry-only", "ai", "smtp"],
+      },
+      {
+        id: "admin-diagnostics",
+        label: "Service Diagnostics",
+        route: "/admin/administration/diagnostics",
+        legacyTab: "admin_diagnostics",
+        permission: "isMasterAdmin",
+        icon: Activity,
+        keywords: ["health", "ors", "database", "supabase", "routing"],
       },
     ],
   },

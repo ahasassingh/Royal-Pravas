@@ -120,6 +120,14 @@ vi.mock("@/providers/trpc", () => ({
       admin: {
         listPackages: { useQuery: () => ({ data: [], isLoading: false }) },
         listVehicles: { useQuery: () => ({ data: [], isLoading: false }) },
+        listDestinationSummaries: {
+          useQuery: () => ({
+            data: [],
+            isLoading: false,
+            isError: false,
+            refetch: vi.fn(),
+          }),
+        },
       },
     },
     tripPlan: {

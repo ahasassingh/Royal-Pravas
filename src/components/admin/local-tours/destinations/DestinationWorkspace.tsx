@@ -40,7 +40,7 @@ import TestTourPlanner from "../planning/TestTourPlanner";
 import VehiclePricingManager from "../resources/VehiclePricingManager";
 import HotelsCatalogueManager from "../resources/HotelsCatalogueManager";
 import AddonsManager from "../resources/AddonsManager";
-import LocalTourItineraryBuilder from "../LocalTourItineraryBuilder";
+import LocalTourItineraryBuilderLight from "../LocalTourItineraryBuilderLight";
 
 const VALID_SECTIONS: DestinationWorkspaceSection[] = [
   "overview",
@@ -500,12 +500,10 @@ export default function DestinationWorkspace() {
           )}
 
           {activeSection === "itinerary" && selectedPackage && (
-            <div className="rp-admin-legacy-surface">
-              <LocalTourItineraryBuilder
-                selectedPackageId={selectedPackage.id}
-                onSelectPackageId={setSelectedPkg}
-              />
-            </div>
+            <LocalTourItineraryBuilderLight
+              selectedPackageId={selectedPackage.id}
+              onSelectPackageId={setSelectedPkg}
+            />
           )}
 
           {activeSection === "vehicles" && selectedPackage && (

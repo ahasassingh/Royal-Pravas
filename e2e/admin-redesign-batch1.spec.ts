@@ -290,13 +290,12 @@ test.describe("Admin Panel Redesign Batch 1 (AD-0, AD-1, AD-2)", () => {
     // Read-only Settings view
     await page.goto("/admin/administration/settings");
     await expect(
-      page.getByRole("heading", {
-        name: /System Settings & Configuration Status/i,
-      }),
+      page.getByRole("heading", { name: /^Settings$/i }),
     ).toBeVisible({ timeout: 15000 });
     await expect(
-      page.getByText(/Managed through deployment settings/i).first(),
+      page.getByText(/server environment settings/i).first(),
     ).toBeVisible();
+    await page.getByRole("button", { name: /AI Services/i }).click();
     await expect(page.getByText(/gemini-3\.8-flash/i)).toBeVisible();
   });
 
